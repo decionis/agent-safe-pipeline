@@ -1042,6 +1042,7 @@ export class Gateway {
         guardrailId: section.guardrailId,
         guardrailVersion: section.guardrailVersion,
         ...(section.region === null ? {} : { region: section.region }),
+        ...(section.webIdentity === null ? {} : { webIdentity: section.webIdentity }),
       }),
       timeoutMs: section.timeoutMs,
       maxChars: section.maxChars,

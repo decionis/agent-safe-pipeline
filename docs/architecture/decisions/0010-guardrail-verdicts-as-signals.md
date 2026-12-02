@@ -48,9 +48,15 @@ Two failure modes make the obvious implementations wrong:
      and the PII entity types.
    - It never holds a matched value or any text from the request.
    - `evidence_digest` binds which text was judged.
-6. **The AWS SDK is not a dependency.** It is loaded when first asked, with credentials from the
-   default chain (the task, pod or instance role). If the SDK is missing, every check answers
-   `UNAVAILABLE`.
+6. **The AWS SDK is an optional dependency,** loaded when first asked. Credentials come from the
+   default chain (the task, pod or instance role), or from `webIdentity`: a role assumed with a
+   token the platform projects. If the SDK is missing, every check answers `UNAVAILABLE`.
+7. **On Decionis Edge, the guardrail is for enforcing tenants only.**
+   - Only an enforcing tenant runs in a pod of its own. That pod's service account gets a token
+     with audience `sts.amazonaws.com`, which the tenant's IAM role trusts for that service
+     account alone.
+   - A shared host could not tell one tenant's role from another's.
+   - No AWS secret is stored, and the tenant registry carries the role ARN, never a credential.
 
 ## Consequences
 
@@ -58,6 +64,6 @@ Two failure modes make the obvious implementations wrong:
   locally, and only the verdict reaches Decionis.
 - A new provider is a file and an entry in the configuration's `provider` list. When a second
   provider ships, `decionis:guardrail` becomes a candidate for a built-in Decionis kind.
-- Hosted Edge tenants need a per-tenant guardrail and its cloud credential in their Key Vault
-  custody before they can use this. That is a later change. This one covers self-hosted gateways
-  and MCP hosts.
+- On Edge, the fleet must project the AWS token into each enforcing tenant's pod and render the
+  tenant's `guardrail` section into its registry entry. That lives in the Decionis fleet, not
+  here.

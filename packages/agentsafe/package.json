@@ -80,6 +80,8 @@
     "provenance": true
   },
   "optionalDependencies": {
+    "@aws-sdk/client-bedrock-runtime": "^3.1183.0",
+    "@aws-sdk/credential-providers": "^3.1183.0",
     "pg": "^8.23.1"
   }
 }

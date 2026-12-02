@@ -17,8 +17,9 @@ The verdict is inside the intent hash, so it cannot be changed after the decisio
 
 1. Create a guardrail in Amazon Bedrock with the policies you want: the prompt-attack filter,
    sensitive information (PII), denied topics. Publish a version.
-2. Install the AWS SDK beside the gateway: `npm install @aws-sdk/client-bedrock-runtime`. The
-   gateway image does not bundle it.
+2. The AWS SDK (`@aws-sdk/client-bedrock-runtime`, plus `@aws-sdk/credential-providers` for a
+   federated role) is an optional dependency of `@decionis/agentsafe` and is in the gateway
+   image. An install that leaves optional dependencies out answers every check `UNAVAILABLE`.
 3. Give the gateway's role (task, pod or instance) `bedrock:ApplyGuardrail` on that guardrail. No
    model is invoked.
 4. Name the guardrail in the configuration:
@@ -110,6 +111,61 @@ The admission settings do the fail-closed work:
 - `UNAVAILABLE` is reported at confidence 0, so the `minimum_confidence_basis_points` setting
   stops it too.
 - Every one of these escalates to a person instead of passing.
+
+## On Decionis Edge
+
+A tenant on Decionis Edge (`{tenant}.decionisedge.com`) asks the guardrail in its own AWS
+account, and no AWS secret is held anywhere. The tenant's gateway runs in a pod of its own, and
+that pod's service account is issued a token for AWS (`audience: sts.amazonaws.com`) by the Edge
+cluster. The tenant's IAM role trusts that service account and nothing else. Because only an
+enforcing tenant has a pod of its own, the guardrail is available to enforcing tenants only.
+
+In your AWS account:
+
+1. Add the Edge cluster's OIDC issuer as an IAM identity provider, with audience
+   `sts.amazonaws.com`. Decionis gives you the issuer URL.
+2. Create a role whose trust policy admits only your tenant's service account:
+
+   ```json
+   {
+     "Version": "2012-10-17",
+     "Statement": [
+       {
+         "Effect": "Allow",
+         "Principal": {
+           "Federated": "arn:aws:iam::<account>:oidc-provider/<issuer-host-and-path>"
+         },
+         "Action": "sts:AssumeRoleWithWebIdentity",
+         "Condition": {
+           "StringEquals": {
+             "<issuer-host-and-path>:aud": "sts.amazonaws.com",
+             "<issuer-host-and-path>:sub": "system:serviceaccount:agentsafe:agentsafe-tenant-<tenant>"
+           }
+         }
+       }
+     ]
+   }
+   ```
+
+3. Give the role `bedrock:ApplyGuardrail` on your guardrail's ARN, and nothing else.
+
+The tenant's entry then names the guardrail and the role. The gateway assumes the role with the
+projected token, under the session name `decionis-agentsafe-guardrail`, so every call shows in
+your CloudTrail under that name:
+
+```yaml
+guardrail:
+  provider: aws-bedrock
+  guardrailId: "arn:aws:bedrock:eu-west-1:111122223333:guardrail/gr-abc123"
+  guardrailVersion: "3"
+  region: eu-west-1
+  webIdentity:
+    roleArn: "arn:aws:iam::111122223333:role/decionis-edge-guardrail"
+    tokenFile: /var/run/secrets/aws/token
+```
+
+A self-hosted gateway can use `webIdentity` the same way, with any platform that projects an
+OIDC token: EKS, AKS or GKE.
 
 ## Privacy
 

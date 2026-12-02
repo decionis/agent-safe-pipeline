@@ -166,6 +166,12 @@ export interface GuardrailConfig {
   readonly guardrailId: string;
   readonly guardrailVersion: string;
   readonly region: string | null;
+  /**
+   * The AWS role the gateway assumes to ask the guardrail, with the token its
+   * platform projects for it (an AKS workload-identity token, for example):
+   * no AWS secret is stored. Null uses the SDK's default credential chain.
+   */
+  readonly webIdentity: { readonly roleArn: string; readonly tokenFile: string } | null;
   readonly timeoutMs: number;
   readonly maxChars: number;
 }
@@ -368,6 +374,8 @@ export type ConfigSource = "flag" | "environment" | "file" | "credentials" | "de
 
 /** An AWS region name, such as `eu-west-1`. */
 const AWS_REGION = /^[a-z]{2}(?:-[a-z]+)+-\d$/;
+/** An IAM role ARN in any partition. */
+const AWS_ROLE_ARN = /^arn:aws[a-z-]*:iam::\d{12}:role\/[\w+=,.@/-]{1,512}$/;
 const lowerEnum = <T extends readonly [string, ...string[]]>(values: T) =>
   z.preprocess(
     (value) => (typeof value === "string" ? value.trim().toLowerCase() : value),
@@ -528,6 +536,12 @@ export const GatewayFileSchema = z.strictObject({
       guardrailId: z.string().trim().min(1).max(2048),
       guardrailVersion: z.string().trim().min(1).max(20),
       region: z.string().trim().regex(AWS_REGION).optional(),
+      webIdentity: z
+        .strictObject({
+          roleArn: z.string().trim().min(1).max(2048),
+          tokenFile: z.string().trim().min(1).max(500),
+        })
+        .optional(),
       timeoutMs: positiveInt.max(MAX_GUARDRAIL_TIMEOUT_MS).optional(),
       maxChars: positiveInt.max(MAX_GUARDRAIL_MAX_CHARS).optional(),
     })
@@ -1483,6 +1497,7 @@ export class GatewayConfigLoader {
           ],
           null,
         ),
+        file?.guardrail?.webIdentity ?? null,
         file?.guardrail?.timeoutMs ?? DEFAULT_GUARDRAIL_TIMEOUT_MS,
         file?.guardrail?.maxChars ?? DEFAULT_GUARDRAIL_MAX_CHARS,
       ),
@@ -2038,10 +2053,17 @@ export class GatewayConfigLoader {
     guardrailId: string | null,
     guardrailVersion: string | null,
     region: string | null,
+    webIdentity: { readonly roleArn: string; readonly tokenFile: string } | null,
     timeoutMs: number,
     maxChars: number,
   ): GuardrailConfig | null {
-    if (provider === null && guardrailId === null && guardrailVersion === null && region === null) {
+    if (
+      provider === null &&
+      guardrailId === null &&
+      guardrailVersion === null &&
+      region === null &&
+      webIdentity === null
+    ) {
       return null;
     }
     if (provider !== "aws-bedrock") {
@@ -2064,7 +2086,34 @@ export class GatewayConfigLoader {
     if (region !== null && !AWS_REGION.test(region)) {
       throw new GatewayConfigError("CONFIG_INVALID", "guardrail.region", "an AWS region");
     }
-    return { provider, guardrailId, guardrailVersion, region, timeoutMs, maxChars };
+    if (webIdentity !== null) {
+      if (!AWS_ROLE_ARN.test(webIdentity.roleArn)) {
+        throw new GatewayConfigError(
+          "CONFIG_INVALID",
+          "guardrail.webIdentity.roleArn",
+          "an IAM role ARN",
+        );
+      }
+      if (!isAbsolute(webIdentity.tokenFile)) {
+        throw new GatewayConfigError(
+          "CONFIG_INVALID",
+          "guardrail.webIdentity.tokenFile",
+          "an absolute path",
+        );
+      }
+    }
+    return {
+      provider,
+      guardrailId,
+      guardrailVersion,
+      region,
+      webIdentity:
+        webIdentity === null
+          ? null
+          : { roleArn: webIdentity.roleArn, tokenFile: webIdentity.tokenFile },
+      timeoutMs,
+      maxChars,
+    };
   }
 
   private static holds(

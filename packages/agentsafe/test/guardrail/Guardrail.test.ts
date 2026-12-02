@@ -243,12 +243,120 @@ describe("Amazon Bedrock Guardrails", () => {
     const withoutSdk = new BedrockGuardrailProvider({
       guardrailId: "gr-abc",
       guardrailVersion: "DRAFT",
+      // As an install without the optional SDK resolves it.
+      load: async () => {
+        throw new Error("Cannot find package '@aws-sdk/client-bedrock-runtime'");
+      },
     });
     await expect(
       withoutSdk.inspect({ source: "INPUT", text: "x" }, new AbortController().signal),
     ).rejects.toThrow("GUARDRAIL_SDK_MISSING");
     const signal = await check(withoutSdk).check({ source: "INPUT", text: "x" });
     expect(signal.value).toMatchObject({ outcome: "UNAVAILABLE", reason: "PROVIDER_ERROR" });
+  });
+});
+
+describe("Bedrock through a federated role", () => {
+  const ROLE = "arn:aws:iam::111122223333:role/synthetic-decionis-edge-guardrail";
+  const TOKEN = "/var/run/secrets/aws/token";
+
+  it("assumes the role with the projected token, and holds no AWS secret", async () => {
+    const built: unknown[] = [];
+    const exchanged: unknown[] = [];
+    const sent: unknown[] = [];
+    class BedrockRuntimeClient {
+      public constructor(config: unknown) {
+        built.push(config);
+      }
+      public async send(command: unknown): Promise<ApplyGuardrailOutput> {
+        sent.push(command);
+        return { action: "NONE", assessments: [] };
+      }
+    }
+    class ApplyGuardrailCommand {
+      public constructor(public readonly input: unknown) {}
+    }
+    const load = async (name: string): Promise<unknown> => {
+      if (name === "@aws-sdk/client-bedrock-runtime") {
+        return { BedrockRuntimeClient, ApplyGuardrailCommand };
+      }
+      if (name === "@aws-sdk/credential-providers") {
+        return {
+          fromTokenFile: (init: unknown) => {
+            exchanged.push(init);
+            return "synthetic-credential-provider";
+          },
+        };
+      }
+      throw new Error(`unexpected ${name}`);
+    };
+    const bedrock = new BedrockGuardrailProvider({
+      guardrailId: "synthetic-guardrail",
+      guardrailVersion: "1",
+      region: "eu-west-1",
+      webIdentity: { roleArn: ROLE, tokenFile: TOKEN },
+      load,
+    });
+    const assessment = await bedrock.inspect(
+      { source: "INPUT", text: "refund" },
+      new AbortController().signal,
+    );
+    expect(assessment.outcome).toBe("PASSED");
+    expect(exchanged).toEqual([
+      {
+        roleArn: ROLE,
+        webIdentityTokenFile: TOKEN,
+        roleSessionName: "decionis-agentsafe-guardrail",
+      },
+    ]);
+    expect(built).toEqual([{ region: "eu-west-1", credentials: "synthetic-credential-provider" }]);
+    expect(sent).toHaveLength(1);
+  });
+
+  it("is unavailable, never unauthenticated, when the credential package is missing", async () => {
+    const load = async (name: string): Promise<unknown> => {
+      if (name === "@aws-sdk/client-bedrock-runtime") {
+        return { BedrockRuntimeClient: class {}, ApplyGuardrailCommand: class {} };
+      }
+      throw new Error("Cannot find module");
+    };
+    const bedrock = new BedrockGuardrailProvider({
+      guardrailId: "synthetic-guardrail",
+      guardrailVersion: "1",
+      webIdentity: { roleArn: ROLE, tokenFile: TOKEN },
+      load,
+    });
+    await expect(
+      bedrock.inspect({ source: "INPUT", text: "refund" }, new AbortController().signal),
+    ).rejects.toThrow("GUARDRAIL_SDK_MISSING");
+  });
+
+  it("is configured only with a role ARN and an absolute token file", () => {
+    const base = { provider: "aws-bedrock", guardrailId: "gr-abc", guardrailVersion: "1" };
+    const configured = testConfig("http://127.0.0.1:1", {
+      file: {
+        version: 1,
+        guardrail: { ...base, webIdentity: { roleArn: ROLE, tokenFile: TOKEN } },
+      },
+    });
+    expect(configured.guardrail?.webIdentity).toEqual({ roleArn: ROLE, tokenFile: TOKEN });
+    for (const [webIdentity, setting] of [
+      [{ roleArn: "arn:aws:iam::1:role/x", tokenFile: TOKEN }, "guardrail.webIdentity.roleArn"],
+      [{ roleArn: ROLE, tokenFile: "relative/token" }, "guardrail.webIdentity.tokenFile"],
+    ] as const) {
+      expect(() =>
+        testConfig("http://127.0.0.1:1", {
+          file: { version: 1, guardrail: { ...base, webIdentity } },
+        }),
+      ).toThrow(GatewayConfigError);
+      try {
+        testConfig("http://127.0.0.1:1", {
+          file: { version: 1, guardrail: { ...base, webIdentity } },
+        });
+      } catch (error) {
+        expect((error as GatewayConfigError).setting).toBe(setting);
+      }
+    }
   });
 });
 
@@ -281,6 +389,7 @@ describe("the gateway's guardrail setting", () => {
       guardrailId: "gr-abc",
       guardrailVersion: "2",
       region: "eu-west-1",
+      webIdentity: null,
       timeoutMs: 2_000,
       maxChars: 20_000,
     });

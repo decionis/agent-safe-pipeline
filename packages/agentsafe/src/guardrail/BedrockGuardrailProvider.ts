@@ -60,8 +60,20 @@ export interface BedrockGuardrailOptions {
   readonly guardrailVersion: string;
   /** The region the guardrail lives in; the SDK's default when absent. */
   readonly region?: string;
+  /**
+   * The AWS role to assume with a token the platform projects for this
+   * process, rather than the SDK's default chain. On Decionis Edge it is the
+   * tenant pod's AKS workload-identity token, which the customer's role
+   * trusts for that tenant's service account alone; no AWS secret is held.
+   */
+  readonly webIdentity?: { readonly roleArn: string; readonly tokenFile: string };
   readonly client?: BedrockGuardrailClient;
+  /** How the AWS packages are loaded; a dynamic import unless a test supplies one. */
+  readonly load?: (name: string) => Promise<unknown>;
 }
+
+/** The role session the guardrail's calls appear under in the customer's CloudTrail. */
+export const GUARDRAIL_ROLE_SESSION = "decionis-agentsafe-guardrail";
 
 /** A guardrail identifier or ARN, as Bedrock accepts it. */
 export const GUARDRAIL_ID = /^[\w:/.-]{1,2048}$/;
@@ -152,31 +164,53 @@ export class BedrockGuardrailProvider implements GuardrailProvider {
   }
 
   private async sdkClient(): Promise<BedrockGuardrailClient> {
-    this.client ??= BedrockGuardrailProvider.loadSdk(this.options.region).catch(
-      (error: unknown) => {
-        // Not cached: an SDK installed after a failed load is picked up next time.
-        this.client = null;
-        throw error;
-      },
-    );
+    this.client ??= BedrockGuardrailProvider.loadSdk(this.options).catch((error: unknown) => {
+      // Not cached: an SDK installed after a failed load is picked up next time.
+      this.client = null;
+      throw error;
+    });
     return await this.client;
   }
 
-  private static async loadSdk(region: string | undefined): Promise<BedrockGuardrailClient> {
-    // A specifier the bundler cannot see: the SDK stays the operator's to install.
-    const name = "@aws-sdk/client-bedrock-runtime";
+  private static async loadSdk(options: BedrockGuardrailOptions): Promise<BedrockGuardrailClient> {
+    // Specifiers the bundler cannot see: the SDK stays the operator's to install.
+    const load = options.load ?? (async (name: string) => (await import(name)) as unknown);
     let sdk: {
-      BedrockRuntimeClient: new (config: { region?: string }) => {
+      BedrockRuntimeClient: new (config: { region?: string; credentials?: unknown }) => {
         send(command: unknown, options: { abortSignal: AbortSignal }): Promise<unknown>;
       };
       ApplyGuardrailCommand: new (input: ApplyGuardrailInput) => unknown;
     };
     try {
-      sdk = (await import(name)) as typeof sdk;
+      sdk = (await load("@aws-sdk/client-bedrock-runtime")) as typeof sdk;
     } catch {
       throw new Error("GUARDRAIL_SDK_MISSING");
     }
-    const client = new sdk.BedrockRuntimeClient(region === undefined ? {} : { region });
+    let credentials: unknown;
+    if (options.webIdentity !== undefined) {
+      let providers: {
+        fromTokenFile: (init: {
+          roleArn: string;
+          webIdentityTokenFile: string;
+          roleSessionName: string;
+        }) => unknown;
+      };
+      try {
+        providers = (await load("@aws-sdk/credential-providers")) as typeof providers;
+      } catch {
+        throw new Error("GUARDRAIL_SDK_MISSING");
+      }
+      // Refreshed by the SDK as the token file is rotated under it.
+      credentials = providers.fromTokenFile({
+        roleArn: options.webIdentity.roleArn,
+        webIdentityTokenFile: options.webIdentity.tokenFile,
+        roleSessionName: GUARDRAIL_ROLE_SESSION,
+      });
+    }
+    const client = new sdk.BedrockRuntimeClient({
+      ...(options.region === undefined ? {} : { region: options.region }),
+      ...(credentials === undefined ? {} : { credentials }),
+    });
     return {
       applyGuardrail: async (input, signal) =>
         (await client.send(new sdk.ApplyGuardrailCommand(input), {
