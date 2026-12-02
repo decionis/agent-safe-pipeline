@@ -418,6 +418,7 @@ export class TenantHost {
         ...(tenant.interception === undefined ? {} : { interception: tenant.interception }),
         ...(tenant.presence === undefined ? {} : { presence: tenant.presence }),
         ...(tenant.holds === undefined ? {} : { holds: tenant.holds }),
+        ...(tenant.guardrail === undefined ? {} : { guardrail: tenant.guardrail }),
         ...(registry.evidenceDir === undefined
           ? {}
           : { evidence: { journalDir: join(registry.evidenceDir, tenant.id) } }),

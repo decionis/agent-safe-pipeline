@@ -81,6 +81,15 @@ const TenantSchema = z
      * with; enforcement only. Validated by the gateway's loader.
      */
     holds: z.record(z.string(), z.unknown()).optional(),
+    /**
+     * The tenant's `guardrail` section, as `agentsafe.yaml` has it: the
+     * content guardrail its gateway asks before the authority, in the
+     * tenant's own cloud account, through the role its `webIdentity` names;
+     * enforcement only, because only a pod of its own carries an identity
+     * the tenant's role can trust for that tenant alone. Validated by the
+     * gateway's loader.
+     */
+    guardrail: z.record(z.string(), z.unknown()).optional(),
   })
   .superRefine((tenant, context) => {
     const enforces = tenant.mode === "enforcement";
@@ -91,7 +100,7 @@ const TenantSchema = z
         message: "an enforcing tenant's gateway holds the upstream credential",
       });
     }
-    for (const field of ["upstreamCredential", "presence", "holds"] as const) {
+    for (const field of ["upstreamCredential", "presence", "holds", "guardrail"] as const) {
       if (!enforces && tenant[field] !== undefined) {
         context.addIssue({
           code: "custom",

@@ -232,6 +232,7 @@ describe("the tenant registry", () => {
         tenant("acme", { holds: { dir: "/var/lib/agent-safe/holds", keyFile: "/k" } }),
         "tenants.0.holds",
       ],
+      [tenant("acme", { guardrail: { provider: "aws-bedrock" } }), "tenants.0.guardrail"],
       [tenant("acme", { mode: "enforce" }), "tenants.0.mode"],
       [
         tenant("acme", {

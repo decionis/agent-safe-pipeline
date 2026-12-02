@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { GuardrailSignalSchema } from "./GuardrailSignal.js";
 import type { JsonObject } from "./JsonValue.js";
 
 /**
@@ -112,6 +113,12 @@ export const ExecutionSignalsSchema = z
   .object({
     boundary: EnforcementBoundarySignalSchema.optional(),
     workload: WorkloadSignalSchema.optional(),
+    /**
+     * A content guardrail's verdict on this intent. It rides at
+     * `context.signals.guardrail`, the Decionis semantic signal position,
+     * rather than under a reserved top-level key: see `GuardrailSignal.ts`.
+     */
+    guardrail: GuardrailSignalSchema.optional(),
   })
   .strict();
 

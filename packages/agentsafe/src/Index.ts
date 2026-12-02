@@ -632,6 +632,23 @@ export {
 export { DockerProvenanceProvider } from "./provenance/DockerProvenanceProvider.js";
 export { KubernetesProvenanceProvider } from "./provenance/KubernetesProvenanceProvider.js";
 export { NoneProvenanceProvider } from "./provenance/NoneProvenanceProvider.js";
+export type { GuardrailContent, GuardrailProvider } from "./guardrail/GuardrailProvider.js";
+export {
+  DEFAULT_GUARDRAIL_MAX_CHARS,
+  DEFAULT_GUARDRAIL_TIMEOUT_MS,
+  GuardrailCheck,
+  MAX_GUARDRAIL_MAX_CHARS,
+  MAX_GUARDRAIL_TIMEOUT_MS,
+  type GuardrailCheckOptions,
+} from "./guardrail/GuardrailCheck.js";
+export { GuardrailText } from "./guardrail/GuardrailContent.js";
+export {
+  BedrockGuardrailProvider,
+  type ApplyGuardrailInput,
+  type ApplyGuardrailOutput,
+  type BedrockGuardrailClient,
+  type BedrockGuardrailOptions,
+} from "./guardrail/BedrockGuardrailProvider.js";
 export { StaticProvenanceProvider } from "./provenance/StaticProvenanceProvider.js";
 export {
   BOUNDARY_CONFORMANCE,

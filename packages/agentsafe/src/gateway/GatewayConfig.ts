@@ -8,6 +8,13 @@ import {
 } from "../config/ExecutorConfig.js";
 import { parseTarget, type ContainmentTarget } from "../containment/ContainmentProbe.js";
 import { EgressPolicy } from "../egress/EgressPolicy.js";
+import { GUARDRAIL_ID, GUARDRAIL_VERSION } from "../guardrail/BedrockGuardrailProvider.js";
+import {
+  DEFAULT_GUARDRAIL_MAX_CHARS,
+  DEFAULT_GUARDRAIL_TIMEOUT_MS,
+  MAX_GUARDRAIL_MAX_CHARS,
+  MAX_GUARDRAIL_TIMEOUT_MS,
+} from "../guardrail/GuardrailCheck.js";
 import {
   exposureDeclaration,
   RouteExposureSchema,
@@ -153,6 +160,22 @@ export interface RouteConfig {
  * secrets it needs are in `secrets.required`, and the values are opened by a
  * store at start, the way the executor's are.
  */
+/** A content guardrail, as the gateway is configured to ask it. */
+export interface GuardrailConfig {
+  readonly provider: "aws-bedrock";
+  readonly guardrailId: string;
+  readonly guardrailVersion: string;
+  readonly region: string | null;
+  /**
+   * The AWS role the gateway assumes to ask the guardrail, with the token its
+   * platform projects for it (an AKS workload-identity token, for example):
+   * no AWS secret is stored. Null uses the SDK's default credential chain.
+   */
+  readonly webIdentity: { readonly roleArn: string; readonly tokenFile: string } | null;
+  readonly timeoutMs: number;
+  readonly maxChars: number;
+}
+
 export interface GatewayConfig {
   readonly listen: { readonly host: string; readonly port: number };
   /**
@@ -309,6 +332,12 @@ export interface GatewayConfig {
    * `boundary/BoundaryIdentity.ts`.
    */
   readonly boundary: { readonly id: string | null };
+  /**
+   * The content guardrail the gateway asks about every governed request
+   * before the authority, its verdict bound into the intent at
+   * `signals.guardrail`; null when none is configured. See `guardrail/`.
+   */
+  readonly guardrail: GuardrailConfig | null;
   readonly intentTtlSeconds: number;
   /**
    * In shadow, how long a forwarded answer may wait, after the upstream has
@@ -343,6 +372,10 @@ export interface GatewayConfig {
 
 export type ConfigSource = "flag" | "environment" | "file" | "credentials" | "default";
 
+/** An AWS region name, such as `eu-west-1`. */
+const AWS_REGION = /^[a-z]{2}(?:-[a-z]+)+-\d$/;
+/** An IAM role ARN in any partition. */
+const AWS_ROLE_ARN = /^arn:aws[a-z-]*:iam::\d{12}:role\/[\w+=,.@/-]{1,512}$/;
 const lowerEnum = <T extends readonly [string, ...string[]]>(values: T) =>
   z.preprocess(
     (value) => (typeof value === "string" ? value.trim().toLowerCase() : value),
@@ -497,6 +530,22 @@ export const GatewayFileSchema = z.strictObject({
     })
     .optional(),
   intentTtlSeconds: positiveInt.max(300).optional(),
+  guardrail: z
+    .strictObject({
+      provider: lowerEnum(["aws-bedrock"]),
+      guardrailId: z.string().trim().min(1).max(2048),
+      guardrailVersion: z.string().trim().min(1).max(20),
+      region: z.string().trim().regex(AWS_REGION).optional(),
+      webIdentity: z
+        .strictObject({
+          roleArn: z.string().trim().min(1).max(2048),
+          tokenFile: z.string().trim().min(1).max(500),
+        })
+        .optional(),
+      timeoutMs: positiveInt.max(MAX_GUARDRAIL_TIMEOUT_MS).optional(),
+      maxChars: positiveInt.max(MAX_GUARDRAIL_MAX_CHARS).optional(),
+    })
+    .optional(),
   shadow: z
     .strictObject({
       verdictWaitMs: z.number().int().min(0).max(MAX_SHADOW_VERDICT_WAIT_MS).optional(),
@@ -608,6 +657,10 @@ const ENVIRONMENT = {
   actorId: "AGENTSAFE_ACTOR_ID",
   actorType: "AGENTSAFE_ACTOR_TYPE",
   boundaryId: "AGENTSAFE_BOUNDARY_ID",
+  guardrailProvider: "AGENTSAFE_GUARDRAIL_PROVIDER",
+  guardrailId: "AGENTSAFE_GUARDRAIL_ID",
+  guardrailVersion: "AGENTSAFE_GUARDRAIL_VERSION",
+  guardrailRegion: "AGENTSAFE_GUARDRAIL_REGION",
   principalHeader: "AGENTSAFE_PRINCIPAL_HEADER",
   profile: "AGENTSAFE_PROFILE",
   privacy: "AGENTSAFE_PRIVACY",
@@ -1408,6 +1461,46 @@ export class GatewayConfigLoader {
           null,
         ),
       },
+      guardrail: GatewayConfigLoader.guardrail(
+        resolve<string | null>(
+          "guardrail.provider",
+          [
+            {
+              source: "environment",
+              raw: env[ENVIRONMENT.guardrailProvider]?.trim().toLowerCase(),
+            },
+            { source: "file", raw: file?.guardrail?.provider },
+          ],
+          null,
+        ),
+        resolve<string | null>(
+          "guardrail.guardrailId",
+          [
+            { source: "environment", raw: env[ENVIRONMENT.guardrailId]?.trim() },
+            { source: "file", raw: file?.guardrail?.guardrailId },
+          ],
+          null,
+        ),
+        resolve<string | null>(
+          "guardrail.guardrailVersion",
+          [
+            { source: "environment", raw: env[ENVIRONMENT.guardrailVersion]?.trim() },
+            { source: "file", raw: file?.guardrail?.guardrailVersion },
+          ],
+          null,
+        ),
+        resolve<string | null>(
+          "guardrail.region",
+          [
+            { source: "environment", raw: env[ENVIRONMENT.guardrailRegion]?.trim() },
+            { source: "file", raw: file?.guardrail?.region },
+          ],
+          null,
+        ),
+        file?.guardrail?.webIdentity ?? null,
+        file?.guardrail?.timeoutMs ?? DEFAULT_GUARDRAIL_TIMEOUT_MS,
+        file?.guardrail?.maxChars ?? DEFAULT_GUARDRAIL_MAX_CHARS,
+      ),
       interception: {
         http: resolve(
           "interception.http",
@@ -1950,6 +2043,79 @@ export class GatewayConfigLoader {
    * for a managed escalation whose approvers the policy names, which is the
    * one the authority lets live up to seven days.
    */
+  /**
+   * The guardrail, when one is named. A provider without its guardrail, or a
+   * guardrail without a provider, is refused rather than run half-configured:
+   * an operator who asked for a guardrail must not get a gateway without one.
+   */
+  private static guardrail(
+    provider: string | null,
+    guardrailId: string | null,
+    guardrailVersion: string | null,
+    region: string | null,
+    webIdentity: { readonly roleArn: string; readonly tokenFile: string } | null,
+    timeoutMs: number,
+    maxChars: number,
+  ): GuardrailConfig | null {
+    if (
+      provider === null &&
+      guardrailId === null &&
+      guardrailVersion === null &&
+      region === null &&
+      webIdentity === null
+    ) {
+      return null;
+    }
+    if (provider !== "aws-bedrock") {
+      throw new GatewayConfigError("CONFIG_INVALID", "guardrail.provider", "aws-bedrock");
+    }
+    if (guardrailId === null || !GUARDRAIL_ID.test(guardrailId)) {
+      throw new GatewayConfigError(
+        "CONFIG_INVALID",
+        "guardrail.guardrailId",
+        "a guardrail id or ARN",
+      );
+    }
+    if (guardrailVersion === null || !GUARDRAIL_VERSION.test(guardrailVersion)) {
+      throw new GatewayConfigError(
+        "CONFIG_INVALID",
+        "guardrail.guardrailVersion",
+        "a published version number or DRAFT",
+      );
+    }
+    if (region !== null && !AWS_REGION.test(region)) {
+      throw new GatewayConfigError("CONFIG_INVALID", "guardrail.region", "an AWS region");
+    }
+    if (webIdentity !== null) {
+      if (!AWS_ROLE_ARN.test(webIdentity.roleArn)) {
+        throw new GatewayConfigError(
+          "CONFIG_INVALID",
+          "guardrail.webIdentity.roleArn",
+          "an IAM role ARN",
+        );
+      }
+      if (!isAbsolute(webIdentity.tokenFile)) {
+        throw new GatewayConfigError(
+          "CONFIG_INVALID",
+          "guardrail.webIdentity.tokenFile",
+          "an absolute path",
+        );
+      }
+    }
+    return {
+      provider,
+      guardrailId,
+      guardrailVersion,
+      region,
+      webIdentity:
+        webIdentity === null
+          ? null
+          : { roleArn: webIdentity.roleArn, tokenFile: webIdentity.tokenFile },
+      timeoutMs,
+      maxChars,
+    };
+  }
+
   private static holds(
     file: GatewayFile | null,
     mode: GatewayMode,

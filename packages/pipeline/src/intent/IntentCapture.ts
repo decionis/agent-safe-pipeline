@@ -15,6 +15,7 @@ import {
   signalContext,
 } from "./ExecutionSignals.js";
 import { CanonicalIntentHasher } from "./CanonicalIntentHasher.js";
+import { withGuardrailSignal } from "./GuardrailSignal.js";
 
 export interface IntentCaptureOptions {
   readonly audit?: AuditRecorder;
@@ -84,13 +85,18 @@ export class IntentCapture {
       target: proposal.target,
       parameters: proposal.parameters,
       downstreamTarget: trusted.downstreamTarget,
-      context: {
-        ...trusted.context,
-        ...(trusted.signals === undefined ? {} : signalContext(trusted.signals)),
-        ...(Object.keys(agentSafe).length === 0
-          ? {}
-          : { [RESERVED_CONTEXT_AGENT_SAFE]: agentSafe }),
-      },
+      // A guardrail verdict joins the semantic signals the context already
+      // carries; one written by hand into `signals.guardrail` is refused.
+      context: withGuardrailSignal(
+        {
+          ...trusted.context,
+          ...(trusted.signals === undefined ? {} : signalContext(trusted.signals)),
+          ...(Object.keys(agentSafe).length === 0
+            ? {}
+            : { [RESERVED_CONTEXT_AGENT_SAFE]: agentSafe }),
+        },
+        trusted.signals?.guardrail,
+      ),
       ...(trusted.correlationId === undefined ? {} : { correlationId: trusted.correlationId }),
       ...(trusted.expectedEffectDigest === undefined
         ? {}

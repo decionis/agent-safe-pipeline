@@ -9,6 +9,7 @@ import {
   type CapturedIntent,
   type EdgeModule,
   type ExecutionBlockedResult,
+  type GuardrailSignal,
   type DecisionGate,
   type JsonObject,
   type SafeExecutionResult,
@@ -17,6 +18,8 @@ import {
 } from "@decionis/agent-safe-pipeline";
 import { readFileSync } from "node:fs";
 import { EffectEvidenceRegister } from "../adapters/EffectEvidenceRegister.js";
+import type { GuardrailCheck } from "../guardrail/GuardrailCheck.js";
+import { GuardrailText } from "../guardrail/GuardrailContent.js";
 import { effectBlock } from "../adapters/AdapterActionHandler.js";
 import { bindBankingAction, BindingError } from "../adapters/banking/BankingIntentBinder.js";
 import { BankingAdapter, BankingActionError } from "../adapters/banking/BankingAdapter.js";
@@ -145,6 +148,19 @@ export interface ServiceDependencies extends Omit<EscalationDependencies, "fetch
   readonly cardOutcomeLedger?: CardOutcomeLedger;
   /** Core's outcome evidence resource; the authority's, with the producer token, unless a test hands in its own. */
   readonly outcomeSink?: OutcomeEvidenceSink;
+  /**
+   * The content guardrail asked about every proposal's parameters before it
+   * is captured; none when absent. Its verdict is bound into the intent as
+   * `signals.guardrail`, and the policy decides what it means.
+   *
+   * It is handed in by the adopter's startup code rather than configured:
+   * every connection this executor opens over HTTP goes through its guarded
+   * fetch and egress policy, and a provider's SDK (the AWS SDK's, for
+   * Bedrock) opens its own. The adopter who adds one chooses that connection
+   * knowingly, and can route it (a `BedrockGuardrailClient` over the fetch
+   * the handler registration is given, for example).
+   */
+  readonly guardrail?: GuardrailCheck;
 }
 
 /** What `/v1/control/status` reports: identifiers, counts, and heads, never a value. */
@@ -327,6 +343,8 @@ export class TrustedExecutorService {
     private readonly edge: EdgeRuntime | null = null,
     /** The card purchases' outcome evidence, recorded and stated after the fact; null when off. */
     private readonly outcomes: CardOutcomes | null = null,
+    /** The content guardrail, when startup code handed one in; see `ServiceDependencies.guardrail`. */
+    private readonly guardrail: GuardrailCheck | null = null,
   ) {}
 
   /**
@@ -560,6 +578,7 @@ export class TrustedExecutorService {
           : { ledger: dependencies.cardOutcomeLedger }),
         ...(dependencies.outcomeSink === undefined ? {} : { sink: dependencies.outcomeSink }),
       }),
+      dependencies.guardrail ?? null,
     );
   }
 
@@ -916,7 +935,18 @@ export class TrustedExecutorService {
       throw new ServiceError(422, "SEPARATION_OF_DUTIES_VIOLATED");
     }
     const velocity = await this.cardVelocity(request);
-    const captured = this.captureIntent(request, proposer, velocity);
+    // The guardrail is asked about what this process is about to run, once,
+    // before capture, so its verdict is inside the intent hash. It always
+    // answers: a provider that fails or stalls is an UNAVAILABLE verdict at
+    // zero confidence, which the policy decides on, never an omission.
+    const guardrail =
+      this.guardrail === null
+        ? undefined
+        : await this.guardrail.check({
+            source: "INPUT",
+            text: GuardrailText.ofJson(request.proposal.parameters ?? {}, this.guardrail.maxChars),
+          });
+    const captured = this.captureIntent(request, proposer, velocity, {}, guardrail);
     // A producer's signed signals travel beside the intent as evidence, never
     // inside it: the authority verifies them and keeps their facts, and this
     // process keeps nothing of the tokens.
@@ -1297,6 +1327,7 @@ export class TrustedExecutorService {
     proposer: CaptureIdentity,
     velocity: CardVelocity | null = null,
     extra: JsonObject = {},
+    guardrail?: GuardrailSignal,
   ): CapturedIntent {
     // A BEAP action carries its own canonical form in the parameters, so the
     // transport's name and target are derived from it rather than trusted,
@@ -1329,6 +1360,7 @@ export class TrustedExecutorService {
       ...(request.correlation_id === undefined ? {} : { correlationId: request.correlation_id }),
       ...(bound === null ? {} : { expectedEffectDigest: bound.expectedEffectDigest }),
       ...(card === null ? {} : { expectedEffectDigest: card.expectedEffectDigest }),
+      ...(guardrail === undefined ? {} : { signals: { guardrail } }),
     };
     const parameters: JsonObject = request.proposal.parameters ?? {};
     try {
@@ -1966,6 +1998,12 @@ export class TrustedExecutorService {
       actor: named ?? commit.actor,
     };
     let captured: CapturedIntent;
+    // No content guardrail here, deliberately. The issuer's authorization is
+    // the issuer's structured record (a card token, an amount, a merchant id),
+    // not text an agent wrote, and it is answered inside the issuer's
+    // real-time window; the purchase's own words were judged when the agent
+    // proposed it. A re-presented authorization must also match the hold its
+    // first evaluation left, which a fresh verdict would not.
     try {
       captured = this.captureIntent(
         proposal,

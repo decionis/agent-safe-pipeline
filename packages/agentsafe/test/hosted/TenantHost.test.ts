@@ -108,6 +108,16 @@ const registry = (tenants: unknown[], settings: Record<string, unknown> = {}): s
   JSON.stringify({ version: 1, domain: "decionisedge.example", ...settings, tenants });
 
 const ACME = "acme.decionisedge.example";
+const GUARDRAIL = {
+  provider: "aws-bedrock",
+  guardrailId: "arn:aws:bedrock:eu-west-1:111122223333:guardrail/synthetic-guardrail",
+  guardrailVersion: "3",
+  region: "eu-west-1",
+  webIdentity: {
+    roleArn: "arn:aws:iam::111122223333:role/synthetic-decionis-edge-guardrail",
+    tokenFile: "/var/run/secrets/aws/token",
+  },
+} as const;
 const REGISTRY_PATH = "/etc/agentsafe/tenants.json";
 
 const get = (
@@ -1292,6 +1302,7 @@ describe("the tenant host", () => {
           tenant("acme", TENANT_KEY_DIGEST, {
             mode: "enforcement",
             upstreamCredential: { header: "Authorization", file: credentialFile },
+            guardrail: GUARDRAIL,
           }),
           tenant("globex", OTHER_DIGEST),
         ]),
@@ -1327,6 +1338,16 @@ describe("the tenant host", () => {
     expect(gateway?.config.authority).toMatchObject({
       mode: "ENFORCEMENT",
       failurePolicy: "FAIL_CLOSED",
+    });
+    // The tenant's guardrail, asked in its own AWS account through the role its pod may assume.
+    expect(gateway?.config.guardrail).toEqual({
+      provider: "aws-bedrock",
+      guardrailId: GUARDRAIL.guardrailId,
+      guardrailVersion: "3",
+      region: "eu-west-1",
+      webIdentity: GUARDRAIL.webIdentity,
+      timeoutMs: 2_000,
+      maxChars: 20_000,
     });
     expect(gateway?.status().hosted).toMatchObject({
       tenant: "acme",
