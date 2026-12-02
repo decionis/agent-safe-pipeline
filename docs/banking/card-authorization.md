@@ -300,7 +300,8 @@ invites assumes a person at a browser.
 ### The fraud-queue contract
 
 With `EXECUTOR_CARD_NO_GRANT=evaluate`, the hook's answer gains a third shape. An authorization
-with no hold for its card and merchant is captured as a `card.purchase` intent of the commit
+with no live hold for its card and merchant (none, or one already spent or past its expiry) is
+captured as a `card.purchase` intent of the commit
 actor the deployment names (`EXECUTOR_CARD_COMMIT_TENANT_ID`, `EXECUTOR_CARD_COMMIT_ACTOR_ID`,
 `EXECUTOR_CARD_COMMIT_ACTOR_TYPE`, `SYSTEM` by default), with the hook's principal, the
 authorization's id and the card's velocity in its context, and evaluated now. The hook may also

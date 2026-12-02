@@ -1315,6 +1315,58 @@ describe("an authorization with no hold, evaluated at the commit boundary", () =
   });
 });
 
+describe("a hold already spent or expired, at the commit boundary", () => {
+  it("decides a second purchase at the same merchant as a new one, once the first hold is spent", async () => {
+    const { service } = build("ENFORCEMENT", { env: EVALUATE() });
+    const card = { cardTokenRef: "fixture_card_ref_repeat", amountMinor: 4_250 };
+    const first = authorizationFor(card);
+    const approved = await service.authorizeCard(first, ISSUER);
+    expect(approved).toMatchObject({ decision: "APPROVE" });
+    await service.settleCard(first.authorization_id, { status: "APPROVED" }, ISSUER);
+
+    const evaluations = requestsTo("/v1/authority/grants").length;
+    const second = await service.authorizeCard(authorizationFor(card), ISSUER);
+    expect(second).toMatchObject({ decision: "APPROVE" });
+    // A decision of its own, never the first purchase's grant again.
+    expect(requestsTo("/v1/authority/grants").length).toBe(evaluations + 1);
+    if (approved.decision !== "APPROVE" || second.decision !== "APPROVE")
+      throw new Error("approve");
+    expect(second.intent_id).not.toBe(approved.intent_id);
+    service.close();
+  });
+
+  it("still answers a spent hold as used when the boundary does not evaluate", async () => {
+    const { service } = build();
+    const held = purchase();
+    await service.propose(held.body);
+    const card = { cardTokenRef: String(held.parameters.cardTokenRef), amountMinor: 4_250 };
+    const first = authorizationFor(card);
+    expect(await service.authorizeCard(first, ISSUER)).toMatchObject({ decision: "APPROVE" });
+    expect(await service.authorizeCard(authorizationFor(card), ISSUER)).toMatchObject({
+      decision: "NO_MATCH",
+      code: "GRANT_ALREADY_USED",
+    });
+    service.close();
+  });
+
+  it("keeps a live hold's mismatch: the hold was granted for another purchase", async () => {
+    const { service } = build("ENFORCEMENT", { env: EVALUATE() });
+    const held = purchase(4_250);
+    await service.propose(held.body);
+    const evaluations = requestsTo("/v1/authority/grants").length;
+    const over = authorizationFor({
+      cardTokenRef: String(held.parameters.cardTokenRef),
+      amountMinor: 9_000,
+    });
+    expect(await service.authorizeCard(over, ISSUER)).toMatchObject({
+      decision: "NO_MATCH",
+      code: "AMOUNT_EXCEEDS_GRANT",
+    });
+    expect(requestsTo("/v1/authority/grants").length).toBe(evaluations);
+    service.close();
+  });
+});
+
 describe("a standing permission: Tap to Authenticate", () => {
   const producer = generateKeyPairSync("ed25519");
   const stranger = generateKeyPairSync("ed25519");
