@@ -2,7 +2,9 @@ import type { CardAuthorizationRequest, CardAuthorizationResult } from "../cards
 import {
   cardAuthorizationFromStripe,
   cardResultFromStripe,
+  requestAuthorizationId,
   STRIPE_AUTHORIZATION_CREATED,
+  STRIPE_AUTHORIZATION_UPDATED,
   STRIPE_AUTHORIZATION_REQUEST,
   stripeAuthorizationOf,
   StripeEventError,
@@ -161,96 +163,124 @@ export class StripeIssuingBridge {
   }
 
   /**
-   * Stripe's ordinary events. `issuing_authorization.created` says what Stripe did with an
-   * authorization, whoever decided it (the policy, a timeout, Autopilot, spending controls):
-   * in `enforce` it settles the claim the hook made; in `shadow` it has the hook evaluate what
-   * already happened. Every other event is acknowledged and ignored.
+   * Stripe's ordinary events say what Stripe did, whoever decided it (the policy, a timeout,
+   * Autopilot, spending controls). `issuing_authorization.created` carries the first request,
+   * `issuing_authorization.updated` every incremental request after it. In `enforce` each
+   * request's claim is settled; in `shadow` the hook evaluates what already happened. Every
+   * other event, and an update with no incremental request, is acknowledged and ignored.
    */
   public async event(body: Buffer, signature: string | undefined): Promise<BridgeReply> {
     const admitted = this.admit(body, signature, null);
     if ("refusal" in admitted) return StripeIssuingBridge.refusal(400, admitted.refusal);
     const view = admitted.view;
-    if (view.type !== STRIPE_AUTHORIZATION_CREATED)
-      return StripeIssuingBridge.ok({ ignored: true });
+    const indexes =
+      view.type === STRIPE_AUTHORIZATION_CREATED
+        ? [0]
+        : view.type === STRIPE_AUTHORIZATION_UPDATED
+          ? view.history.map((_, index) => index).slice(1)
+          : [];
+    if (indexes.length === 0) return StripeIssuingBridge.ok({ ignored: true });
     if (view.lastRequest !== null && view.lastRequest.reason.startsWith("webhook_")) {
       // The answer was Stripe's stand-in, not the policy's: worth watching before enforcement.
       this.dependencies.log({
         event: "STRIPE_STAND_IN_DECIDED",
         authorization_id: view.authorizationId,
         reason: view.lastRequest.reason,
-        approved: view.approved,
+        approved: view.lastRequest.approved,
       });
     }
-    return this.config.mode === "enforce" ? this.settle(view) : this.observe(view);
+    // One request at a time, in order. Redelivery is safe: a settled request answers as already
+    // recorded and an evaluated one replays, so a retry after a partial failure redoes nothing.
+    const outcomes: Readonly<Record<string, unknown>>[] = [];
+    for (const index of indexes) {
+      const outcome =
+        this.config.mode === "enforce"
+          ? await this.settle(view, index)
+          : await this.observe(view, index);
+      if ("retry" in outcome) return StripeIssuingBridge.refusal(503, outcome.retry);
+      outcomes.push(outcome.body);
+    }
+    return StripeIssuingBridge.ok(
+      view.type === STRIPE_AUTHORIZATION_CREATED ? outcomes[0]! : { requests: outcomes },
+    );
   }
 
-  private async settle(view: StripeAuthorizationView): Promise<BridgeReply> {
+  private async settle(
+    view: StripeAuthorizationView,
+    index: number,
+  ): Promise<{ readonly body: Readonly<Record<string, unknown>> } | { readonly retry: string }> {
+    const authorizationId = requestAuthorizationId(view.authorizationId, index);
+    const entry = view.history[index];
+    if (entry === undefined) return { body: { settled: false } };
     let settled: { readonly status: number; readonly body: unknown };
     try {
       settled = await this.hook.settle(
-        view.authorizationId,
-        cardResultFromStripe(view),
+        authorizationId,
+        cardResultFromStripe(view, index),
         AbortSignal.timeout(EVENT_TIMEOUT_MS),
       );
     } catch {
       // Stripe retries a failed delivery; the result is recorded once whenever it lands.
-      return StripeIssuingBridge.refusal(503, "EXECUTOR_UNAVAILABLE");
+      return { retry: "EXECUTOR_UNAVAILABLE" };
     }
     const code = StripeIssuingBridge.code(settled.body);
     if (settled.status === 200 || code === "CARD_RESULT_ALREADY_RECORDED") {
       this.dependencies.log({
         event: "STRIPE_AUTHORIZATION_SETTLED",
-        authorization_id: view.authorizationId,
-        approved: view.approved,
+        authorization_id: authorizationId,
+        approved: entry.approved,
         replayed: settled.status !== 200,
       });
-      return StripeIssuingBridge.ok({ settled: true });
+      return { body: { settled: true } };
     }
     // Nothing was claimed for it: declined before the endpoint was asked, or answered no.
-    if (code === "CARD_AUTHORIZATION_UNKNOWN") return StripeIssuingBridge.ok({ settled: false });
-    return StripeIssuingBridge.refusal(503, `EXECUTOR_${code}`);
+    if (code === "CARD_AUTHORIZATION_UNKNOWN") return { body: { settled: false } };
+    return { retry: `EXECUTOR_${code}` };
   }
 
-  private async observe(view: StripeAuthorizationView): Promise<BridgeReply> {
+  private async observe(
+    view: StripeAuthorizationView,
+    index: number,
+  ): Promise<{ readonly body: Readonly<Record<string, unknown>> } | { readonly retry: string }> {
+    const authorizationId = requestAuthorizationId(view.authorizationId, index);
     let request: CardAuthorizationRequest;
     try {
-      request = cardAuthorizationFromStripe(view, "history");
+      request = cardAuthorizationFromStripe(view, { index });
     } catch (error) {
       if (!(error instanceof StripeEventError)) throw error;
       this.dependencies.log({
         event: "STRIPE_SHADOW_SKIPPED",
-        authorization_id: view.authorizationId,
+        authorization_id: authorizationId,
         code: error.code,
       });
-      return StripeIssuingBridge.ok({ observed: false });
+      return { body: { observed: false } };
     }
     let answer: { readonly status: number; readonly body: unknown };
     try {
       answer = await this.hook.authorize(request, AbortSignal.timeout(EVENT_TIMEOUT_MS));
     } catch {
-      return StripeIssuingBridge.refusal(503, "EXECUTOR_UNAVAILABLE");
+      return { retry: "EXECUTOR_UNAVAILABLE" };
     }
-    if (answer.status !== 200) {
-      return StripeIssuingBridge.refusal(503, `EXECUTOR_${StripeIssuingBridge.code(answer.body)}`);
-    }
+    if (answer.status !== 200)
+      return { retry: `EXECUTOR_${StripeIssuingBridge.code(answer.body)}` };
     const decided = answer.body as HookAnswer;
     if (decided.decision === "APPROVE") {
       // The executor enforces while the bridge shadows: a grant was claimed for a purchase
       // that already happened. Settle it with what Stripe did, and say so loudly.
       this.dependencies.log({
         event: "STRIPE_SHADOW_EXECUTOR_ENFORCING",
-        authorization_id: view.authorizationId,
+        authorization_id: authorizationId,
       });
-      return this.settle(view);
+      return this.settle(view, index);
     }
     this.dependencies.log({
       event: "STRIPE_SHADOW_OBSERVED",
-      authorization_id: view.authorizationId,
-      stripe_approved: view.approved,
+      authorization_id: authorizationId,
+      stripe_approved: view.history[index]?.approved ?? view.approved,
       decision: decided.decision,
       code: decided.decision === "NO_MATCH" ? StripeIssuingBridge.code(decided) : null,
     });
-    return StripeIssuingBridge.ok({ observed: true });
+    return { body: { observed: true } };
   }
 
   /** Signature first, then the event's shape, its mode and, when one is expected, its type. */

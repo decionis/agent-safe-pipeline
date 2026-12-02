@@ -1778,7 +1778,21 @@ export class TrustedExecutorService {
       TrustedExecutorService.cardView(request),
       Date.now(),
     );
-    if (match.decision === "NO_MATCH") return this.noMatch(record.intentId, match.code);
+    if (match.decision === "NO_MATCH") {
+      // A hold already spent or past its expiry is no longer a hold: with the commit boundary
+      // evaluating, the authorization is a new purchase and is decided as one, as with no hold
+      // at all. Otherwise a second purchase at the same merchant, or a merchant's incremental
+      // request, would be refused until the old hold expired. A live hold the authorization
+      // does not match still answers its mismatch: it was granted for another purchase.
+      if (
+        !evaluated &&
+        this.config.cards.noGrant === "evaluate" &&
+        (match.code === "GRANT_ALREADY_USED" || match.code === "GRANT_EXPIRED")
+      ) {
+        return await this.withoutGrant(request, callerId);
+      }
+      return this.noMatch(record.intentId, match.code);
+    }
     // The hold with a handle this process can claim; one another replica
     // made is admitted here first, through the executor's own checks.
     let matched;

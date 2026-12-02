@@ -12,6 +12,8 @@ import {
 export const STRIPE_AUTHORIZATION_REQUEST = "issuing_authorization.request";
 /** The ordinary event that says what became of an authorization, whoever decided it. */
 export const STRIPE_AUTHORIZATION_CREATED = "issuing_authorization.created";
+/** The ordinary event for a later change: an incremental request decided, a capture, a reversal. */
+export const STRIPE_AUTHORIZATION_UPDATED = "issuing_authorization.updated";
 
 export class StripeEventError extends Error {
   public constructor(public readonly code: string) {
@@ -84,13 +86,21 @@ export interface StripeAuthorizationView {
   readonly merchantNetworkId: string | null;
   /** Present only while Stripe waits on the real-time answer. */
   readonly pending: { readonly amount: number; readonly currency: string } | null;
+  /**
+   * Every request Stripe decided on this authorization, oldest first: the first purchase, then
+   * each incremental request. Each `amount` is that request's own amount (Stripe's
+   * `pending_request.amount` at the time), not a running total.
+   */
+  readonly history: readonly StripeRequest[];
   /** The last decision Stripe recorded, and why: `webhook_approved`, `webhook_timeout`, ... */
-  readonly lastRequest: {
-    readonly amount: number;
-    readonly currency: string;
-    readonly approved: boolean;
-    readonly reason: string;
-  } | null;
+  readonly lastRequest: StripeRequest | null;
+}
+
+export interface StripeRequest {
+  readonly amount: number;
+  readonly currency: string;
+  readonly approved: boolean;
+  readonly reason: string;
 }
 
 /** The two metadata keys that name a card's holder, and nothing else from the card. */
@@ -151,6 +161,12 @@ export function stripeAuthorizationOf(body: Buffer): StripeAuthorizationView {
             amount: authorization.pending_request.amount,
             currency: authorization.pending_request.currency.toUpperCase(),
           },
+    history: history.map((entry) => ({
+      amount: entry.amount,
+      currency: entry.currency.toUpperCase(),
+      approved: entry.approved,
+      reason: entry.reason,
+    })),
     lastRequest:
       last === null
         ? null
@@ -164,19 +180,42 @@ export function stripeAuthorizationOf(body: Buffer): StripeAuthorizationView {
 }
 
 /**
- * The issuer hook's request for an authorization: the card by Stripe's card id (an opaque
- * reference, never a card number), the merchant by its network id, the category by its MCC,
- * and the amount asked, in the cardholder's currency. `source` picks the amount: the pending
- * request while Stripe waits, or the last request in the history once it has decided.
+ * The hook's authorization id for one request on a Stripe authorization. The first request is
+ * the authorization's own id. Each incremental request is a decision of its own, under a
+ * derived id: re-presenting the Stripe id for more money would otherwise be answered from the
+ * first request's claim, and an increment the same size as the first would be approved again
+ * with no decision at all.
+ */
+export function requestAuthorizationId(authorizationId: string, index: number): string {
+  return index === 0 ? authorizationId : `${authorizationId}.r${String(index)}`;
+}
+
+/** What Stripe has approved on the authorization before request `index`, in minor units. */
+function approvedBefore(view: StripeAuthorizationView, index: number): number {
+  return view.history
+    .slice(0, index)
+    .reduce((total, entry) => total + (entry.approved ? entry.amount : 0), 0);
+}
+
+/**
+ * The issuer hook's request for one Stripe request: the card by Stripe's card id (an opaque
+ * reference, never a card number), the merchant by its network id, the category by its MCC.
+ * `source` picks the request: the pending one while Stripe waits, or entry `index` of the
+ * history once Stripe has decided it.
+ *
+ * The amount asked is what the authorization would hold if this request were approved: what
+ * Stripe already approved on it, plus this request. Policy therefore decides an incremental
+ * request on the whole hold, so a purchase cannot be split into increments that each clear.
  *
  * A zero amount (an account verification) moves no money and is not a purchase the hook can
  * evaluate; it is refused here, and the bridge's undecided rule answers for it.
  */
 export function cardAuthorizationFromStripe(
   view: StripeAuthorizationView,
-  source: "pending" | "history",
+  source: "pending" | { readonly index: number },
 ): CardAuthorizationRequest {
-  const asked = source === "pending" ? view.pending : view.lastRequest;
+  const index = source === "pending" ? view.history.length : source.index;
+  const asked = source === "pending" ? view.pending : (view.history[source.index] ?? null);
   if (asked === null) throw new StripeEventError("STRIPE_AMOUNT_MISSING");
   if (asked.amount <= 0) throw new StripeEventError("STRIPE_AMOUNT_ZERO");
   if (!isSupportedCurrency(asked.currency)) {
@@ -186,9 +225,9 @@ export function cardAuthorizationFromStripe(
     throw new StripeEventError("STRIPE_MERCHANT_UNIDENTIFIED");
   }
   const request = {
-    authorization_id: view.authorizationId,
+    authorization_id: requestAuthorizationId(view.authorizationId, index),
     card_token_ref: view.cardId,
-    amount_minor: asked.amount,
+    amount_minor: approvedBefore(view, index) + asked.amount,
     currency: asked.currency,
     merchant_id: view.merchantNetworkId,
     ...(view.mcc !== null && /^\d{4}$/.test(view.mcc) ? { mcc: view.mcc } : {}),
@@ -203,10 +242,17 @@ export function cardAuthorizationFromStripe(
   }
 }
 
-/** What Stripe did with an authorization, as the hook's result route records it. */
-export function cardResultFromStripe(view: StripeAuthorizationView): CardAuthorizationResult {
-  if (!view.approved) return { status: "DECLINED" };
-  return view.amount > 0
-    ? { status: "APPROVED", approved_amount_minor: view.amount }
-    : { status: "APPROVED" };
+/**
+ * What Stripe did with request `index`, as the hook's result route records it: approved, the
+ * authorization's whole hold once it was, the same figure the request was decided on.
+ */
+export function cardResultFromStripe(
+  view: StripeAuthorizationView,
+  index: number,
+): CardAuthorizationResult {
+  const entry = view.history[index];
+  if (entry === undefined) throw new StripeEventError("STRIPE_REQUEST_MISSING");
+  if (!entry.approved) return { status: "DECLINED" };
+  const held = approvedBefore(view, index) + entry.amount;
+  return held > 0 ? { status: "APPROVED", approved_amount_minor: held } : { status: "APPROVED" };
 }
