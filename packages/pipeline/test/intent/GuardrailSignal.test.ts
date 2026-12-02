@@ -123,7 +123,10 @@ describe("guardrail signal", () => {
     const hasher = new CanonicalIntentHasher();
     const tampered = {
       ...captured.intent,
-      context: { channel: "support", signals: { guardrail: signal({ outcome: "PASSED" }) } },
+      context: withGuardrailSignal<JsonObject>(
+        { channel: "support" },
+        signal({ outcome: "PASSED" }),
+      ),
     };
     expect(hasher.capture(tampered).intentHash).not.toBe(captured.intentHash);
   });
