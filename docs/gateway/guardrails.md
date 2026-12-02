@@ -189,6 +189,36 @@ const guard = new McpGuard({
 });
 ```
 
+## Trusted executor
+
+`TrustedExecutorService` asks the same check about a proposal's parameters (the values it is about
+to run), once, before the intent is captured. The verdict is bound as `signals.guardrail` exactly as
+the gateway binds it, so the same policy applies. Hand the check in from your startup code:
+
+```ts
+import {
+  BedrockGuardrailProvider,
+  GuardrailCheck,
+  TrustedExecutorService,
+} from "@decionis/agentsafe";
+
+const service = TrustedExecutorService.create(config, secrets, handlers, {
+  guardrail: new GuardrailCheck({
+    provider: new BedrockGuardrailProvider({ guardrailId: "gr-abc123", guardrailVersion: "3" }),
+  }),
+});
+```
+
+There is no `EXECUTOR_GUARDRAIL_*` setting, on purpose. Every connection the executor makes over
+HTTP goes through its guarded fetch and egress policy, and the AWS SDK opens its own connection.
+Adding a guardrail is therefore a choice your startup code makes knowingly. To keep the call inside
+the egress policy, give `BedrockGuardrailProvider` a `client` built over that fetch.
+
+The card commit boundary (`/v1/card-authorizations`) does not ask. An issuer's authorization is a
+structured record (card token, amount, merchant) answered inside the issuer's real-time window. The
+purchase's own text was judged when the agent proposed it, and a re-presented authorization must
+match the hold its first evaluation left.
+
 ## Other guardrails
 
 `GuardrailProvider` is one interface. Google Model Armor, Azure Prompt Shields and others each fit
