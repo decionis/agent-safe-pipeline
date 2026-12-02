@@ -14,6 +14,8 @@ import {
   type SafeExecutionResult,
 } from "@decionis/agent-safe-pipeline";
 import { jcsDigest } from "../JcsDigest.js";
+import type { GuardrailCheck } from "../../guardrail/GuardrailCheck.js";
+import { GuardrailText } from "../../guardrail/GuardrailContent.js";
 import {
   McpBindingError,
   bindMcpInvocation,
@@ -61,6 +63,11 @@ export interface McpGuardOptions {
   readonly capture?: IntentCapture;
   /** The boundary and workload this process is, bound into every intent. */
   readonly signals?: ExecutionSignals;
+  /**
+   * The content guardrail asked about every invocation's arguments before the
+   * authority; its verdict is bound into the intent at `signals.guardrail`.
+   */
+  readonly guardrail?: GuardrailCheck;
   readonly boundaryId?: string;
   readonly workloadDigest?: string;
   readonly createIdempotencyKey?: (invocation: McpInvocation) => string;
@@ -213,6 +220,17 @@ export class McpGuard {
       const code = error instanceof McpBindingError ? error.code : "MCP_INVOCATION_INVALID";
       return { executed: false, intentHash: null, verdict: null, dossierId: null, reason: code };
     }
+    // Asked by the host about the arguments as the model sent them, before
+    // capture, so the verdict is inside the hash the dispatch is held to.
+    const guardrail =
+      this.options.guardrail === undefined
+        ? undefined
+        : await this.options.guardrail.check({
+            source: "INPUT",
+            text: GuardrailText.ofJson(invocation.arguments, this.options.guardrail.maxChars),
+          });
+    const signals =
+      guardrail === undefined ? this.options.signals : { ...this.options.signals, guardrail };
     const captured = this.capture.capture(bound.proposal, {
       tenantId: this.options.tenantId,
       actor: this.options.actor,
@@ -224,7 +242,7 @@ export class McpGuard {
       context: bound.context,
       idempotencyKey: bound.idempotencyKey,
       ...(bound.correlationId === undefined ? {} : { correlationId: bound.correlationId }),
-      ...(this.options.signals === undefined ? {} : { signals: this.options.signals }),
+      ...(signals === undefined ? {} : { signals }),
     });
     const tool = this.tools.get(invocation.tool);
     if (tool === undefined) throw new Error("MCP_TOOL_NOT_REGISTERED");
