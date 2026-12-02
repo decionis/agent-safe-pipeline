@@ -118,22 +118,44 @@ per placement in [card-authorization.md](./card-authorization.md#latency). The b
 `elapsed_ms` on every answer. Read the bridge's answer times in shadow on your own link before
 enforcing. If they do not fit, use the edge evaluator's local claim.
 
+## Incremental authorizations
+
+A merchant can ask for more on an authorization it already holds: a hotel or a car hire extends a
+stay, a fuel pump tops up a pre-authorization. Stripe sends a new `issuing_authorization.request`
+for the **same** authorization, and its `pending_request.amount` is only the additional amount.
+
+- **Each request is a decision of its own.** The first request is decided under the
+  authorization's id (`iauth_…`). Each later request is decided under `iauth_….r1`, `iauth_….r2`
+  and so on. An increment is never answered from the first request's approval, even when it asks
+  for the same amount.
+- **Policy decides the whole hold.** The amount asked is what the authorization would hold if the
+  request were approved: what Stripe already approved on it, plus this request. A purchase cannot
+  be split into increments that each clear on their own.
+- **Each increment is settled from `issuing_authorization.updated`**, under its own id, with the
+  hold it was decided on. The first request is still settled from `issuing_authorization.created`.
+  An `updated` event with no incremental request in it, such as a capture, is acknowledged and
+  ignored.
+
+A second purchase on the same card at the same merchant is also decided as a new purchase, once
+the first one's hold is spent or expired.
+
 ## Shadow first
 
 `STRIPE_BRIDGE_MODE` is `shadow` unless you set `enforce`.
 
 - **In shadow the real-time route is not served**, so shadow never sits in a card's path. Do not
   configure the real-time endpoint in Stripe yet. Point only an ordinary webhook endpoint at the
-  bridge, subscribed to `issuing_authorization.created`.
-- On each `created` event the bridge has the executor evaluate what Stripe already decided. Run the
+  bridge, subscribed to `issuing_authorization.created` and `issuing_authorization.updated`.
+- On each `created` event, and for each incremental request in an `updated` event, the bridge has
+  the executor evaluate what Stripe already decided. Run the
   executor in `SHADOW` too. The bridge logs `STRIPE_SHADOW_OBSERVED` with Stripe's decision beside
   the policy's, and the executor records the evaluation.
 - If the executor enforces while the bridge shadows, the claim is settled with what Stripe did and
   `STRIPE_SHADOW_EXECUTOR_ENFORCING` is logged. Fix the executor's mode.
 
 To enforce, set the executor to `ENFORCEMENT`, set `STRIPE_BRIDGE_MODE=enforce` and configure the
-real-time endpoint in Stripe's Issuing settings. Keep the `created` subscription: it settles each
-claim with what Stripe actually did, including a decision Stripe made itself on a timeout
+real-time endpoint in Stripe's Issuing settings. Keep the `created` and `updated` subscriptions:
+they settle each claim with what Stripe actually did, including a decision Stripe made itself on a timeout
 (`STRIPE_STAND_IN_DECIDED`), so the Dossier says what happened, not what was asked.
 
 ## Running it
@@ -162,6 +184,6 @@ then `stripe trigger issuing_authorization.request`.
 
 - **Partial approval.** `pending_request.is_amount_controllable` and the `amount` answer field are
   not used.
-- **Incremental authorizations and reversals.** These come through `issuing_authorization.updated`,
-  which is acknowledged and ignored for now.
+- **Reversals.** A merchant that releases part or all of a hold sends `issuing_authorization.updated`
+  with no new request. It is acknowledged; the claim's recorded effect is not reduced.
 - **Stripe Connect.** A platform deciding for its connected accounts' cards is not covered.
