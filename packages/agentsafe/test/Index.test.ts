@@ -81,6 +81,8 @@ describe("public surface", () => {
       "CardAuthorizationExecutor",
       "EffectAdapterExecutor",
       "HttpForwardExecutor",
+      "MCP_TOOL_PLATFORM",
+      "McpToolExecutor",
       "httpOutcomeOf",
       "dispatchActionHandler",
       "preparedOf",
