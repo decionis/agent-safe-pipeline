@@ -194,6 +194,33 @@ export interface EffectObservation<TResult = unknown> {
   readonly signedReceipt?: string | null;
   /** An observation of the effect for the authority (Protocol 1.1 `EffectEvidence`), when the executor made one. */
   readonly evidence?: AuthorityEffectEvidence;
+  /**
+   * The platform's own reference for the attempt (a transaction id, a feed
+   * id, an issuer's authorization id), when its answer carried one, whatever
+   * the status. It is an identifier, never a body: the runner journals it
+   * with the attempt and hands it back to `reconcile`, because a lookup by
+   * the platform's own reference is the authoritative one (BEAP-L3-EFF-24).
+   * Absent or null when the platform gave none; a value that is not a
+   * non-empty string of at most 500 characters is treated as none.
+   */
+  readonly providerReference?: string | null;
+}
+
+/** The longest provider reference carried: BEAP v1.0 `outcome.provider_reference`'s bound. */
+export const PROVIDER_REFERENCE_MAX_LENGTH = 500;
+
+/**
+ * A provider reference as the contract carries it: a non-empty string of at
+ * most 500 characters, verbatim, or null. Anything else is no reference,
+ * rather than a refusal, because a reference is evidence for a later lookup
+ * and never decides an outcome.
+ */
+export function providerReferenceOf(value: unknown): string | null {
+  return typeof value === "string" &&
+    value.length > 0 &&
+    value.length <= PROVIDER_REFERENCE_MAX_LENGTH
+    ? value
+    : null;
 }
 
 /** What a reconciliation is asked about: the attempt, by the identifiers it was bound to. */
@@ -202,8 +229,20 @@ export interface ReconcileContext {
   readonly prepared: PreparedAction;
   readonly idempotencyKey: string;
   readonly scope: ExecutorScope | null;
-  /** The platform's reference for the attempt, when an earlier answer carried one. */
+  /**
+   * The platform's reference for the attempt, when an earlier answer carried
+   * one: the observation's `providerReference`, as the runner's journal
+   * recorded it when the attempt closed. Null when the platform gave none,
+   * or when the runner has no journal to remember it in.
+   */
   readonly providerReference: string | null;
+  /**
+   * The grant the attempt was dispatched under, as the runner's own record
+   * confirms it, so an executor that records evidence of the reconciliation
+   * can name the claim it belongs to (BEAP-L3-EFF-03). Absent when the
+   * caller did not say.
+   */
+  readonly authorization?: VerifiedAuthorization;
 }
 
 /**

@@ -133,6 +133,7 @@ export function executorActionHandler<TAction>(
         observed.indeterminate?.reason ?? "PROVIDER_OUTCOME_UNKNOWN",
         observed.indeterminate?.providerStatus ?? null,
         signedReceipt,
+        record.providerReference,
       );
     }
     // A provider that was reached and said no is a fact, not a success. The
@@ -149,12 +150,16 @@ export function executorActionHandler<TAction>(
   const reconcile = async (
     context: ActionReconciliationContext<TAction>,
   ): Promise<ProviderReconciliation<AdapterExecutionResult>> => {
+    // What the caller's record knows of the attempt: the provider's
+    // reference, the authoritative key for the lookup when there is one, and
+    // the grant the effect record names.
     const answer = await executor.reconcile({
       intent: context.intent,
       prepared: executor.prepareNow(context.parameters),
       idempotencyKey: context.idempotencyKey,
       scope: null,
-      providerReference: null,
+      providerReference: context.providerReference ?? null,
+      ...(context.authorization === undefined ? {} : { authorization: context.authorization }),
     });
     if (answer.status !== "COMPLETED") return { status: answer.status };
     return { status: "COMPLETED", result: executionResultOf(answer.result.record) };

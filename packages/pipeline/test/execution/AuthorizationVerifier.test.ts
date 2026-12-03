@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { describe, expect, it, vi } from "vitest";
 import type { DecisionGate } from "../../src/decision/DecisionAuthority.js";
 import {
@@ -170,7 +171,12 @@ describe("DecionisGrantVerifier", () => {
       // rather than discarded: it is the real bound a side effect has to
       // finish inside, and it is shorter than the grant's own expiry.
       leaseExpiresAt: captured.intent.expiresAt,
+      // What an effect record names the claim by: the binding's digest, and
+      // a digest of its nonce, never the nonce itself.
+      bindingDigest: `sha256:${"b".repeat(64)}`,
+      nonceDigest: `sha256:${createHash("sha256").update("n".repeat(43), "utf8").digest("hex")}`,
     });
+    expect(JSON.stringify(authorization)).not.toContain("n".repeat(43));
     expect(Object.isFrozen(authorization)).toBe(true);
     expect(JSON.stringify(authorization)).not.toContain(CLAIM_TOKEN);
 
@@ -265,6 +271,34 @@ describe("DecionisGrantVerifier", () => {
       ),
     ).verifyAndConsume(captured, decision);
     expect(nonsense).toBeNull();
+  });
+
+  it("carries what the authority stated about the claim as evidence, and an unreadable statement as none", async () => {
+    const { captured, decision, claimResponse } = setup();
+    const validatedAt = new Date().toISOString();
+    const stated = await verifierWith(
+      vi.fn<typeof fetch>(async () => json({ ...claimResponse, claim_validated_at: validatedAt })),
+    ).verifyAndConsume(captured, decision);
+    expect(stated?.claimedAt).toBe(validatedAt);
+    // Nothing here authorizes, so a value it cannot read is absent rather
+    // than a reason to refuse the claim.
+    const binding = claimResponse.claims.binding;
+    const unreadable = await verifierWith(
+      vi.fn<typeof fetch>(async () =>
+        json({
+          ...claimResponse,
+          claim_validated_at: "earlier",
+          claims: {
+            ...claimResponse.claims,
+            binding: { ...binding, execution_binding_digest: "sha256:short", execution_nonce: "" },
+          },
+        }),
+      ),
+    ).verifyAndConsume(captured, decision);
+    expect(unreadable).not.toBeNull();
+    for (const field of ["claimedAt", "bindingDigest", "nonceDigest"]) {
+      expect(field in (unreadable ?? {})).toBe(false);
+    }
   });
 
   it("refuses a claim whose bound payload digest is not the digest of the captured parameters", async () => {

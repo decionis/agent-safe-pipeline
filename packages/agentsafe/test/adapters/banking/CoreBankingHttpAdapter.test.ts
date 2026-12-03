@@ -206,11 +206,19 @@ describe("CoreBankingHttpAdapter.execute", () => {
     const unknown = await refusal(transport().execute(execution()));
     expect(unknown.reason).toBe("PROVIDER_STATUS_UNKNOWN");
     expect(unknown.providerStatus).toBe("MAYBE");
+    expect(unknown.providerReference).toBeNull();
 
-    provider.answer({ status: 409, body: { status: "MAYBE" } });
-    expect((await refusal(transport().execute(execution()))).reason).toBe(
-      "PROVIDER_STATUS_UNKNOWN",
+    // A readable answer that names the provider's reference keeps it, for
+    // the reconciliation to look the attempt up by.
+    provider.answer({ status: 200, body: { status: "MAYBE", reference: "fixture_txn_77" } });
+    expect((await refusal(transport().execute(execution()))).providerReference).toBe(
+      "fixture_txn_77",
     );
+
+    provider.answer({ status: 409, body: { status: "MAYBE", reference: "fixture_txn_78" } });
+    const conflicted = await refusal(transport().execute(execution()));
+    expect(conflicted.reason).toBe("PROVIDER_STATUS_UNKNOWN");
+    expect(conflicted.providerReference).toBe("fixture_txn_78");
 
     provider.loseNext();
     expect((await refusal(transport().execute(execution()))).reason).toBe("PROVIDER_UNREACHABLE");

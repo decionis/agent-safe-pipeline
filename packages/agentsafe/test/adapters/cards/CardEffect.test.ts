@@ -9,6 +9,7 @@ import {
 } from "../../../src/adapters/cards/CardEffect.js";
 import { effectBlock } from "../../../src/adapters/AdapterActionHandler.js";
 import { jcsDigest } from "../../../src/adapters/JcsDigest.js";
+import { effectEvidenceErrors } from "../../support/BeapSchema.js";
 
 const purchase = {
   cardTokenRef: "fixture_card_ref_0042",
@@ -36,6 +37,12 @@ function input(overrides: Partial<CardResultInput> = {}): CardResultInput {
     correlationId: "00000000-0000-4000-8000-000000000001",
     idempotencyKey: "fixture-key",
     observedAt: "2026-10-02T00:00:00.000Z",
+    authority: {
+      decisionId: "fixture_decision_1",
+      dossierId: "fixture_dossier_1",
+      grantId: "fixture_grant_1",
+      intentHash: `sha256:${"a".repeat(64)}`,
+    },
     ...overrides,
   };
 }
@@ -135,6 +142,24 @@ describe("the card effect", () => {
       evidence_digest: record.evidenceDigest,
       receipt_comparison: "ABSENT",
       receipt_status: null,
+    });
+  });
+
+  it("is the profile's effect record whatever the issuer said, naming its authorization as the reference", () => {
+    const records = [
+      cardResultRecord(input()),
+      cardResultRecord(input({ result: { status: "DECLINED" } })),
+      cardResultRecord(input({ leaseExpired: true })),
+      cardResultRecord(input({ result: { status: "APPROVED", approved_amount_minor: 9_999 } })),
+    ];
+    for (const record of records) {
+      expect(effectEvidenceErrors(record.evidence)).toEqual([]);
+      expect(record.providerReference).toBe("fixture_auth_1");
+    }
+    expect(records[0]?.evidence).toMatchObject({
+      action: "CARD_PURCHASE",
+      execution: { target: "card-issuer:authorize" },
+      authority_claim: { claim_id: "fixture_grant_1" },
     });
   });
 });

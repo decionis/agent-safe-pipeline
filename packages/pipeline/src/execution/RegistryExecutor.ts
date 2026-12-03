@@ -88,12 +88,20 @@ export class RegistryExecutor implements NativeExecutor<
     if (attempt === null || attempt.status === "FAILED_BEFORE_DISPATCH") {
       return await Promise.resolve({ status: "INDETERMINATE", reason: null, result: null });
     }
+    // The provider's reference, when the handler reported one through its
+    // dispatch, rides on the observation whatever the outcome: the runner
+    // journals it for a later reconciliation.
+    const providerReference =
+      attempt.providerReference === undefined || attempt.providerReference === null
+        ? {}
+        : { providerReference: attempt.providerReference };
     if (attempt.status === "COMPLETED") {
       return {
         status: "COMMITTED",
         reason: null,
         result: attempt.result,
         signedReceipt: attempt.receipt,
+        ...providerReference,
       };
     }
     if (attempt.status === "REFUSED_AFTER_DISPATCH") {
@@ -102,12 +110,23 @@ export class RegistryExecutor implements NativeExecutor<
         reason: attempt.reason,
         result: null,
         signedReceipt: attempt.receipt,
+        ...providerReference,
       };
     }
-    return { status: "INDETERMINATE", reason: null, result: null, signedReceipt: attempt.receipt };
+    return {
+      status: "INDETERMINATE",
+      reason: null,
+      result: null,
+      signedReceipt: attempt.receipt,
+      ...providerReference,
+    };
   }
 
+  /** The registry's single-flight lookup, told what the runner's record knows of the attempt. */
   public async reconcile(context: ReconcileContext): Promise<ReconcileResult<unknown>> {
-    return await this.registry.reconcile(context.intent, context.idempotencyKey);
+    return await this.registry.reconcile(context.intent, context.idempotencyKey, {
+      providerReference: context.providerReference,
+      ...(context.authorization === undefined ? {} : { authorization: context.authorization }),
+    });
   }
 }

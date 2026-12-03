@@ -24,7 +24,11 @@ import {
   CardAuthorizationExecutor,
 } from "../../src/adapters/cards/CardAuthorizationExecutor.js";
 import { prepareCardPurchase } from "../../src/adapters/cards/CardEffect.js";
+import { InMemoryExecutionJournal } from "../../src/journal/InMemoryExecutionJournal.js";
+import type { AdapterReconciliation } from "../../src/adapters/EffectAdapter.js";
+import type { AdapterObservation } from "../../src/adapters/EffectAdapterExecutor.js";
 import { bankingAction, observedEffect } from "../support/BankingFixtures.js";
+import { effectEvidenceErrors } from "../support/BeapSchema.js";
 import { TENANT_ID } from "../support/Environment.js";
 
 const SCOPE: ExecutorScope = {
@@ -50,7 +54,10 @@ function committed(observed: Record<string, unknown> | null): ProviderResult {
   };
 }
 
-function runnerWith(finalize?: AuthorizationVerifier["finalize"]) {
+function runnerWith(
+  finalize?: AuthorizationVerifier["finalize"],
+  journal?: InMemoryExecutionJournal,
+) {
   const pair = createFixtureAuthorityPair(() => "ALLOW", { unsafeAllowDevelopmentFixture: true });
   const verifier: AuthorizationVerifier = {
     verifyAndConsume: async (captured, decision) =>
@@ -58,7 +65,11 @@ function runnerWith(finalize?: AuthorizationVerifier["finalize"]) {
     finalize: finalize ?? (async (input) => await pair.verifier.finalize(input)),
   };
   return {
-    runner: new GovernedExecutionRunner({ verifier, authority: pair.authority }),
+    runner: new GovernedExecutionRunner({
+      verifier,
+      authority: pair.authority,
+      ...(journal === undefined ? {} : { journal }),
+    }),
     ledger: pair.verifier,
   };
 }
@@ -136,6 +147,16 @@ describe("the banking family as a dispatch-style native executor", () => {
     expect(result).toMatchObject({ outcome: "COMPLETED", executed: true });
     if (result.outcome !== "COMPLETED") throw new Error("unreachable");
     expect(result.result).toMatchObject({ record: { comparison: "MATCH", outcome: "COMMITTED" } });
+    // The record the runner's own path produced is the profile's object.
+    const record = (result.result as AdapterObservation).record;
+    expect(effectEvidenceErrors(record.evidence)).toEqual([]);
+    expect(record.evidence).toMatchObject({
+      dossier_id: result.authorization.dossierId,
+      evaluation_id: result.authorization.decisionId,
+      execution_binding: { binding_id: result.authorization.grantId },
+      authority_claim: { claim_id: result.authorization.grantId },
+      outcome: { provider_reference: "fixture_txn_1" },
+    });
     expect(finalize).toHaveBeenCalledWith(
       expect.objectContaining({
         outcome: "COMMITTED",
@@ -197,6 +218,49 @@ describe("the banking family as a dispatch-style native executor", () => {
         action: bankingAction(),
       }),
     ).toMatchObject({ outcome: "UNKNOWN_AFTER_DISPATCH" });
+  });
+});
+
+describe("the provider's reference, from a lost answer to its reconciliation", () => {
+  it("is journaled with the attempt and is the key the read-back is made by", async () => {
+    const journal = new InMemoryExecutionJournal();
+    const { runner } = runnerWith(undefined, journal);
+    let readBack: Record<string, unknown> = {};
+    const asked: AdapterReconciliation[] = [];
+    const executor = bankingExecutor({
+      execute: async (execution) => {
+        readBack = observedEffect(execution.prepared);
+        throw new IndeterminateOutcome("PROVIDER_STATUS_UNKNOWN", "HELD", null, "fixture_txn_5");
+      },
+      reconcile: async (context) => {
+        asked.push(context);
+        return { status: "COMPLETED", result: committed(readBack) };
+      },
+    });
+    const { captured, result } = await runner.submit(executor, {
+      action: bankingAction(),
+      scope: SCOPE,
+      actor: ACTOR,
+    });
+    if (result.outcome !== "UNKNOWN_AFTER_DISPATCH") throw new Error("unreachable");
+    expect(await journal.authorizationsOf(captured.intent.intentId)).toEqual([
+      expect.objectContaining({ providerReference: "fixture_txn_5" }),
+    ]);
+    const reconciled = await runner.reconcile(executor, {
+      captured,
+      recovery: result.recovery,
+      action: bankingAction(),
+    });
+    expect(reconciled).toMatchObject({ outcome: "COMPLETED", executed: true });
+    expect(asked[0]?.providerReference).toBe("fixture_txn_5");
+    if (reconciled.outcome !== "COMPLETED") throw new Error("unreachable");
+    const record = (reconciled.result as AdapterObservation).record;
+    expect(effectEvidenceErrors(record.evidence)).toEqual([]);
+    expect(record.evidence).toMatchObject({
+      authority_claim: { claim_id: result.recovery.grantId },
+      effect: { observation_method: "READ_AFTER_WRITE", comparison: "MATCH" },
+      execution: { completed_at: null },
+    });
   });
 });
 
@@ -275,6 +339,7 @@ describe("the cards family as a permit-style native executor", () => {
       outcome: "CLAIMED",
       permit: { permitId: result.permit.permitId, intentHash: captured.intentHash },
     });
+    if (presented.outcome !== "CLAIMED") throw new Error("not claimed");
     const receipt = (status: "APPROVED" | "DECLINED", leaseExpired = false) => ({
       receipt: {
         purchase,
@@ -284,6 +349,7 @@ describe("the cards family as a permit-style native executor", () => {
         leaseExpired,
         correlationId: captured.intent.intentId,
         idempotencyKey: captured.intent.idempotencyKey,
+        authorization: presented.authorization,
       },
     });
     const settled = await runner.settle(result.held, receipt("APPROVED"));

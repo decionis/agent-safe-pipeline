@@ -4,6 +4,7 @@ import {
   JsonObjectSchema,
   type ActionHandler,
   type JsonObject,
+  type ActionReconciliationContext,
   type ProviderReconciliation,
 } from "@decionis/agent-safe-pipeline";
 import { describe, expect, it, vi } from "vitest";
@@ -65,7 +66,9 @@ function records(
   };
 }
 
-type Reconciler = () => Promise<ProviderReconciliation<unknown>>;
+type Reconciler = (
+  context: ActionReconciliationContext<JsonObject>,
+) => Promise<ProviderReconciliation<unknown>>;
 
 function registry(reconcile?: Reconciler): ActionRegistry {
   const handler: ActionHandler<JsonObject, unknown> = {
@@ -73,7 +76,7 @@ function registry(reconcile?: Reconciler): ActionRegistry {
     execute: () => {
       throw new Error("the reconciler must never execute");
     },
-    ...(reconcile === undefined ? {} : { reconcile: async () => await reconcile() }),
+    ...(reconcile === undefined ? {} : { reconcile: async (context) => await reconcile(context) }),
   };
   return new ActionRegistry().register("forward_request", handler).seal();
 }
@@ -126,6 +129,12 @@ describe("StartupReconciler", () => {
       }),
     ]);
     expect(reconcile).toHaveBeenCalledTimes(1);
+    // The grant the journal says was claimed, so an effect record of the
+    // answer names its claim; a crash left no reference to look it up by.
+    expect(reconcile.mock.calls[0]?.[0]).toMatchObject({
+      providerReference: null,
+      authorization: { grantId: expect.any(String), intentHash: attempt.intentHash },
+    });
     expect(journal.all.at(-1)).toEqual({
       record: "RECONCILED",
       at: "2026-09-15T10:05:00.000Z",

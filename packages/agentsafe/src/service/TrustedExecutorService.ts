@@ -2135,6 +2135,7 @@ export class TrustedExecutorService {
         leaseExpired,
         correlationId: captured.intent.intentId,
         idempotencyKey: captured.intent.idempotencyKey,
+        authorization,
       },
     });
     const record = observation.result;

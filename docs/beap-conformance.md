@@ -135,20 +135,26 @@ that would still have reached a valid-looking account is caught before the autho
 
 ## Where the evidence goes
 
-The adapter's observation becomes two records. One is the executor's own effect record, digested
-over its canonical form and reported in the response's `effect` block; it carries statuses,
-digests, identifiers and codes, and never a provider body, a parameter, or a credential. The other
-is the Protocol 1.1 `AuthorityEffectEvidence` the verifier attaches to the finalization, bound to
-the grant by the expected-effect digest and the commit correlation id.
+The adapter's observation becomes two records. One is the executor's own effect record, built to
+`effect-evidence.schema.json` and held to that file by the runtime's tests, digested over its
+canonical form and reported in the response's `effect` block; it carries statuses, digests,
+identifiers and codes, and never a provider body, a parameter, or a credential. It names the claim
+the attempt was made under (the dossier, the decision, the grant as binding and claim, and the
+authority's binding digest, nonce digest and claim time when the authority stated them; a record
+missing any of those is `INCOMPLETE`), and the provider's own reference for the attempt, which the
+runner journals and hands back to a reconciliation as its lookup key. The other is the Protocol 1.1
+`AuthorityEffectEvidence` the verifier attaches to the finalization, bound to the grant by the
+expected-effect digest and the commit correlation id.
 
-When the provider answered with an effect receipt, the record also carries `effect.receipt`: the
-receipt's status and digest, and how they compare with the record's own account, `MATCH`, `SILENT`
-(a receipt naming no digest), or `MISMATCH` (a status that contradicts the outcome, or a digest
-that differs from the authorised effect or from the observation). A receipt mismatch is
+When the provider answered with an effect receipt, the executor compares the receipt's status and
+digest with the record's own account: `MATCH`, `SILENT` (a receipt naming no digest), or `MISMATCH`
+(a status that contradicts the outcome, or a digest that differs from the authorised effect or from
+the observation). The comparison rides beside the record rather than in it, because the profile's
+object admits no field it does not define (BEAP-L3-EFF-07); the record names the receipt it was
+weighed against by its SHA-256 in `confirmation.evidence_digest`. A receipt mismatch is
 `EFFECT_MISMATCH` like any other, makes the confirmation `UNKNOWN`, and halts the executor under
 the default policy: the provider's own signed statement and the executor's observation disagree,
-and neither confirms anything until someone reconciles them. A record without a receipt is byte
-for byte what it was before receipts existed.
+and neither confirms anything until someone reconciles them.
 
 A mismatch is reported to the authority as `UNCONFIRMED` **with the digest that was observed**,
 not hidden. `CONFIRMED` in the executor's own record requires an observation method the registry

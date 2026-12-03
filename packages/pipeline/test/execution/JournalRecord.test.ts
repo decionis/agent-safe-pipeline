@@ -122,7 +122,16 @@ describe("the journal's record contract", () => {
         "expires_at",
         "request_digest",
       ],
-      ["record", "at", "intent_id", "intent_hash", "outcome", "executed", "finalization"],
+      [
+        "record",
+        "at",
+        "intent_id",
+        "intent_hash",
+        "outcome",
+        "executed",
+        "finalization",
+        "provider_reference",
+      ],
       ["record", "at", "intent_id", "intent_hash", "status", "source"],
     ]);
   });
