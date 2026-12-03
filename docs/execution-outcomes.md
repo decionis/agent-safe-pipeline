@@ -64,15 +64,21 @@ refusal, and throwing `ProviderRefusal` for one of those would turn "nobody know
 Thrown before the dispatch it is a handler failure like any other, because nothing was sent for
 anyone to refuse.
 
-The reference `forward_request` handler reads HTTP statuses this way:
+Every HTTP write runs through one executor, `HttpForwardExecutor`, the HTTP family of
+[`agent-safe.executors.native/1`](../spec/executors/native/v1/README.md). The reference
+`forward_request` handler and the gateway's exact forward are both built on it, and its `observe`
+reads HTTP statuses this way (`httpOutcomeOf`):
 
 - a 2xx completes and is finalized `COMMITTED`;
 - a 4xx is the provider's refusal (`UPSTREAM_STATUS_<n>`) and is finalized `FAILED`;
 - a 408, a 5xx or any other status is an unknown outcome and is finalized `INDETERMINATE`, because
   a timeout, or an error after the provider applied the effect, proves nothing either way.
 
-The gateway applies the same table, and a provider's receipt rides on the attempt whichever way it
-ended.
+The gateway relays a 3xx to its caller, so for the gateway a 3xx commits; `forward_request` expects
+a final answer, so a redirect is unknown. A provider's receipt rides on the attempt whichever way it
+ended. The family's staging (the payload check, the gateway's last check, the credential) runs after
+the claim and before the dispatch, so a failure there is a failure before dispatch that keeps its
+code.
 
 ## A refusal before dispatch
 
