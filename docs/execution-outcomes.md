@@ -80,6 +80,9 @@ ended. The family's staging (the payload check, the gateway's last check, the cr
 the claim and before the dispatch, so a failure there is a failure before dispatch that keeps its
 code.
 
+The families on the contract, and the two proposed next (AWS and commerce platforms), are in
+[adapter families](authority/adapter-families.md).
+
 ## A refusal before dispatch
 
 Any error a handler throws before `dispatch.run` is a failure before dispatch: the grant was spent
