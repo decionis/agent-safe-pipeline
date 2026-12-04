@@ -1,0 +1,45 @@
+{
+  "description": "A check that fails is an answer nobody can read: it settles nothing and the confirmation stays pending, because silence is never evidence. The next readable answer settles it.",
+  "contract": "agent-safe.executors.native/1",
+  "style": "dispatch",
+  "posture": "STRICT",
+  "decision": {
+    "verdict": "ALLOW",
+    "fail_closed": false
+  },
+  "confirmation": {
+    "deadline_ms": 600000,
+    "interval_ms": 60000
+  },
+  "steps": [
+    {
+      "op": "run",
+      "write": "COMMIT",
+      "confirmation": "PENDING",
+      "expect": {
+        "outcome": "COMPLETED",
+        "executed": true,
+        "confirmation": "PENDING",
+        "writes": 1
+      }
+    },
+    {
+      "op": "confirm",
+      "answer": "THROW",
+      "expect": {
+        "confirmation": "PENDING",
+        "reason": "CONFIRMATION_UNREADABLE",
+        "reported": null
+      }
+    },
+    {
+      "op": "confirm",
+      "answer": "CONFIRMED",
+      "expect": {
+        "confirmation": "CONFIRMED",
+        "reported": "COMMITTED",
+        "writes": 1
+      }
+    }
+  ]
+}

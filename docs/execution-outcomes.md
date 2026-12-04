@@ -371,6 +371,71 @@ observation is not lost: the adapter registers it before throwing, so the author
 effect evidence with the finalization exactly as it would for a commit, and the executor's own
 security stream carries `PROVIDER_REFUSED` with the code.
 
+## Confirmation after the commit
+
+Some platforms take a write at once and say whether it took effect later: a control-plane event
+minutes after the call, a feed accepted with an id and processed afterwards. A native executor that
+can read that later evidence declares `confirmation` (a deadline of up to seven days and an
+interval between checks) and implements a read-only `confirm`
+([Native Executor v1 §3.3](../spec/executors/native/v1/README.md#33-confirmation-after-the-commit)).
+An `EffectAdapter` does the same with `confirmation` and `confirm`, and its `EffectAdapterExecutor`
+declares the window only when the adapter can answer.
+
+The write is a commit, so the run is `COMPLETED` and the authority is told `COMMITTED`. What is left
+open is the confirmation, and it is held in the journal:
+
+| Confirmation    | What it means                                                                     |
+| --------------- | --------------------------------------------------------------------------------- |
+| `PENDING`       | Committed, and the platform's evidence has not settled it yet                     |
+| `CONFIRMED`     | The evidence bears the commit out (an effect adapter: a matching read-back)       |
+| `PARTIAL`       | A batch: some items confirmed, the rest refused or never sent ([below](#batches)) |
+| `FAILED`        | The evidence refutes the commit: the platform did not carry it out                |
+| `INDETERMINATE` | The deadline passed before anything settled it                                    |
+
+`GovernedExecutionRunner.confirm(executor, {captured, action})` asks once. The journal supplies the
+binding, the claim and the provider's reference; the caller supplies only the intent, which has to
+re-hash to itself and match the journal's record. Each check is journaled before it is reported. An
+answer the runner cannot read, or a `confirm` that throws, settles nothing (`PENDING`, with
+`CONFIRMATION_UNREADABLE`). Past the deadline the executor is not asked. A settled confirmation is
+never asked about again.
+
+A settled `CONFIRMED` or `PARTIAL` is reported to the authority as `COMMITTED`, and a `FAILED` as
+`FAILED`, through the same reconciliations resource as a [recovery](#recovery), with the effect
+evidence when there is one; `INDETERMINATE` proves nothing and is not reported. The report never
+changes a result. `DecionisGrantVerifier` keeps the claim of a commit that awaits confirmation, as it
+does for an `INDETERMINATE` one, so the report can name it.
+
+After a restart, `GovernedExecutionRunner.pendingConfirmations()` lists what is still pending,
+oldest first, with the captured intent re-hashed from the journal and whether its next check is due.
+Nothing calls `confirm` on a schedule: the deployment that holds the executor decides when to ask.
+
+A confirmation never changes the run's outcome. A caller that must know the effect happened, rather
+than that the platform took the write, waits for `CONFIRMED`. The registry bridge
+(`RegistryExecutor`, which `SafeExecutor` and the runtime's action registry run through) declares no
+confirmation, so a write through it is a commit as it always was. The hosted Decionis authority currently accepts a reconciliation report
+only for a claim it recorded `INDETERMINATE`, so until it accepts a settled confirmation the report
+of one comes back `PENDING`; the journal holds the confirmation either way.
+
+## Batches
+
+An action may make several platform calls. An executor that declares `batch` (up to 1,000 items)
+reports one outcome per item, and the items decide the action
+([Native Executor v1 §3.4](../spec/executors/native/v1/README.md#34-batches)):
+
+| Items                                            | Batch           | Outcome                   | The authority is told |
+| ------------------------------------------------ | --------------- | ------------------------- | --------------------- |
+| Any `INDETERMINATE`                              | `INDETERMINATE` | `UNKNOWN_AFTER_DISPATCH`  | `INDETERMINATE`       |
+| Every one `COMMITTED`                            | `COMMITTED`     | `COMPLETED`               | `COMMITTED`           |
+| None `COMMITTED`                                 | `FAILED`        | `DEFINITELY_NOT_EXECUTED` | `FAILED`              |
+| Some `COMMITTED`, the rest `FAILED` or `SKIPPED` | `PARTIAL`       | `COMPLETED`               | `COMMITTED`           |
+
+`SKIPPED` is an item that was never sent, because the executor stopped first; nothing about it is
+unknown. A partial batch is `COMPLETED` because something was effected, and running the action
+again would repeat what went through. The result carries `batch: {status, items}` with each item's
+key, status, provider reference and reason, and the evidence line counts them. A list the runner
+cannot read is `UNKNOWN_AFTER_DISPATCH`, never a guess. Reconciliation of an unknown batch stays
+whole-action.
+
 ## Trusted handler contract
 
 Put the provider side effect inside `dispatch.run`. The callback receives the idempotency key that

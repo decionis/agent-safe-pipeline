@@ -86,7 +86,7 @@ describe("the journal's record contract", () => {
     );
   });
 
-  it("is four records discriminated on one field, each with exactly its own fields", () => {
+  it("is six records discriminated on one field, each with exactly its own fields", () => {
     // A reader in another language implements against this shape, so the
     // discriminator and each record's field list are the contract and not
     // an implementation detail of the schema.
@@ -95,7 +95,7 @@ describe("the journal's record contract", () => {
       readonly options: readonly { readonly def: { readonly shape: Record<string, unknown> } }[];
     };
     expect(definition.discriminator).toBe("record");
-    expect(definition.options).toHaveLength(4);
+    expect(definition.options).toHaveLength(6);
     expect(definition.options.map((option) => Object.keys(option.def.shape))).toEqual([
       [
         "record",
@@ -129,6 +129,25 @@ describe("the journal's record contract", () => {
         "provider_reference",
       ],
       ["record", "at", "intent_id", "intent_hash", "status", "source"],
+      [
+        "record",
+        "at",
+        "intent_id",
+        "intent_hash",
+        "idempotency_key",
+        "decision_id",
+        "dossier_id",
+        "grant_id",
+        "expires_at",
+        "claimed_at",
+        "binding_digest",
+        "nonce_digest",
+        "provider_reference",
+        "deadline_at",
+        "next_check_at",
+        "items",
+      ],
+      ["record", "at", "intent_id", "intent_hash", "status", "reason", "next_check_at", "items"],
     ]);
   });
 

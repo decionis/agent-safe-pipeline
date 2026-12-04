@@ -6,15 +6,21 @@
  */
 export {
   authorizationsFrom,
+  confirmationFrom,
+  confirmationsFrom,
   dispatchedUnderFrom,
   IDEMPOTENCY_KEY_DISPATCHED,
   JOURNAL_VERSION,
   JournalError,
   JournalRecordSchema,
   openAttemptsFrom,
+  pendingConfirmationsFrom,
+  type ConfirmationItem,
   type DispatchedAuthorization,
+  type EffectConfirmationStatus,
   type ExecutionJournal,
   type JournalRecord,
+  type JournaledConfirmation,
   type JournalRecordKind,
   type OpenAttempt,
 } from "@decionis/agent-safe-pipeline";

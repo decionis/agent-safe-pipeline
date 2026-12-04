@@ -1,0 +1,34 @@
+{
+  "description": "A batch in which nothing committed: one item refused, the rest never sent. Nothing was effected, so the run is DEFINITELY_NOT_EXECUTED with the first item's reason, and the authority is told FAILED.",
+  "contract": "agent-safe.executors.native/1",
+  "style": "dispatch",
+  "posture": "STRICT",
+  "decision": {
+    "verdict": "ALLOW",
+    "fail_closed": false
+  },
+  "steps": [
+    {
+      "op": "run",
+      "write": "COMMIT",
+      "items": [
+        {
+          "key": "line-1",
+          "write": "REFUSE"
+        },
+        {
+          "key": "line-2",
+          "write": "SKIP"
+        }
+      ],
+      "expect": {
+        "outcome": "DEFINITELY_NOT_EXECUTED",
+        "executed": false,
+        "reason": "VECTOR_ITEM_REFUSED",
+        "batch": "FAILED",
+        "finalized": "FAILED",
+        "writes": 1
+      }
+    }
+  ]
+}

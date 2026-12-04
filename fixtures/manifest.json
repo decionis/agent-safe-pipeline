@@ -519,6 +519,12 @@
       "containsCustomerData": false
     },
     {
+      "path": "packages/agentsafe/test/adapters/EffectAdapterConfirmation.test.ts",
+      "family": "Unit-test fixture",
+      "source": "synthetic",
+      "containsCustomerData": false
+    },
+    {
       "path": "packages/agentsafe/test/adapters/EffectAwareGrantVerifier.test.ts",
       "family": "Unit-test fixture",
       "source": "synthetic",
@@ -1851,6 +1857,18 @@
       "containsCustomerData": false
     },
     {
+      "path": "packages/pipeline/test/execution/BatchOutcome.test.ts",
+      "family": "Unit-test fixture",
+      "source": "synthetic",
+      "containsCustomerData": false
+    },
+    {
+      "path": "packages/pipeline/test/execution/ExecutionConfirmation.test.ts",
+      "family": "Unit-test fixture",
+      "source": "synthetic",
+      "containsCustomerData": false
+    },
+    {
       "path": "packages/pipeline/test/execution/ExecutionDeadline.test.ts",
       "family": "Unit-test fixture",
       "source": "synthetic",
@@ -1870,6 +1888,12 @@
     },
     {
       "path": "packages/pipeline/test/execution/GovernedExecutionRunner.test.ts",
+      "family": "Unit-test fixture",
+      "source": "synthetic",
+      "containsCustomerData": false
+    },
+    {
+      "path": "packages/pipeline/test/execution/GovernedExecutionRunnerConfirmation.test.ts",
       "family": "Unit-test fixture",
       "source": "synthetic",
       "containsCustomerData": false

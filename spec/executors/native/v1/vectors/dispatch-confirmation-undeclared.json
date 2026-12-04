@@ -1,0 +1,33 @@
+{
+  "description": "An executor that declares no confirmation window commits as it always did: a PENDING observation is a plain commit, nothing is journaled as pending, and a check is refused.",
+  "contract": "agent-safe.executors.native/1",
+  "style": "dispatch",
+  "posture": "STRICT",
+  "decision": {
+    "verdict": "ALLOW",
+    "fail_closed": false
+  },
+  "steps": [
+    {
+      "op": "run",
+      "write": "COMMIT",
+      "confirmation": "PENDING",
+      "expect": {
+        "outcome": "COMPLETED",
+        "executed": true,
+        "finalized": "COMMITTED",
+        "confirmation": null,
+        "writes": 1
+      }
+    },
+    {
+      "op": "confirm",
+      "answer": "CONFIRMED",
+      "expect": {
+        "confirmation": "REFUSED",
+        "reason": "CONFIRMATION_UNSUPPORTED",
+        "writes": 1
+      }
+    }
+  ]
+}

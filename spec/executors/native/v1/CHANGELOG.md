@@ -2,6 +2,28 @@
 
 Every entry names the pull request that made it and the vectors that pin it.
 
+## 2026-12-04: confirmation after the commit, and batches
+
+- §3.3: an executor may declare `confirmation` (`deadlineMs` up to seven days, `intervalMs`) and
+  implement a read-only `confirm(context)`. A commit its `observe` marks `confirmation: "PENDING"`
+  is `COMPLETED` and finalized `COMMITTED`, and the journal holds the confirmation
+  (`CONFIRMATION_PENDING`). `GovernedExecutionRunner.confirm` asks, journals each check
+  (`CONFIRMATION_CHECKED`), settles at `CONFIRMED`, `FAILED` or, past the deadline, `INDETERMINATE`,
+  and reports a settled answer through the reconciliations resource;
+  `GovernedExecutionRunner.pendingConfirmations` lists what a restart resumes (#459).
+- §3.4: an executor may declare `batch` (`maxItems`, 1 to 1,000) and report one outcome per item
+  (`COMMITTED`, `FAILED`, `INDETERMINATE` or `SKIPPED`). The items decide the action: any unknown item
+  is `UNKNOWN_AFTER_DISPATCH`, none committed is `DEFINITELY_NOT_EXECUTED`, and every or some committed
+  is `COMPLETED`, with the batch `COMMITTED` or `PARTIAL`.
+- Additive within `/1` (§6): the evidence line's optional `confirmation` and `batch`, the vector's
+  optional `confirmation` window, the run step's optional `confirmation` and `items`, and the `confirm`
+  and `restart` steps. No outcome, stage or obligation changes, and an executor that declares neither
+  is unchanged. Vectors: `dispatch-confirmation-confirmed`, `dispatch-confirmation-restart`,
+  `dispatch-confirmation-deadline`, `dispatch-confirmation-unreadable`,
+  `dispatch-confirmation-undeclared`, `dispatch-batch-partial`, `dispatch-batch-failed`,
+  `dispatch-batch-indeterminate`, `dispatch-batch-confirmation`. The proposal is
+  [ADR 0011](../../../../docs/architecture/decisions/0011-confirmation-and-batches.md).
+
 ## 2026-12-04: the provider's reference
 
 - `observe` may return the platform's own reference for the attempt (`EffectObservation`'s optional

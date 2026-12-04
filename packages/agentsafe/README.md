@@ -707,12 +707,14 @@ not something the boundary confirms.
 An execution nobody could reconcile afterwards is worse than a refusal. So
 before the executor may run an action, the attempt is on disk:
 
-| Record           | When                                                        | What it carries                                                       |
-| ---------------- | ----------------------------------------------------------- | --------------------------------------------------------------------- |
-| `ATTEMPT_OPENED` | After the authority allows, before the executor runs        | The identifiers, the caller, and the captured intent verbatim         |
-| `GRANT_CLAIMED`  | After the grant is consumed, before the provider is touched | The grant, its expiry, and the digest of what is about to be sent     |
-| `ATTEMPT_CLOSED` | Once the outcome is known                                   | The outcome, whether it executed, and how the authority was finalized |
-| `RECONCILED`     | When a lost outcome is resolved                             | The status, and whether a restart or the caller resolved it           |
+| Record                 | When                                                        | What it carries                                                           |
+| ---------------------- | ----------------------------------------------------------- | ------------------------------------------------------------------------- |
+| `ATTEMPT_OPENED`       | After the authority allows, before the executor runs        | The identifiers, the caller, and the captured intent verbatim             |
+| `GRANT_CLAIMED`        | After the grant is consumed, before the provider is touched | The grant, its expiry, and the digest of what is about to be sent         |
+| `ATTEMPT_CLOSED`       | Once the outcome is known                                   | The outcome, whether it executed, and how the authority was finalized     |
+| `RECONCILED`           | When a lost outcome is resolved                             | The status, and whether a restart or the caller resolved it               |
+| `CONFIRMATION_PENDING` | After a commit whose evidence is still to come              | The binding, the claim, the provider's reference, the deadline, the items |
+| `CONFIRMATION_CHECKED` | After each check of that evidence                           | How it stands, why, when to ask again, and the items the check settled    |
 
 The claim is the record that must never be lost: it is written by a decorator
 inside the handler, after `SafeExecutor` consumed the grant and before the
@@ -722,6 +724,11 @@ still _before_ dispatch, so the registry reports `FAILED_BEFORE_DISPATCH`,
 the attempt failed rather than waiting for a lease to lapse. The decorator is
 applied by the registry the adopter's registration fills, so an ordinary
 handler gets the durable claim without knowing about it.
+
+The two confirmation records follow a commit whose platform confirms it later
+(an `EffectAdapter` with `confirm`). They never open, close or reopen an
+attempt; `pendingConfirmations()` reads what is still waiting after a restart.
+See [execution outcomes](../../docs/execution-outcomes.md#confirmation-after-the-commit).
 
 An outcome that is **unknown** is the one thing that must not be closed: the
 attempt stays open, and the next process resolves it. `EXECUTOR_JOURNAL_DIR`

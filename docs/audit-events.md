@@ -73,6 +73,15 @@ reference against its own record of the attempt (`attempts`); otherwise the deci
 carries are the caller's claim and the event is `NON_AUTHORITATIVE`. See
 [execution outcomes](./execution-outcomes.md#recovery).
 
+A confirmation check after a commit (`GovernedExecutionRunner.confirm`; see
+[execution outcomes](./execution-outcomes.md#confirmation-after-the-commit)) adds no event type. A
+check that settles the confirmation records a `RECONCILIATION_*` event after `EXECUTION_COMPLETED`:
+`RECONCILIATION_COMPLETED` for `CONFIRMED` or `PARTIAL`, `RECONCILIATION_NOT_EXECUTED` for `FAILED`
+and `RECONCILIATION_UNKNOWN` when the deadline passed. Its reason codes begin with
+`CONFIRMATION_<status>`. A check that leaves it `PENDING` records nothing. These events are
+`AUTHORITATIVE`, because the binding they carry is the runner's own journal record, never the
+caller's.
+
 `PresenceApprovalCoordinator` emits `PRESENCE_ESCALATED` and `PRESENCE_RESOLVED` with
 `NON_AUTHORITATIVE` classification. `ShadowPipeline` emits one `SHADOW_EVALUATED` event per
 observation whose reason codes begin with `SHADOW_<status>`; see [shadow mode](./shadow-mode.md). `IntentCapture.captureAndAudit` is available when capture must be

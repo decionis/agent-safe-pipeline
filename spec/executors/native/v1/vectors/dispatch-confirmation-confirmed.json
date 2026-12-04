@@ -1,0 +1,60 @@
+{
+  "description": "A commit whose evidence is still to come: the run COMPLETED and the journal holds the confirmation pending. A check before the evidence arrives leaves it pending and reports nothing; the check that finds it settles it CONFIRMED and reports the commit to the authority. A settled confirmation is never asked about again, and the write is never attempted again.",
+  "contract": "agent-safe.executors.native/1",
+  "style": "dispatch",
+  "posture": "STRICT",
+  "decision": {
+    "verdict": "ALLOW",
+    "fail_closed": false
+  },
+  "confirmation": {
+    "deadline_ms": 600000,
+    "interval_ms": 60000
+  },
+  "steps": [
+    {
+      "op": "run",
+      "write": "COMMIT",
+      "confirmation": "PENDING",
+      "expect": {
+        "outcome": "COMPLETED",
+        "executed": true,
+        "finalized": "COMMITTED",
+        "confirmation": "PENDING",
+        "writes": 1
+      }
+    },
+    {
+      "op": "confirm",
+      "answer": "PENDING",
+      "expect": {
+        "confirmation": "PENDING",
+        "reported": null,
+        "writes": 1
+      }
+    },
+    {
+      "op": "advance",
+      "ms": 60000
+    },
+    {
+      "op": "confirm",
+      "answer": "CONFIRMED",
+      "expect": {
+        "confirmation": "CONFIRMED",
+        "reported": "COMMITTED",
+        "writes": 1
+      }
+    },
+    {
+      "op": "confirm",
+      "answer": "CONFIRMED",
+      "expect": {
+        "confirmation": "REFUSED",
+        "reason": "CONFIRMATION_NOT_PENDING",
+        "reported": null,
+        "writes": 1
+      }
+    }
+  ]
+}

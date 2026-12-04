@@ -1,7 +1,9 @@
 import {
   authorizationsFrom,
+  confirmationFrom,
   dispatchedUnderFrom,
   openAttemptsFrom,
+  pendingConfirmationsFrom,
   type ExecutionJournal,
   type JournalRecord,
   type JournalRecordKind,
@@ -59,6 +61,14 @@ export class InMemoryExecutionJournal implements ExecutionJournal {
     idempotencyKey: string,
   ): Promise<ReturnType<typeof dispatchedUnderFrom>> {
     return await Promise.resolve(dispatchedUnderFrom(this.records, idempotencyKey));
+  }
+
+  public async confirmationOf(intentId: string): Promise<ReturnType<typeof confirmationFrom>> {
+    return await Promise.resolve(confirmationFrom(this.records, intentId));
+  }
+
+  public async pendingConfirmations(): Promise<ReturnType<typeof pendingConfirmationsFrom>> {
+    return await Promise.resolve(pendingConfirmationsFrom(this.records));
   }
 
   public close(): void {

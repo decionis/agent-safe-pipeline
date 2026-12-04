@@ -22,7 +22,11 @@ On 4 December 2026, two of the gaps below were decided:
 Both are changes to [`agent-safe.executors.native/1`](../../spec/executors/native/v1/README.md),
 made through the spec change process that §10 of the
 [intent specification](../../spec/intent/v1/README.md#10-changes-to-this-profile) sets out: the
-text, the schema, the vectors and the reference runner together. Neither is implemented yet.
+text, the schema, the vectors and the reference runner together. Both are implemented within `/1`
+(#459): §3.3 and §3.4 of the contract, nine vectors, the runner's `confirm` and
+`pendingConfirmations`, and the journal's `CONFIRMATION_PENDING` and `CONFIRMATION_CHECKED` records.
+[ADR 0011](../architecture/decisions/0011-confirmation-and-batches.md) is the proposal. How a run
+reads them is in [execution outcomes](../execution-outcomes.md#confirmation-after-the-commit).
 
 ## Where the contract stands
 
@@ -38,6 +42,7 @@ run by `GovernedExecutionRunner`), in these terms:
 | `dispatch`             | `execute`, inside `dispatch.run`                        | The only side effect, once; anything after it is unknown until read |
 | `observe`              | `observe`                                               | Pure: COMMITTED, FAILED or INDETERMINATE                            |
 | `reconcile`            | `reconcile`, given `ReconcileContext.providerReference` | Read-only; COMPLETED, NOT_EXECUTED or UNKNOWN                       |
+| (none)                 | `confirm`, after a commit marked `PENDING`              | Read-only; CONFIRMED, FAILED or PENDING                             |
 
 The families on the contract today:
 
@@ -103,10 +108,12 @@ inside the first action's dispatch.
 
 1. **Evidence that arrives after the outcome.** `observe` is pure and synchronous, and `reconcile`
    runs only after INDETERMINATE. CloudTrail confirms a COMMITTED write minutes later, and nothing in
-   the contract carries that confirmation. Decided: an optional `confirm(context)` operation. It
-   runs after a COMMITTED observation whose evidence is `PENDING`, and it is read-only. It returns
-   `AuthorityEffectEvidence` that goes to the authority through the reconciliations route. That
-   route takes only a trusted effect observer.
+   the contract carries that confirmation. Implemented (#459): an optional, read-only
+   `confirm(context)` operation, run after a COMMITTED observation marked `confirmation: "PENDING"`.
+   The journal holds the confirmation until a check settles it or its deadline passes, and a settled
+   answer goes to the authority through the reconciliations route, with its effect evidence. That
+   route takes only a trusted effect observer, and today accepts a report only for a claim recorded
+   `INDETERMINATE`, so a settled confirmation is reported `PENDING` until it accepts one.
 2. **The provider reference is dropped.** `ReconcileContext.providerReference` exists, but
    `EffectObservation` has no field for it. The runner always passes `null`
    (`GovernedExecutionRunner`), and so do the registry bridges. The journal never stores the AWS
@@ -116,8 +123,9 @@ inside the first action's dispatch.
    calls: an SQS move is receive, send-batch and delete-batch, and a redrive covers several
    executions. Decided: the contract gains batch items with a per-item outcome (BEAP's
    `batch-item-outcome` schema already describes one), rather than making each call its own intent
-   in a governed plan (`GovernedPlan`). Until it lands, a family can't port these actions without
-   making a partial result unknown.
+   in a governed plan (`GovernedPlan`). Implemented (#459): an executor that declares `batch` reports
+   `COMMITTED`, `FAILED`, `INDETERMINATE` or `SKIPPED` per item, and a batch with some items
+   committed is `COMPLETED` with batch status `PARTIAL`, not unknown.
 4. **Who performed the write.** The executor evidence line names the executor, but not the principal
    the write ran as. Proposed: a `performed_as` field in the executor evidence (here the session ARN
    and `SourceIdentity`), so that an auditor can join the line to CloudTrail without the receipt.
@@ -165,12 +173,13 @@ Under the integration freeze, these move when demand asks for them, not before.
 
 1. **Accepted, not yet applied.** A Walmart feed is accepted with a feed id and processed later, and
    a price can take minutes to show. `ObservedStatus` has no state between COMMITTED and
-   INDETERMINATE that says "accepted". Proposed: such a write is COMMITTED with `PENDING`
-   confirmation and the feed id as its provider reference, and the `confirm` operation decided for
-   AWS reads the feed status. One addition serves both families.
+   INDETERMINATE that says "accepted". The contract now answers it (#459): such a write is COMMITTED
+   with `PENDING` confirmation and the feed id as its provider reference, and the executor's
+   `confirm`, the same operation the AWS family uses, reads the feed status. One addition serves
+   both families; the Walmart executors still have to implement it.
 2. **One write, many items.** One feed covers many items, and a multi-line cancellation can partly
-   succeed. Today a partial result is UNKNOWN. This is the same gap as the AWS family's several calls
-   per action, and the batch items with per-item outcomes decided above answer both.
+   succeed. This is the same gap as the AWS family's several calls per action, and the batch items
+   with per-item outcomes answer both (#459): a partial result is `PARTIAL`, no longer UNKNOWN.
 3. **The provider reference.** The Walmart executors pass `providerReference: null`. A Business
    Central ledger entry number arrives only on the receipt. This is the same gap as above, and so is
    the same fix (step A7).

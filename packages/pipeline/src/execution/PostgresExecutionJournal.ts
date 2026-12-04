@@ -1,12 +1,15 @@
 import {
   authorizationsFrom,
+  confirmationFrom,
   dispatchedUnderFrom,
   IDEMPOTENCY_KEY_DISPATCHED,
   JournalError,
   JournalRecordSchema,
   openAttemptsFrom,
+  pendingConfirmationsFrom,
   type DispatchedAuthorization,
   type ExecutionJournal,
+  type JournaledConfirmation,
   type JournalRecord,
   type OpenAttempt,
 } from "./ExecutionJournal.js";
@@ -139,6 +142,28 @@ export class PostgresExecutionJournal implements ExecutionJournal {
       [this.namespace, idempotencyKey],
     );
     return dispatchedUnderFrom(rows, idempotencyKey);
+  }
+
+  public async confirmationOf(intentId: string): Promise<JournaledConfirmation | null> {
+    const rows = await this.read(
+      `SELECT record FROM ${this.table} WHERE namespace = $1 AND intent_id = $2 ORDER BY seq`,
+      [this.namespace, intentId],
+    );
+    return confirmationFrom(rows, intentId);
+  }
+
+  public async pendingConfirmations(): Promise<readonly JournaledConfirmation[]> {
+    // A confirmation is pending until a check settles it. The intents that
+    // have one, less those a check settled, are read whole (the opening
+    // record carries the intent) and folded as the other journals fold them.
+    const rows = await this.read(
+      `SELECT record FROM ${this.table} WHERE namespace = $1 AND intent_id IN (` +
+        `SELECT intent_id FROM ${this.table} WHERE namespace = $1 AND record_kind = 'CONFIRMATION_PENDING' ` +
+        `EXCEPT SELECT intent_id FROM ${this.table} WHERE namespace = $1 AND record_kind = 'CONFIRMATION_CHECKED' AND record->>'status' <> 'PENDING'` +
+        `) ORDER BY seq`,
+      [this.namespace],
+    );
+    return pendingConfirmationsFrom(rows);
   }
 
   /** Throws unless the table exists with the columns this journal uses. */

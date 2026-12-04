@@ -264,6 +264,52 @@ describe("commit-time revalidation in LocalAuthority", () => {
     );
   });
 
+  it("keeps a commit's claim for its confirmation only when the commit awaits one", async () => {
+    const local = await start({ addressableGrants: true });
+    const { gate, verifier } = clients(local);
+    const reconciliations = () =>
+      local.requests.filter((request) => request.path.endsWith("/reconciliations")).length;
+    const awaiting = rollout("2.4.1");
+    const awaitingDecision = await granted(gate, awaiting);
+    const kept = (await verifier.verifyAndConsume(
+      awaiting,
+      awaitingDecision,
+    )) as VerifiedAuthorization;
+    expect(
+      await verifier.finalize({
+        captured: awaiting,
+        decision: awaitingDecision,
+        authorization: kept,
+        outcome: "COMMITTED",
+        confirmationPending: true,
+      }),
+    ).toBe("RECORDED");
+    // The settled confirmation is sent against the claim the commit was made
+    // under. An authority that reconciles only INDETERMINATE claims refuses
+    // it, and the report stays PENDING: evidence, never authority.
+    expect(
+      await verifier.reconcile({ captured: awaiting, authorization: kept, outcome: "COMMITTED" }),
+    ).toBe("PENDING");
+    expect(reconciliations()).toBe(1);
+
+    const plain = rollout("2.4.2");
+    const plainDecision = await granted(gate, plain);
+    const released = (await verifier.verifyAndConsume(
+      plain,
+      plainDecision,
+    )) as VerifiedAuthorization;
+    await verifier.finalize({
+      captured: plain,
+      decision: plainDecision,
+      authorization: released,
+      outcome: "COMMITTED",
+    });
+    expect(
+      await verifier.reconcile({ captured: plain, authorization: released, outcome: "COMMITTED" }),
+    ).toBe("PENDING");
+    expect(reconciliations()).toBe(1);
+  });
+
   it("mints opaque tokens unless grants are addressable", async () => {
     const local = await start();
     const decision = await granted(clients(local).gate, rollout("2.4.1"));
