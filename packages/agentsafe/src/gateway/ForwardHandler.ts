@@ -3,13 +3,13 @@ import {
   JsonValueSchema,
   preconditionOf,
   PreDispatchRefusal,
-  ProviderRefusal,
   type ActionHandler,
   type ActionRegistry,
   type VerifiedAuthorization,
 } from "@decionis/agent-safe-pipeline";
 import { EFFECT_RECEIPT_HEADER } from "../verify/EffectReceipt.js";
-import { dispatchBudgetMs, MonotonicDeadline } from "../time/MonotonicClock.js";
+import { dispatchActionHandler } from "../adapters/DispatchActionHandler.js";
+import { HttpForwardExecutor, httpOutcomeOf } from "../adapters/http/HttpForwardExecutor.js";
 import { CONSEQUENTIAL_METHODS } from "./GatewayConfig.js";
 import { PolicyIdSchema, PolicyVersionSchema } from "./PolicySelector.js";
 import {
@@ -80,14 +80,6 @@ export interface ForwardOutcome {
     "UPSTREAM_REFUSED" | "UPSTREAM_ERROR" | "TRANSPORT" | "RESPONSE_TOO_LARGE" | null;
 }
 
-/** Thrown after dispatch when the upstream answered with a server error: the effect is unknown. */
-class UpstreamIndeterminate extends Error {
-  public constructor() {
-    super("UPSTREAM_STATUS_5XX");
-    this.name = "UpstreamIndeterminate";
-  }
-}
-
 interface Held {
   readonly request: InterceptedRequest;
   readonly extraHeaders: Readonly<Record<string, string>>;
@@ -133,31 +125,52 @@ export class RequestHolder {
   }
 }
 
+/** What the gateway stages: the held request, the headers it is forwarded with. */
+interface StagedGatewayForward {
+  readonly method: string;
+  readonly request: InterceptedRequest;
+  readonly headers: Record<string, string>;
+}
+
+/** The platform the gateway's executor names: the upstream API an agent's request is forwarded to. */
+export const GATEWAY_FORWARD_PLATFORM = "gateway-forward";
+
 /**
- * The one handler every HTTP action runs through. It runs only behind a
- * claimed single-use grant, with the parameters the authority evaluated.
- * Before the point of no return it recomputes the digest of the bytes it is
- * about to send and refuses if they are not the bytes the intent bound; the
- * request forwarded is therefore the request authorized, and a payload that
- * changed between the two is a failure before dispatch, not an execution.
+ * The gateway's exact forward as the HTTP family of
+ * `agent-safe.executors.native/1` (`GatewayForwardExecutor` in the
+ * outcome-infrastructure plan, §3.3). It runs only behind a claimed
+ * single-use grant, with the parameters the authority evaluated.
+ *
+ * Staging, after the claim and before the point of no return, recomputes the
+ * digest of the bytes about to be sent and refuses if they are not the bytes
+ * the intent bound; the request forwarded is therefore the request
+ * authorized, and a payload that changed between the two is a failure before
+ * dispatch, not an execution. A facts-only intent carries no path to compare:
+ * the held request is bound by its keyed digest instead, which covers the
+ * same bytes. The gateway's own last check runs on the bytes just verified.
+ *
  * The upstream's status is the attempt's outcome: `2xx` and `3xx` commit,
- * `4xx` is the provider's own refusal, `5xx` and a lost connection are
- * unknown. A facts-only intent carries no path to compare: the held request
- * is bound by its keyed digest instead, which covers the same bytes. When
- * the intent bound its target's version, the write says so to the upstream,
- * and a `2xx` is handed to whoever held the request before the runner
- * finalizes the attempt.
+ * `4xx` is the provider's own refusal, `5xx`, a `408` and a lost connection
+ * are unknown. When the intent bound its target's version, the write says so
+ * to the upstream, and a `2xx` is handed to whoever held the request before
+ * the runner finalizes the attempt.
  */
-export function httpForwardHandler(
+export function gatewayForwardExecutor(
   upstream: Upstream,
   holder: RequestHolder,
   digestKey: Uint8Array,
-): ActionHandler<HttpParameters, UpstreamResult> {
-  return {
-    parametersSchema: HttpParametersSchema,
-    execute: async ({ intent, parameters, authorization, dispatch }) => {
-      const held = holder.get(intent.intent.intentId);
+): HttpForwardExecutor<HttpParameters, StagedGatewayForward, UpstreamResult, UpstreamResult> {
+  const heldFor = (run: { readonly intent: { readonly intent: { readonly intentId: string } } }) =>
+    holder.get(run.intent.intent.intentId);
+  return new HttpForwardExecutor({
+    platform: GATEWAY_FORWARD_PLATFORM,
+    timeoutMs: upstream.timeoutMs,
+    // The gateway relays the upstream's answer, a redirect included.
+    redirectsCommit: true,
+    stage: async ({ action, intent, authorization }) => {
+      const held = heldFor({ intent });
       if (held === undefined) throw new Error("REQUEST_NOT_HELD");
+      const { parameters } = action;
       const request = held.request;
       const context = intent.intent.context;
       const bound =
@@ -174,63 +187,84 @@ export function httpForwardHandler(
       // before the dispatch budget is taken, so its time is not the upstream's.
       if (held.before !== null) await held.before(authorization);
       const precondition = preconditionOf(context);
-      const headers = upstream.headersFor(request, {
-        ...held.extraHeaders,
-        "x-agent-safe-intent-hash": intent.intentHash,
-        "x-agent-safe-decision-id": authorization.decisionId,
-        "x-agent-safe-dossier-id": authorization.dossierId,
-        ...(precondition === null ? {} : { [EXPECTED_STATE_VERSION_HEADER]: precondition.version }),
-      });
-      // The upstream is never given more time than the authorization has
-      // left, and the budget is monotonic, so a clock change cannot extend it.
-      const deadline = MonotonicDeadline.after(dispatchBudgetMs(upstream.timeoutMs, authorization));
-      const answered = await dispatch.run(async () => {
-        // Everything after this line is the point of no return.
-        let response: UpstreamResult;
-        try {
-          response = await upstream.send(
-            parameters.method,
-            request.path,
-            request.search,
-            headers,
-            request.body,
-            upstream.signal(deadline.remainingMs),
-          );
-        } catch (error) {
-          held.outcome = {
-            response: null,
-            failure:
-              error instanceof Error && error.name === "UpstreamResponseTooLarge"
-                ? "RESPONSE_TOO_LARGE"
-                : "TRANSPORT",
-          };
-          throw error;
-        }
-        // The upstream's signed receipt of the effect, when it is a verifying
-        // provider, whichever way it answered: it accompanies the finalization
-        // and the authority verifies it. The relay carries it to the caller
-        // like any other upstream header.
-        const receipt = response.headers.find(([name]) => name === EFFECT_RECEIPT_HEADER);
-        if (receipt !== undefined) dispatch.receipt(receipt[1]);
-        // A 408 is a timeout, not a refusal: the upstream may have acted, so it
-        // is as unknown as a 5xx (docs/execution-outcomes.md).
-        if (response.status >= 500 || response.status === 408) {
-          held.outcome = { response, failure: "UPSTREAM_ERROR" };
-          throw new UpstreamIndeterminate();
-        }
-        if (response.status >= 400) {
-          held.outcome = { response, failure: "UPSTREAM_REFUSED" };
-          throw new ProviderRefusal(`UPSTREAM_STATUS_${response.status}`);
-        }
-        held.outcome = { response, failure: null };
-        return response;
-      });
-      // Past the point of no return: what follows observes the write, and
-      // can change neither its outcome nor whether it happened.
-      if (answered.status < 300) await held.landed?.(authorization);
-      return answered;
+      return {
+        request: {
+          method: parameters.method,
+          request,
+          headers: upstream.headersFor(request, {
+            ...held.extraHeaders,
+            "x-agent-safe-intent-hash": intent.intentHash,
+            "x-agent-safe-decision-id": authorization.decisionId,
+            "x-agent-safe-dossier-id": authorization.dossierId,
+            ...(precondition === null
+              ? {}
+              : { [EXPECTED_STATE_VERSION_HEADER]: precondition.version }),
+          }),
+        },
+      };
     },
-  };
+    send: async ({ request: staged }, deadline) => {
+      const response = await upstream.send(
+        staged.method,
+        staged.request.path,
+        staged.request.search,
+        staged.headers,
+        staged.request.body,
+        upstream.signal(deadline.remainingMs),
+      );
+      // The upstream's signed receipt of the effect, when it is a verifying
+      // provider, whichever way it answered: it accompanies the finalization
+      // and the authority verifies it. The relay carries it to the caller
+      // like any other upstream header.
+      const receipt = response.headers.find(([name]) => name === EFFECT_RECEIPT_HEADER);
+      return { status: response.status, receipt: receipt?.[1] ?? null, response };
+    },
+    resultOf: (answer) => answer.response,
+    // The relay hands back whatever the upstream said, whichever way the
+    // attempt ends, so it is kept before anything interprets it.
+    answered: (run, receipt) => {
+      const held = heldFor(run);
+      if (held === undefined) return;
+      if (!receipt.answered) {
+        held.outcome = {
+          response: null,
+          failure:
+            receipt.failure === "UPSTREAM_RESPONSE_TOO_LARGE" ? "RESPONSE_TOO_LARGE" : "TRANSPORT",
+        };
+        return;
+      }
+      const { status, response } = receipt.answer;
+      held.outcome = {
+        response,
+        failure:
+          httpOutcomeOf(status, true) === "INDETERMINATE"
+            ? "UPSTREAM_ERROR"
+            : httpOutcomeOf(status, true) === "FAILED"
+              ? "UPSTREAM_REFUSED"
+              : null,
+      };
+    },
+    // Past the point of no return: what follows observes the write, and can
+    // change neither its outcome nor whether it happened.
+    landed: async (run) => {
+      await heldFor(run)?.landed?.(run.authorization);
+    },
+  });
+}
+
+/**
+ * The one handler every HTTP action runs through: the gateway's executor,
+ * bridged into the registry the gateway runs through the one runner.
+ */
+export function httpForwardHandler(
+  upstream: Upstream,
+  holder: RequestHolder,
+  digestKey: Uint8Array,
+): ActionHandler<HttpParameters, UpstreamResult> {
+  return dispatchActionHandler(gatewayForwardExecutor(upstream, holder, digestKey), {
+    schema: HttpParametersSchema,
+    reconciles: false,
+  });
 }
 
 /** Registers the one handler under every name the route table can produce, then seals. */
