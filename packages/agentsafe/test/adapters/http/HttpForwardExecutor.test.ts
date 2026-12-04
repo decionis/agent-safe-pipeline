@@ -383,4 +383,116 @@ describe("the dispatch bridge", () => {
     expect(error).toBeInstanceOf(IndeterminateOutcome);
     expect((error as IndeterminateOutcome).reason).toBe("PROVIDER_OUTCOME_UNKNOWN");
   });
+
+  const dispatching = (
+    status: "COMMITTED" | "FAILED" | "INDETERMINATE",
+    providerReference: unknown,
+  ): NativeExecutor<RegistryAction<JsonObject>, unknown, unknown> => ({
+    ...base,
+    style: "dispatch",
+    execute: async (run) =>
+      await run.dispatch.run(
+        async () => await Promise.resolve({ kind: "DISPATCHED" as const, receipt: null }),
+      ),
+    observe: async () =>
+      await Promise.resolve({
+        status,
+        reason: status === "FAILED" ? "DECLINED" : null,
+        result: status === "COMMITTED" ? { ok: true } : null,
+        providerReference: providerReference as string | null,
+      }),
+  });
+
+  it("hands the provider's reference the executor observed to the registry, whatever the status", async () => {
+    const committed = await registryWith(dispatching("COMMITTED", "tx-9")).executeTracked(
+      intent,
+      authorization(intent),
+    );
+    expect(committed).toEqual({
+      status: "COMPLETED",
+      result: { ok: true },
+      receipt: null,
+      providerReference: "tx-9",
+    });
+    const refused = await registryWith(dispatching("FAILED", "tx-10")).executeTracked(
+      intent,
+      authorization(intent),
+    );
+    expect(refused).toEqual({
+      status: "REFUSED_AFTER_DISPATCH",
+      reason: "DECLINED",
+      receipt: null,
+      providerReference: "tx-10",
+    });
+    const unknown = await registryWith(dispatching("INDETERMINATE", "tx-11")).executeTracked(
+      intent,
+      authorization(intent),
+    );
+    expect(unknown).toEqual({
+      status: "UNKNOWN_AFTER_DISPATCH",
+      receipt: null,
+      providerReference: "tx-11",
+    });
+  });
+
+  it("names no reference when the executor observed none, or one the contract does not carry", async () => {
+    for (const reference of [null, undefined, "", "x".repeat(501)]) {
+      const attempt = await registryWith(dispatching("COMMITTED", reference)).executeTracked(
+        intent,
+        authorization(intent),
+      );
+      expect(attempt).toEqual({ status: "COMPLETED", result: { ok: true }, receipt: null });
+    }
+  });
+
+  it("raises an unknown observation with the provider's reference it carried", async () => {
+    const handler = dispatchActionHandler(dispatching("INDETERMINATE", "tx-12"), {
+      schema: JsonObjectSchema,
+      reconciles: false,
+    });
+    const references: string[] = [];
+    const dispatch: ProviderDispatch = {
+      idempotencyKey: "payout-1",
+      run: async <T>(operation: (key: string) => Promise<T> | T): Promise<T> =>
+        await operation("payout-1"),
+      receipt: () => undefined,
+      reference: (reference) => {
+        references.push(reference);
+      },
+    };
+    const error: unknown = await Promise.resolve(
+      handler.execute({ intent, parameters: {}, authorization: authorization(intent), dispatch }),
+    ).catch((caught: unknown) => caught);
+    expect(error).toBeInstanceOf(IndeterminateOutcome);
+    expect((error as IndeterminateOutcome).providerReference).toBe("tx-12");
+    expect(references).toEqual(["tx-12"]);
+  });
+
+  it("hands a reconciliation the provider's reference and the grant the caller's record confirms", async () => {
+    const asked: { providerReference: string | null; grantId: string | undefined }[] = [];
+    const registry = registryWith(
+      {
+        ...dispatching("COMMITTED", null),
+        reconcile: async (context) => {
+          asked.push({
+            providerReference: context.providerReference,
+            grantId: context.authorization?.grantId,
+          });
+          return await Promise.resolve({ status: "NOT_EXECUTED" as const });
+        },
+      },
+      true,
+    );
+    expect(
+      await registry.reconcile(intent, "payout-1", {
+        providerReference: "tx-13",
+        authorization: authorization(intent),
+      }),
+    ).toEqual({ status: "NOT_EXECUTED" });
+    expect(await registry.reconcile(intent, "payout-1")).toEqual({ status: "NOT_EXECUTED" });
+    expect(asked).toEqual([
+      { providerReference: "tx-13", grantId: "g1" },
+      { providerReference: null, grantId: undefined },
+    ]);
+  });
 });
