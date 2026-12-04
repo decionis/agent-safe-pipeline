@@ -7,7 +7,12 @@ import {
 } from "../decision/DecisionAuthority.js";
 import { AuthorityPaths } from "../http/AuthorityPaths.js";
 import { CanonicalIntentHasher } from "../intent/CanonicalIntentHasher.js";
-import type { CapturedIntent, IntentActor, PolicyProjection } from "../intent/ExecutionIntent.js";
+import {
+  ExecutionIntentSchema,
+  type CapturedIntent,
+  type IntentActor,
+  type PolicyProjection,
+} from "../intent/ExecutionIntent.js";
 import { boundaryOf, workloadOf } from "../intent/ExecutionSignals.js";
 import { IntentCapture } from "../intent/IntentCapture.js";
 import { TargetPreconditionSchema, type TargetPrecondition } from "../intent/TargetPrecondition.js";
@@ -20,10 +25,35 @@ import type {
   ExecutionFinalization,
   VerifiedAuthorization,
 } from "./AuthorizationVerifier.js";
+import { batchCountsOf, batchOf, batchStatusOf, BATCH_ITEMS_MAX } from "./BatchOutcome.js";
+import {
+  claimEvidenceOf,
+  confirmationAnswer,
+  confirmationAtDeadline,
+  confirmationAuthorization,
+  confirmationDispatch,
+  confirmationWindowOf,
+  effectiveStatus,
+  nextCheckOf,
+  type ConfirmationRefusal,
+  type ConfirmationStep,
+  type ExecutionConfirmationResult,
+  type PendingConfirmation,
+} from "./ExecutionConfirmation.js";
 import { dispatchBudgetMs, MonotonicDeadline } from "./ExecutionDeadline.js";
-import { JournalError, type ExecutionJournal, type JournalRecord } from "./ExecutionJournal.js";
+import {
+  JournalError,
+  type ConfirmationItem,
+  type DispatchedAuthorization,
+  type EffectConfirmationStatus,
+  type ExecutionJournal,
+  type JournaledConfirmation,
+  type JournalRecord,
+} from "./ExecutionJournal.js";
 import type {
   DispatchedAttempts,
+  ExecutionBatch,
+  ExecutionConfirmationPending,
   ExecutionBlockedResult,
   ExecutionBlockReason,
   ExecutionHeldResult,
@@ -54,6 +84,10 @@ import {
 } from "./ExecutorEvidence.js";
 import {
   NATIVE_EXECUTOR_CONTRACT,
+  providerReferenceOf,
+  type BatchItemOutcome,
+  type ConfirmationCapability,
+  type ConfirmResult,
   type EffectObservation,
   type ExecutionPermit,
   type ExecutorScope,
@@ -133,6 +167,18 @@ export interface ReconcileRequest<TAction> {
   readonly scope?: ExecutorScope | null;
 }
 
+/**
+ * A check of a commit whose evidence was still to come (§3.3): the intent it
+ * was captured as (from the run, or from `pendingConfirmations` after a
+ * restart) and the action, which the executor prepares again so the check is
+ * held to the intent that was decided.
+ */
+export interface ConfirmRequest<TAction> {
+  readonly captured: CapturedIntent;
+  readonly action: TAction;
+  readonly scope?: ExecutorScope | null;
+}
+
 export type GovernedRunResult<TResult = unknown> =
   SafeExecutionResult<TResult> | ExecutionHeldResult | PermitHeldResult;
 
@@ -151,6 +197,17 @@ export type SettlementInput<TReceipt> =
 type AdmittedDecision = DecisionGate & {
   readonly authorization: NonNullable<DecisionGate["authorization"]>;
 };
+
+/** A dispatch that committed. */
+type CompletedResult<TResult> = Extract<SafeExecutionResult<TResult>, { outcome: "COMPLETED" }>;
+
+/** How the runner read an executor's observation: as it decides the outcome, with its items. */
+interface ReadObservation {
+  readonly observation: EffectObservation<unknown>;
+  readonly batch: ExecutionBatch | null;
+  /** The commit's evidence is still to come, and this runner can ask for it. */
+  readonly pending: boolean;
+}
 
 /** What the runner remembers about one execution between its steps. */
 interface ExecutionContext {
@@ -245,6 +302,8 @@ export class GovernedExecutionRunner {
   private readonly claims = new WeakMap<HeldExecution, ClaimState>();
   /** The holds already settled, so a second receipt is told so rather than "never presented". */
   private readonly settled = new WeakSet<HeldExecution>();
+  /** The confirmation checks in flight, by intent id: a second caller waits for the first. */
+  private readonly confirming = new Map<string, Promise<ExecutionConfirmationResult<unknown>>>();
 
   public constructor(options: GovernedExecutionRunnerOptions) {
     this.verifier = options.verifier;
@@ -386,24 +445,41 @@ export class GovernedExecutionRunner {
       return failed;
     }
     const observed = await this.write(executor, context, captured, authorization, deadline);
-    const result =
-      observed instanceof NotDispatched
-        ? await this.failedBeforeDispatch(
-            captured,
-            decision,
-            authorization,
-            "HANDLER_FAILED_BEFORE_DISPATCH",
-            startedAt,
-            observed.code,
-          )
-        : await this.concluded<TResult>(
-            captured,
-            decision,
-            authorization,
-            observed as EffectObservation<TResult>,
-            startedAt,
-          );
-    await this.close(captured, result);
+    if (observed instanceof NotDispatched) {
+      const failed = await this.failedBeforeDispatch(
+        captured,
+        decision,
+        authorization,
+        "HANDLER_FAILED_BEFORE_DISPATCH",
+        startedAt,
+        observed.code,
+      );
+      await this.close(captured, failed);
+      await this.emit(executor, context, "RUN", captured, decision, failed, startedAt);
+      return failed;
+    }
+    const read = this.readObservation(executor, observed);
+    const concluded = await this.concluded<TResult>(
+      captured,
+      decision,
+      authorization,
+      read,
+      startedAt,
+    );
+    const providerReference = providerReferenceOf(observed.providerReference);
+    await this.close(captured, concluded, providerReference);
+    // A confirmation is pending only on a commit, and a commit concludes
+    // `COMPLETED`: the cast states that, it checks nothing.
+    const result = read.pending
+      ? await this.awaitConfirmation(
+          executor,
+          captured,
+          authorization,
+          providerReference,
+          read.batch,
+          concluded as CompletedResult<TResult>,
+        )
+      : concluded;
     await this.emit(executor, context, "RUN", captured, decision, result, startedAt);
     return result;
   }
@@ -631,6 +707,7 @@ export class GovernedExecutionRunner {
           }
         : {}),
     };
+    const providerReference = providerReferenceOf(observation.providerReference);
     await this.appendQuietly({
       record: "ATTEMPT_CLOSED",
       at: new Date(this.clock()).toISOString(),
@@ -639,6 +716,7 @@ export class GovernedExecutionRunner {
       outcome,
       executed: settlement.executed,
       finalization,
+      ...(providerReference === null ? {} : { provider_reference: providerReference }),
     });
     await this.emitLine(state.executor, state, {
       stage: "SETTLEMENT",
@@ -692,6 +770,11 @@ export class GovernedExecutionRunner {
       }
       authority = "AUTHORITATIVE";
     }
+    // What this runner's journal remembers of the attempt beyond the
+    // binding: the platform's own reference for it, when the answer carried
+    // one, which is the authoritative key for the lookup (BEAP-L3-EFF-24).
+    // A caller's recovery reference never supplies it.
+    const dispatched = await this.dispatchedRecord(captured, recovery);
     const authorization = GovernedExecutionRunner.authorizationFrom(recovery);
     const prepared = await executor.prepare(request.action, scope);
     const reconciliation = await executor.reconcile({
@@ -699,7 +782,8 @@ export class GovernedExecutionRunner {
       prepared,
       idempotencyKey: recovery.idempotencyKey,
       scope,
-      providerReference: null,
+      providerReference: providerReferenceOf(dispatched?.providerReference),
+      authorization,
     });
     const context: ExecutionContext = { executor, action: request.action, scope, prepared };
     if (reconciliation.status === "COMPLETED") {
@@ -780,6 +864,287 @@ export class GovernedExecutionRunner {
     // Stryker restore all
     await this.reconciled(context, captured, authorization, result, null, undefined, startedAt);
     return result;
+  }
+
+  /**
+   * Asks the executor, read-only, what the platform's later evidence says
+   * about a commit whose evidence was still to come (§3.3), and journals the
+   * answer before anything else hears of it. Only a pending confirmation of
+   * this intent, journaled by a runner with this journal, is asked about:
+   * the journal's record supplies the binding, the claim and the items, never
+   * the caller. Past the deadline the executor is not asked and the
+   * confirmation is `INDETERMINATE`. A settled answer is reported to the
+   * authority through the verifier, as a reconciliation is; a check never
+   * writes and never changes the run's outcome.
+   *
+   * One check per intent at a time: a second call while one is in flight
+   * waits for it and is told the same answer.
+   */
+  public async confirm<TAction, TResult = unknown>(
+    executor: NativeExecutor<TAction, unknown, TResult>,
+    request: ConfirmRequest<TAction>,
+  ): Promise<ExecutionConfirmationResult<TResult>> {
+    const intentId = request.captured.intent.intentId;
+    const inFlight = this.confirming.get(intentId);
+    if (inFlight !== undefined) return (await inFlight) as ExecutionConfirmationResult<TResult>;
+    const check = this.check(executor as AnyExecutor, request);
+    this.confirming.set(intentId, check);
+    try {
+      return (await check) as ExecutionConfirmationResult<TResult>;
+    } finally {
+      this.confirming.delete(intentId);
+    }
+  }
+
+  /**
+   * Every confirmation the journal holds as pending, oldest first, with the
+   * intent each was opened for re-hashed from the journal: what a process
+   * resumes after a restart. Empty without a journal that answers
+   * `pendingConfirmations`.
+   */
+  public async pendingConfirmations(): Promise<readonly PendingConfirmation[]> {
+    const journal = this.journal;
+    const list = journal?.pendingConfirmations;
+    if (list === undefined) return [];
+    const pending = await list.call(journal);
+    const now = this.clock();
+    return pending.map((state): PendingConfirmation => {
+      // Stryker disable next-line LogicalOperator: a pending confirmation always names its next check; the fallback only satisfies the type.
+      const nextCheckAt = state.nextCheckAt ?? state.deadlineAt;
+      return Object.freeze({
+        intentId: state.intentId,
+        intentHash: state.intentHash,
+        captured: this.recapture(state),
+        nextCheckAt,
+        deadlineAt: state.deadlineAt,
+        attempts: state.attempts,
+        due: Date.parse(nextCheckAt) <= now,
+      });
+    });
+  }
+
+  /** The journaled intent, re-hashed; null when it is gone or no longer hashes to the record's. */
+  private recapture(state: JournaledConfirmation): CapturedIntent | null {
+    try {
+      const captured = this.hasher.capture(ExecutionIntentSchema.parse(state.intent));
+      return captured.intentHash === state.intentHash ? captured : null;
+    } catch {
+      return null;
+    }
+  }
+
+  private async check(
+    executor: AnyExecutor,
+    request: ConfirmRequest<unknown>,
+  ): Promise<ExecutionConfirmationResult<unknown>> {
+    const startedAt = this.clock();
+    const { captured } = request;
+    const scope = request.scope ?? null;
+    const refused = (reason: ConfirmationRefusal): ExecutionConfirmationResult<unknown> => ({
+      status: "REFUSED",
+      reason,
+    });
+    const window = confirmationWindowOf(executor);
+    if (window === null) return refused("CONFIRMATION_UNSUPPORTED");
+    const journal = this.journal;
+    const read = journal?.confirmationOf;
+    // Stryker disable next-line ConditionalExpression: without the read, the call below throws inside its try and is refused the same way; the check names the case.
+    if (read === undefined) return refused("JOURNAL_UNAVAILABLE");
+    if (!this.intentConforms(captured)) return refused("CONFIRMATION_BINDING_MISMATCH");
+    let state: JournaledConfirmation | null;
+    try {
+      state = await read.call(journal, captured.intent.intentId);
+    } catch {
+      return refused("JOURNAL_UNAVAILABLE");
+    }
+    if (state === null) return refused("CONFIRMATION_NOT_PENDING");
+    if (
+      state.intentHash !== captured.intentHash ||
+      state.idempotencyKey !== captured.intent.idempotencyKey
+    ) {
+      return refused("CONFIRMATION_BINDING_MISMATCH");
+    }
+    if (state.status !== "PENDING") return refused("CONFIRMATION_NOT_PENDING");
+    const prepared = await executor.prepare(request.action, scope);
+    if (!this.preparedMatches(prepared, captured)) return refused("CONFIRMATION_BINDING_MISMATCH");
+    const authorization = confirmationAuthorization(state);
+    const now = this.clock();
+    const step =
+      now >= Date.parse(state.deadlineAt)
+        ? confirmationAtDeadline(state)
+        : confirmationAnswer(
+            state,
+            await GovernedExecutionRunner.ask(executor, {
+              intent: captured,
+              prepared,
+              idempotencyKey: state.idempotencyKey,
+              scope,
+              dispatch: confirmationDispatch(state),
+              providerReference: state.providerReference,
+              authorization,
+              items: state.items
+                .filter((item) => item.confirmation === "PENDING")
+                .map((item) => ({ key: item.key, providerReference: item.providerReference })),
+              attempt: state.attempts + 1,
+              committedAt: state.committedAt,
+              deadlineAt: state.deadlineAt,
+            }),
+            now,
+            window,
+          );
+    try {
+      await (journal as ExecutionJournal).append({
+        record: "CONFIRMATION_CHECKED",
+        at: new Date(now).toISOString(),
+        intent_id: captured.intent.intentId,
+        intent_hash: captured.intentHash,
+        status: step.status,
+        ...(step.reason === null ? {} : { reason: step.reason }),
+        ...(step.nextCheckAt === null ? {} : { next_check_at: step.nextCheckAt }),
+        ...(step.settled.length === 0
+          ? {}
+          : {
+              items: step.settled.map((item) => ({
+                key: item.key,
+                confirmation: item.confirmation as "CONFIRMED" | "FAILED" | "INDETERMINATE",
+                ...(typeof item.providerReference === "string"
+                  ? { provider_reference: item.providerReference }
+                  : {}),
+              })),
+            }),
+      });
+    } catch {
+      // An answer the journal did not take was never given: the next check
+      // asks again, and nothing was reported on its strength.
+      return refused("JOURNAL_UNAVAILABLE");
+    }
+    const finalization = await this.report(
+      captured,
+      authorization,
+      GovernedExecutionRunner.provenBy(step.status),
+      step.evidence,
+    );
+    await this.confirmed(executor, captured, authorization, step, finalization, scope, startedAt);
+    return {
+      status: step.status,
+      attempt: state.attempts + 1,
+      reason: step.reason,
+      nextCheckAt: step.nextCheckAt,
+      deadlineAt: state.deadlineAt,
+      items: step.items,
+      result: step.result ?? null,
+      authorization,
+      finalization,
+    };
+  }
+
+  /** The executor's answer, or undefined when it threw: an answer nobody can read. */
+  private static async ask(
+    executor: AnyExecutor,
+    context: Parameters<NonNullable<AnyExecutor["confirm"]>>[0],
+  ): Promise<ConfirmResult | undefined> {
+    try {
+      // `check` asks only an executor whose window was read, which requires `confirm`.
+      return await (executor.confirm as NonNullable<AnyExecutor["confirm"]>)(context);
+    } catch /* Stryker disable next-line BlockStatement: an empty catch answers undefined too; the return names it. */ {
+      return undefined;
+    }
+  }
+
+  /** What a settled confirmation proves to the authority; null while it is pending or unknown. */
+  private static provenBy(status: EffectConfirmationStatus): "COMMITTED" | "FAILED" | null {
+    if (status === "CONFIRMED" || status === "PARTIAL") return "COMMITTED";
+    if (status === "FAILED") return "FAILED";
+    return null;
+  }
+
+  /** The audit trail and the evidence line of one confirmation check. */
+  private async confirmed(
+    executor: AnyExecutor,
+    captured: CapturedIntent,
+    authorization: VerifiedAuthorization,
+    step: ConfirmationStep,
+    finalization: ExecutionFinalization | null,
+    scope: ExecutorScope | null,
+    startedAt: number,
+  ): Promise<void> {
+    const summary = GovernedExecutionRunner.confirmationSummary(step.status);
+    // Stryker disable all: Audit payload mapping is covered by lifecycle event assertions.
+    if (summary.event !== null) {
+      await this.record({
+        eventType: summary.event,
+        captured,
+        authorization,
+        authority: "AUTHORITATIVE",
+        reasonCodes: [
+          `CONFIRMATION_${step.status}`,
+          ...(step.reason === null ? [] : [step.reason]),
+        ],
+        durationMs: this.clock() - startedAt,
+      });
+    }
+    // Stryker restore all
+    await this.emitLine(
+      executor,
+      { scope },
+      {
+        stage: "RECONCILIATION",
+        captured,
+        decision: null,
+        outcome: summary.outcome,
+        executed: summary.executed,
+        reason: step.reason,
+        code: null,
+        grantId: authorization.grantId,
+        governed: true,
+        disposition: null,
+        finalization,
+        confirmation: step.status,
+        ...(step.items.length === 0
+          ? {}
+          : {
+              batch: GovernedExecutionRunner.lineBatchOf(
+                GovernedExecutionRunner.confirmedItems(step.items),
+              ),
+            }),
+        startedAt,
+      },
+    );
+  }
+
+  /** A batch's items as their evidence left them, for the evidence line's counts. */
+  private static confirmedItems(
+    items: readonly ConfirmationItem[],
+  ): readonly { readonly status: BatchItemOutcome["status"] }[] {
+    return items.map((item) => ({ status: effectiveStatus(item) }));
+  }
+
+  /**
+   * The run outcome a confirmation's evidence line reports, and the audit
+   * event it records: the commit stands while the evidence is pending or
+   * confirms it, the effect did not happen when it refutes it, and nobody
+   * knows once the deadline passed without it.
+   */
+  private static confirmationSummary(status: EffectConfirmationStatus): {
+    readonly outcome: "COMPLETED" | "DEFINITELY_NOT_EXECUTED" | "UNKNOWN_AFTER_DISPATCH";
+    readonly executed: boolean | null;
+    readonly event: AuditEventType | null;
+  } {
+    if (status === "FAILED") {
+      return {
+        outcome: "DEFINITELY_NOT_EXECUTED",
+        executed: false,
+        event: "RECONCILIATION_NOT_EXECUTED",
+      };
+    }
+    if (status === "INDETERMINATE") {
+      return { outcome: "UNKNOWN_AFTER_DISPATCH", executed: null, event: "RECONCILIATION_UNKNOWN" };
+    }
+    return {
+      outcome: "COMPLETED",
+      executed: true,
+      event: status === "PENDING" ? null : "RECONCILIATION_COMPLETED",
+    };
   }
 
   private async holdWith<TAction, TResult>(
@@ -1097,6 +1462,7 @@ export class GovernedExecutionRunner {
     const idempotencyKey = captured.intent.idempotencyKey;
     let dispatched = false;
     let signedReceipt: string | null = null;
+    let providerReference: string | null = null;
     const dispatch: ProviderDispatch = Object.freeze({
       idempotencyKey,
       run: async <T>(operation: (key: string) => Promise<T> | T): Promise<T> => {
@@ -1110,12 +1476,18 @@ export class GovernedExecutionRunner {
         if (!dispatched) throw new Error("PROVIDER_RECEIPT_BEFORE_DISPATCH");
         signedReceipt = token;
       },
+      reference: (reference: string): void => {
+        // Stryker disable next-line StringLiteral: caught below as an error before the dispatch; its text is never read.
+        if (!dispatched) throw new Error("PROVIDER_REFERENCE_BEFORE_DISPATCH");
+        providerReference = providerReferenceOf(reference) ?? providerReference;
+      },
     });
     const unknown = (): EffectObservation => ({
       status: "INDETERMINATE",
       reason: null,
       result: null,
       signedReceipt,
+      providerReference,
     });
     let effect: Awaited<ReturnType<AnyExecutor["execute"]>>;
     try {
@@ -1131,7 +1503,13 @@ export class GovernedExecutionRunner {
       });
     } catch (error) {
       if (dispatched && error instanceof ProviderRefusal) {
-        return { status: "FAILED", reason: error.reason, result: null, signedReceipt };
+        return {
+          status: "FAILED",
+          reason: error.reason,
+          result: null,
+          signedReceipt,
+          providerReference,
+        };
       }
       if (dispatched) return unknown();
       return new NotDispatched(error instanceof PreDispatchRefusal ? error.code : undefined);
@@ -1153,10 +1531,152 @@ export class GovernedExecutionRunner {
       return {
         ...observation,
         signedReceipt: observation.signedReceipt ?? effect.signedReceipt ?? signedReceipt,
+        providerReference: providerReferenceOf(observation.providerReference) ?? providerReference,
       };
     } catch {
       return unknown();
     }
+  }
+
+  /**
+   * The observation as the outcome is decided from it. From an executor that
+   * declares `batch` and reported its items, the items decide: the action's
+   * status is derived from theirs (a partial batch is a commit), and a list
+   * the runner cannot read is an answer nobody can read. A commit's evidence
+   * is pending only when the executor said so and this runner can ask for it
+   * later: the executor declares a window and `confirm`, and the journal
+   * answers `confirmationOf`. Anything else is the observation as it always
+   * was.
+   */
+  private readObservation(executor: AnyExecutor, observed: EffectObservation): ReadObservation {
+    const confirms =
+      confirmationWindowOf(executor) !== null && this.journal?.confirmationOf !== undefined;
+    const batch = GovernedExecutionRunner.batchOfObservation(executor, observed, confirms);
+    if (batch === null) {
+      return {
+        observation: observed,
+        batch,
+        pending: confirms && observed.status === "COMMITTED" && observed.confirmation === "PENDING",
+      };
+    }
+    const observation = GovernedExecutionRunner.batchObservation(observed, batch);
+    return {
+      observation,
+      batch,
+      pending: batch.items.some((item) => item.confirmation === "PENDING"),
+    };
+  }
+
+  /**
+   * The items an executor that declares `batch` reported, read; null when it
+   * declared no batch it can be held to (1 to 1,000 items) or reported none.
+   * A pending confirmation stays on a committed item only when the runner
+   * can ask for it, and an action-wide `PENDING` marks every committed item.
+   */
+  private static batchOfObservation(
+    executor: AnyExecutor,
+    observed: EffectObservation,
+    confirms: boolean,
+  ): ExecutionBatch | null {
+    const declared = executor.batch?.maxItems;
+    if (observed.items === undefined || !GovernedExecutionRunner.isBatchLimit(declared)) {
+      return null;
+    }
+    const read = batchOf(observed.items, declared);
+    if (read === null) return Object.freeze({ status: "INDETERMINATE", items: Object.freeze([]) });
+    const all = observed.confirmation === "PENDING";
+    const items = read.items.map((item): BatchItemOutcome => {
+      const { confirmation, ...rest } = item;
+      const pending =
+        confirms && item.status === "COMMITTED" && (all || confirmation === "PENDING");
+      return Object.freeze(pending ? { ...rest, confirmation: "PENDING" as const } : rest);
+    });
+    return Object.freeze({ status: read.status, items: Object.freeze(items) });
+  }
+
+  private static isBatchLimit(declared: unknown): declared is number {
+    return (
+      Number.isInteger(declared) &&
+      (declared as number) >= 1 &&
+      (declared as number) <= BATCH_ITEMS_MAX
+    );
+  }
+
+  /**
+   * The observation a batch amounts to: a commit when every item, or some,
+   * committed; a refusal, with the first reason an item gave, when none did;
+   * unknown when any item is.
+   */
+  private static batchObservation(
+    observed: EffectObservation,
+    batch: ExecutionBatch,
+  ): EffectObservation {
+    if (batch.status === "INDETERMINATE") return { ...observed, status: "INDETERMINATE" };
+    if (batch.status === "FAILED") {
+      const reason = batch.items.find((item) => typeof item.reason === "string")?.reason;
+      return { ...observed, status: "FAILED", reason: reason ?? "PROVIDER_REFUSED" };
+    }
+    // Stryker disable next-line StringLiteral: a conclusion reads every status but FAILED and INDETERMINATE as a commit; the literal names it.
+    return { ...observed, status: "COMMITTED" };
+  }
+
+  /**
+   * Journals a commit whose evidence is still to come, after its attempt
+   * closed, with everything a check needs to be asked after a restart: the
+   * binding and claim, the provider's reference, the window and the items.
+   * A journal that cannot take it leaves the commit as it always was, with
+   * nothing pending: a confirmation nobody can find is not one.
+   */
+  private async awaitConfirmation<TResult>(
+    executor: AnyExecutor,
+    captured: CapturedIntent,
+    authorization: VerifiedAuthorization,
+    providerReference: string | null,
+    batch: ExecutionBatch | null,
+    completed: CompletedResult<TResult>,
+  ): Promise<SafeExecutionResult<TResult>> {
+    // Both were checked before the commit was read as pending.
+    const window = confirmationWindowOf(executor) as ConfirmationCapability;
+    const journal = this.journal as ExecutionJournal;
+    const now = this.clock();
+    const deadline = now + window.deadlineMs;
+    const confirmation: ExecutionConfirmationPending = Object.freeze({
+      status: "PENDING",
+      deadlineAt: new Date(deadline).toISOString(),
+      nextCheckAt: nextCheckOf(null, now, window.intervalMs, deadline),
+    });
+    try {
+      await journal.append({
+        record: "CONFIRMATION_PENDING",
+        at: new Date(now).toISOString(),
+        intent_id: captured.intent.intentId,
+        intent_hash: captured.intentHash,
+        idempotency_key: captured.intent.idempotencyKey,
+        decision_id: authorization.decisionId,
+        dossier_id: authorization.dossierId,
+        grant_id: authorization.grantId,
+        expires_at: authorization.expiresAt,
+        ...claimEvidenceOf(authorization),
+        ...(providerReference === null ? {} : { provider_reference: providerReference }),
+        deadline_at: confirmation.deadlineAt,
+        next_check_at: confirmation.nextCheckAt,
+        ...(batch === null
+          ? {}
+          : {
+              items: batch.items.map((item) => ({
+                key: item.key,
+                status: item.status,
+                ...(typeof item.providerReference === "string"
+                  ? { provider_reference: item.providerReference }
+                  : {}),
+                ...(item.confirmation === undefined ? {} : { confirmation: item.confirmation }),
+              })),
+            }),
+      });
+    } catch {
+      return completed;
+    }
+    return { ...completed, confirmation };
   }
 
   /** The permit a presented, claimed hold writes with; null when the executor issued none. */
@@ -1221,14 +1741,21 @@ export class GovernedExecutionRunner {
     }
   }
 
-  /** The terminal result of a dispatched write, finalized and recorded. */
+  /**
+   * The terminal result of a dispatched write, finalized and recorded. A
+   * batch's items ride on every outcome they decided; a commit whose
+   * evidence is still to come is finalized as one, so the verifier keeps its
+   * claim for the confirmation.
+   */
   private async concluded<TResult>(
     captured: CapturedIntent,
     decision: DecisionGate,
     authorization: VerifiedAuthorization,
-    observation: EffectObservation<TResult>,
+    read: ReadObservation,
     startedAt: number,
   ): Promise<SafeExecutionResult<TResult>> {
+    const observation = read.observation as EffectObservation<TResult>;
+    const batch = read.batch === null ? {} : { batch: read.batch };
     const receipt = observation.signedReceipt ?? null;
     if (observation.status === "FAILED") {
       // The provider said no. That is an outcome, so it is finalized `FAILED`
@@ -1251,6 +1778,7 @@ export class GovernedExecutionRunner {
         result: null,
         authorization,
         finalization,
+        ...batch,
       };
       // Stryker disable all: Audit payload mapping is covered by lifecycle event assertions.
       await this.record({
@@ -1281,6 +1809,7 @@ export class GovernedExecutionRunner {
         authorization,
         recovery: GovernedExecutionRunner.recoveryReference(captured, authorization),
         finalization,
+        ...batch,
       };
       // Stryker disable all: Audit payload mapping is covered by lifecycle event assertions.
       await this.record({
@@ -1301,6 +1830,7 @@ export class GovernedExecutionRunner {
       "COMMITTED",
       receipt,
       observation.evidence,
+      read.pending,
     );
     const result: SafeExecutionResult<TResult> = {
       outcome: "COMPLETED",
@@ -1309,6 +1839,7 @@ export class GovernedExecutionRunner {
       result: observation.result as TResult,
       authorization,
       finalization,
+      ...batch,
     };
     // Stryker disable all: Audit payload mapping is covered by lifecycle event assertions.
     await this.record({
@@ -1316,7 +1847,11 @@ export class GovernedExecutionRunner {
       captured,
       decision,
       authorization,
-      reasonCodes: [GovernedExecutionRunner.finalizationCode(finalization)],
+      reasonCodes: [
+        GovernedExecutionRunner.finalizationCode(finalization),
+        ...(read.batch?.status === "PARTIAL" ? ["BATCH_PARTIAL"] : []),
+        ...(read.pending ? ["CONFIRMATION_PENDING"] : []),
+      ],
       durationMs: this.clock() - startedAt,
     });
     // Stryker restore all
@@ -1336,6 +1871,7 @@ export class GovernedExecutionRunner {
     outcome: ExecutionCommitOutcome,
     receipt: string | null = null,
     evidence?: AuthorityEffectEvidence,
+    confirmationPending = false,
   ): Promise<ExecutionFinalization> {
     const finalize = this.verifier.finalize;
     if (finalize === undefined) return "UNSUPPORTED";
@@ -1347,6 +1883,7 @@ export class GovernedExecutionRunner {
         outcome,
         ...(receipt === null ? {} : { effectReceipt: receipt }),
         ...(evidence === undefined ? {} : { effectEvidence: evidence }),
+        ...(confirmationPending ? { confirmationPending: true } : {}),
       });
       return status === "RECORDED" ? "RECORDED" : "PENDING";
     } catch {
@@ -1372,27 +1909,7 @@ export class GovernedExecutionRunner {
       status: result.outcome,
       source: "CALLER",
     });
-    let finalization: ExecutionFinalization | null = null;
-    const report = this.verifier.reconcile;
-    if (proven !== null && this.reportReconciliations) {
-      if (report === undefined) {
-        finalization = "UNSUPPORTED";
-      } else {
-        try {
-          finalization =
-            (await report.call(this.verifier, {
-              captured,
-              authorization,
-              outcome: proven,
-              ...(evidence === undefined ? {} : { effectEvidence: evidence }),
-            })) === "RECORDED"
-              ? "RECORDED"
-              : "PENDING";
-        } catch {
-          finalization = "PENDING";
-        }
-      }
-    }
+    const finalization = await this.report(captured, authorization, proven, evidence);
     await this.emitLine(context.executor, context, {
       stage: "RECONCILIATION",
       captured,
@@ -1402,6 +1919,34 @@ export class GovernedExecutionRunner {
       finalization,
       startedAt,
     });
+  }
+
+  /**
+   * Reports a proven answer to the authority through the verifier: a
+   * reconciliation, or a settled confirmation. Null when there is nothing to
+   * report, or reports are off; neither a missing contract nor a failure can
+   * change the answer.
+   */
+  private async report(
+    captured: CapturedIntent,
+    authorization: VerifiedAuthorization,
+    proven: "COMMITTED" | "FAILED" | null,
+    evidence: AuthorityEffectEvidence | undefined,
+  ): Promise<ExecutionFinalization | null> {
+    if (proven === null || !this.reportReconciliations) return null;
+    const report = this.verifier.reconcile;
+    if (report === undefined) return "UNSUPPORTED";
+    try {
+      const status = await report.call(this.verifier, {
+        captured,
+        authorization,
+        outcome: proven,
+        ...(evidence === undefined ? {} : { effectEvidence: evidence }),
+      });
+      return status === "RECORDED" ? "RECORDED" : "PENDING";
+    } catch {
+      return "PENDING";
+    }
   }
 
   private static finalizationCode(finalization: ExecutionFinalization): string {
@@ -1614,8 +2159,17 @@ export class GovernedExecutionRunner {
     return this.audit === undefined ? true : await this.audit.record(input);
   }
 
-  /** Closes the attempt in the journal; the outcome is already final, so a failure is left to the reconciler. */
-  private async close(captured: CapturedIntent, result: Concluded): Promise<void> {
+  /**
+   * Closes the attempt in the journal; the outcome is already final, so a
+   * failure is left to the reconciler. The platform's reference for the
+   * attempt is recorded when its answer carried one, and only then, so a
+   * closing record without one is what it always was.
+   */
+  private async close(
+    captured: CapturedIntent,
+    result: Concluded,
+    providerReference: string | null = null,
+  ): Promise<void> {
     const summary = GovernedExecutionRunner.summaryOf(result);
     await this.appendQuietly({
       record: "ATTEMPT_CLOSED",
@@ -1625,7 +2179,32 @@ export class GovernedExecutionRunner {
       outcome: result.outcome,
       executed: summary.executed,
       finalization: summary.finalization,
+      ...(providerReference === null ? {} : { provider_reference: providerReference }),
     });
+  }
+
+  /**
+   * The journal's record of the attempt a recovery reference names, matched
+   * on every field of the binding, or null: no journal, no such attempt, or
+   * a journal that cannot be read, none of which may stop a read-only
+   * reconciliation that was already admitted.
+   */
+  private async dispatchedRecord(
+    captured: CapturedIntent,
+    recovery: ExecutionRecoveryReference,
+  ): Promise<DispatchedAuthorization | null> {
+    // Stryker disable next-line ConditionalExpression: without a journal the read below throws inside the try and answers null; the guard only saves the attempt.
+    if (this.journal === null) return null;
+    try {
+      const recorded = await this.journal.authorizationsOf(captured.intent.intentId);
+      return (
+        [...recorded]
+          .reverse()
+          .find((candidate) => GovernedExecutionRunner.sameBinding(candidate, recovery)) ?? null
+      );
+    } catch /* Stryker disable next-line BlockStatement: the only caller reads the answer through optional chaining, so an empty catch's undefined is the same as null. */ {
+      return null;
+    }
   }
 
   private async appendQuietly(record: JournalRecord): Promise<void> {
@@ -1667,14 +2246,27 @@ export class GovernedExecutionRunner {
     result: Concluded | ExecutionHeldResult | PermitPresentationResult | HeldClaimResult,
     startedAt: number,
   ): Promise<void> {
+    const { batch, confirmation } = result as {
+      readonly batch?: ExecutionBatch;
+      readonly confirmation?: ExecutionConfirmationPending;
+    };
     await this.emitLine(executor, context, {
       stage,
       captured,
       decision,
       ...GovernedExecutionRunner.summaryOf(result),
+      ...(batch === undefined ? {} : { batch: GovernedExecutionRunner.lineBatchOf(batch.items) }),
+      ...(confirmation === undefined ? {} : { confirmation: confirmation.status }),
       disposition: null,
       startedAt,
     });
+  }
+
+  /** How many items ended each way, with the status they amount to, as a line carries them. */
+  private static lineBatchOf(
+    items: readonly { readonly status: BatchItemOutcome["status"] }[],
+  ): NonNullable<ExecutorEvidenceLine["batch"]> {
+    return { status: batchStatusOf(items.map((item) => item.status)), ...batchCountsOf(items) };
   }
 
   /**
@@ -1779,6 +2371,8 @@ export class GovernedExecutionRunner {
       readonly governed: boolean;
       readonly disposition: UnavailableDisposition | null;
       readonly finalization: ExecutionFinalization | null;
+      readonly confirmation?: EffectConfirmationStatus;
+      readonly batch?: ExecutorEvidenceLine["batch"];
       readonly startedAt: number;
       readonly scope?: ExecutorScope | null;
     },
@@ -1809,6 +2403,8 @@ export class GovernedExecutionRunner {
       posture: this.posture.posture,
       disposition: line.disposition,
       finalization: line.finalization,
+      ...(line.confirmation === undefined ? {} : { confirmation: line.confirmation }),
+      ...(line.batch === undefined ? {} : { batch: line.batch }),
       duration_ms: Math.max(this.clock() - line.startedAt, 0),
       scope: evidenceScope(line.scope ?? context?.scope ?? null),
     };
@@ -1840,7 +2436,10 @@ export class GovernedExecutionRunner {
   }
 
   private static sameBinding(
-    recorded: VerifiedAuthorization,
+    recorded: Pick<
+      VerifiedAuthorization,
+      "decisionId" | "dossierId" | "grantId" | "intentHash" | "expiresAt"
+    >,
     recovery: ExecutionRecoveryReference,
   ): boolean {
     return (

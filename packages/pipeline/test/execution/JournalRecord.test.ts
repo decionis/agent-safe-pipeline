@@ -90,7 +90,7 @@ describe("the journal's record contract", () => {
     );
   });
 
-  it("is four records discriminated on one field, each with exactly its own fields", () => {
+  it("is six records discriminated on one field, each with exactly its own fields", () => {
     // A reader in another language implements against this shape, so the
     // discriminator and each record's field list are the contract and not
     // an implementation detail of the schema.
@@ -99,7 +99,7 @@ describe("the journal's record contract", () => {
       readonly options: readonly { readonly def: { readonly shape: Record<string, unknown> } }[];
     };
     expect(definition.discriminator).toBe("record");
-    expect(definition.options).toHaveLength(4);
+    expect(definition.options).toHaveLength(6);
     expect(definition.options.map((option) => Object.keys(option.def.shape))).toEqual([
       [
         "record",
@@ -122,9 +122,53 @@ describe("the journal's record contract", () => {
         "expires_at",
         "request_digest",
       ],
-      ["record", "at", "intent_id", "intent_hash", "outcome", "executed", "finalization"],
+      [
+        "record",
+        "at",
+        "intent_id",
+        "intent_hash",
+        "outcome",
+        "executed",
+        "finalization",
+        "provider_reference",
+      ],
       ["record", "at", "intent_id", "intent_hash", "status", "source"],
+      [
+        "record",
+        "at",
+        "intent_id",
+        "intent_hash",
+        "idempotency_key",
+        "decision_id",
+        "dossier_id",
+        "grant_id",
+        "expires_at",
+        "claimed_at",
+        "binding_digest",
+        "nonce_digest",
+        "provider_reference",
+        "deadline_at",
+        "next_check_at",
+        "items",
+      ],
+      ["record", "at", "intent_id", "intent_hash", "status", "reason", "next_check_at", "items"],
     ]);
+  });
+
+  it("takes the platform's reference on a closing record verbatim, within the profile's bound", () => {
+    for (const reference of ["t", "fixture_ref_1", "x".repeat(500)]) {
+      expect(JournalRecordSchema.safeParse({ ...closed(), provider_reference: reference })).toEqual(
+        {
+          success: true,
+          data: { ...closed(), provider_reference: reference },
+        },
+      );
+    }
+    for (const reference of ["", "x".repeat(501)]) {
+      expect(
+        JournalRecordSchema.safeParse({ ...closed(), provider_reference: reference }).success,
+      ).toBe(false);
+    }
   });
 
   it("names its own refusal", () => {
@@ -339,5 +383,185 @@ describe("the authorizations an intent was dispatched under", () => {
         expiresAt: LATER,
       },
     ]);
+  });
+
+  it("adds the platform's reference only from the record that closes the latest claim with one", () => {
+    const referenced = (reference: string, hash = HASH): JournalRecord => ({
+      record: "ATTEMPT_CLOSED",
+      at: AT,
+      intent_id: "intent-1",
+      intent_hash: hash,
+      outcome: "COMPLETED",
+      executed: true,
+      finalization: "RECORDED",
+      provider_reference: reference,
+    });
+    // A record that closes nothing, or closes without a reference, adds no
+    // field at all, not even an undefined one.
+    expect(authorizationsFrom([opened(), claimed()], "intent-1")).toStrictEqual([binding]);
+    expect(authorizationsFrom([opened(), claimed(), closed()], "intent-1")).toStrictEqual([
+      binding,
+    ]);
+    const stray = {
+      record: "RECONCILED",
+      at: AT,
+      intent_id: "intent-1",
+      intent_hash: HASH,
+      status: "COMPLETED",
+      source: "CALLER",
+      provider_reference: "fixture_stray_ref",
+    } as unknown as JournalRecord;
+    expect(authorizationsFrom([opened(), claimed(), stray], "intent-1")).toStrictEqual([binding]);
+    // The closing record's reference joins the claim it closes, in place.
+    expect(
+      authorizationsFrom([opened(), claimed(), referenced("fixture_ref_1")], "intent-1"),
+    ).toStrictEqual([{ ...binding, providerReference: "fixture_ref_1" }]);
+    const second = { ...opened(), decision_id: "decision-2", dossier_id: "dossier-2" };
+    const reclaimed = { ...claimed(), grant_id: "grant-2", intent_hash: OTHER, expires_at: LATER };
+    expect(
+      authorizationsFrom(
+        [
+          opened(),
+          claimed(),
+          referenced("fixture_ref_1"),
+          second,
+          reclaimed,
+          referenced("fixture_ref_2", OTHER),
+        ],
+        "intent-1",
+      ),
+    ).toStrictEqual([
+      { ...binding, providerReference: "fixture_ref_1" },
+      {
+        decisionId: "decision-2",
+        dossierId: "dossier-2",
+        grantId: "grant-2",
+        intentHash: OTHER,
+        expiresAt: LATER,
+        providerReference: "fixture_ref_2",
+      },
+    ]);
+    // A closing record of another binding than the latest claim's, or one
+    // with no claim before it, names nothing.
+    expect(
+      authorizationsFrom([opened(), claimed(), referenced("fixture_ref_3", OTHER)], "intent-1"),
+    ).toStrictEqual([binding]);
+    expect(authorizationsFrom([opened(), referenced("fixture_ref_4")], "intent-1")).toStrictEqual(
+      [],
+    );
+  });
+});
+
+describe("the confirmation records", () => {
+  const pending = (extra: Record<string, unknown> = {}) => ({
+    record: "CONFIRMATION_PENDING",
+    at: AT,
+    intent_id: "intent-1",
+    intent_hash: HASH,
+    idempotency_key: "key-1",
+    decision_id: "decision-1",
+    dossier_id: "dossier-1",
+    grant_id: "grant-1",
+    expires_at: LATER,
+    deadline_at: LATER,
+    next_check_at: LATER,
+    ...extra,
+  });
+  const checked = (extra: Record<string, unknown> = {}) => ({
+    record: "CONFIRMATION_CHECKED",
+    at: AT,
+    intent_id: "intent-1",
+    intent_hash: HASH,
+    status: "PENDING",
+    ...extra,
+  });
+  const parses = (value: unknown) => JournalRecordSchema.safeParse(value).success;
+
+  it("hold a pending commit, its claim and its items, and nothing else", () => {
+    expect(
+      parses(
+        pending({
+          claimed_at: AT,
+          binding_digest: OTHER,
+          nonce_digest: HASH,
+          provider_reference: "ref-1",
+          items: ["COMMITTED", "FAILED", "INDETERMINATE", "SKIPPED"].map((status, index) => ({
+            key: `item-${index}`,
+            status,
+            provider_reference: "r",
+            confirmation: "PENDING",
+          })),
+        }),
+      ),
+    ).toBe(true);
+    expect(parses(pending())).toBe(true);
+    for (const bad of [
+      { idempotency_key: "   " },
+      { items: [] },
+      {
+        items: Array.from({ length: 1_001 }, (_, index) => ({
+          key: `k${index}`,
+          status: "FAILED",
+        })),
+      },
+      { items: [{ key: "a", status: "COMPLETED" }] },
+      { items: [{ key: "a", status: "" }] },
+      { items: [{ key: "a", status: "COMMITTED", confirmation: "" }] },
+      { items: [{ key: "a", status: "COMMITTED", extra: 1 }] },
+      { items: [{ key: "", status: "COMMITTED" }] },
+      { deadline_at: "later" },
+      { extra: 1 },
+    ]) {
+      expect(parses(pending(bad)), JSON.stringify(bad).slice(0, 80)).toBe(false);
+    }
+    expect(
+      parses(
+        pending({
+          items: Array.from({ length: 1_000 }, (_, index) => ({
+            key: `k${index}`,
+            status: "FAILED",
+          })),
+        }),
+      ),
+    ).toBe(true);
+  });
+
+  it("hold one check: how it settled, why, when next, and the items it settled", () => {
+    for (const status of ["PENDING", "CONFIRMED", "FAILED", "PARTIAL", "INDETERMINATE"]) {
+      expect(parses(checked({ status })), status).toBe(true);
+    }
+    expect(
+      parses(
+        checked({
+          status: "PARTIAL",
+          reason: "BATCH_PARTIAL",
+          next_check_at: LATER,
+          items: ["CONFIRMED", "FAILED", "INDETERMINATE"].map((confirmation, index) => ({
+            key: `item-${index}`,
+            confirmation,
+            provider_reference: "r",
+          })),
+        }),
+      ),
+    ).toBe(true);
+    expect(parses(checked({ items: [] }))).toBe(true);
+    for (const bad of [
+      { status: "" },
+      { status: "SETTLED" },
+      { reason: "lower" },
+      { reason: "xAB" },
+      { reason: "ABx" },
+      { items: [{ key: "a", confirmation: "PENDING" }] },
+      { items: [{ key: "a", confirmation: "" }] },
+      { items: [{ key: "a", confirmation: "CONFIRMED", status: "COMMITTED" }] },
+      {
+        items: Array.from({ length: 1_001 }, (_, index) => ({
+          key: `k${index}`,
+          confirmation: "FAILED",
+        })),
+      },
+    ]) {
+      expect(parses(checked(bad)), JSON.stringify(bad).slice(0, 80)).toBe(false);
+    }
   });
 });

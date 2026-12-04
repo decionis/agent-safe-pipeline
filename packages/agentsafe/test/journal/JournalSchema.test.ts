@@ -11,14 +11,14 @@ import { describe, expect, it } from "vitest";
  * here instead of a suite that never ran.
  */
 describe("the journal's record schema", () => {
-  it("can be built, and discriminates the four records on one field", async () => {
+  it("can be built, and discriminates the six records on one field", async () => {
     const module = await import("../../src/journal/ExecutionJournal.js");
     const definition = module.JournalRecordSchema.def as unknown as {
       readonly discriminator: string;
       readonly options: readonly { readonly def: { readonly shape: Record<string, unknown> } }[];
     };
     expect(definition.discriminator).toBe("record");
-    expect(definition.options).toHaveLength(4);
+    expect(definition.options).toHaveLength(6);
     // Every member carries the discriminator, which is what makes the union
     // constructible, and its own fields beyond it.
     for (const option of definition.options) {

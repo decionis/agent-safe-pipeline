@@ -126,4 +126,109 @@ describe("RegistryExecutor", () => {
       signedReceipt: null,
     });
   });
+
+  it("carries the reference a handler reported through its dispatch, and hands a reconciliation what the runner knows", async () => {
+    const intent = capture();
+    const seen: unknown[] = [];
+    const registry = new ActionRegistry()
+      .register("refund_order", {
+        parametersSchema: z.object({ amount: z.number() }),
+        execute: async (context) =>
+          await context.dispatch.run(() => {
+            context.dispatch.reference?.("fixture_refund_ref_1");
+            throw new Error("TIMEOUT");
+          }),
+        reconcile: (context) => {
+          seen.push({
+            providerReference: context.providerReference,
+            grantId: context.authorization?.grantId,
+          });
+          return { status: "UNKNOWN" };
+        },
+      })
+      .seal();
+    const executor = new RegistryExecutor(registry);
+    const attempt = await registry.executeTracked(intent, authorization(intent.intentHash));
+    expect(attempt).toEqual({
+      status: "UNKNOWN_AFTER_DISPATCH",
+      receipt: null,
+      providerReference: "fixture_refund_ref_1",
+    });
+    expect(await executor.observe({ kind: "DISPATCHED", receipt: attempt })).toStrictEqual({
+      status: "INDETERMINATE",
+      reason: null,
+      result: null,
+      signedReceipt: null,
+      providerReference: "fixture_refund_ref_1",
+    });
+    await executor.reconcile({
+      intent,
+      prepared: await executor.prepare(intent),
+      idempotencyKey: "refund-5",
+      scope: null,
+      providerReference: "fixture_refund_ref_1",
+      authorization: authorization(intent.intentHash),
+    });
+    await registry.reconcile(intent, "refund-5");
+    expect(seen).toEqual([
+      { providerReference: "fixture_refund_ref_1", grantId: "grant-1" },
+      { providerReference: null, grantId: undefined },
+    ]);
+  });
+
+  it("names a reference on an observation only when the attempt carries one", async () => {
+    const executor = new RegistryExecutor(registryWith(() => null));
+    const attempts = [
+      { status: "COMPLETED", result: { ok: true }, receipt: null, providerReference: null },
+      {
+        status: "REFUSED_AFTER_DISPATCH",
+        reason: "DECLINED",
+        receipt: null,
+        providerReference: null,
+      },
+      { status: "UNKNOWN_AFTER_DISPATCH", receipt: null, providerReference: null },
+    ] as const;
+    expect(
+      await Promise.all(
+        attempts.map(
+          async (attempt) => await executor.observe({ kind: "DISPATCHED", receipt: attempt }),
+        ),
+      ),
+    ).toStrictEqual([
+      { status: "COMMITTED", reason: null, result: { ok: true }, signedReceipt: null },
+      { status: "FAILED", reason: "DECLINED", result: null, signedReceipt: null },
+      { status: "INDETERMINATE", reason: null, result: null, signedReceipt: null },
+    ]);
+  });
+
+  it("tells the registry's lookup only what the runner knows of the attempt", async () => {
+    const intent = capture();
+    const hints: unknown[] = [];
+    const registry = {
+      reconcile: async (_captured: unknown, _key: string, hint: unknown) => {
+        hints.push(hint);
+        return await Promise.resolve({ status: "UNKNOWN" as const });
+      },
+    } as unknown as ActionRegistry;
+    const executor = new RegistryExecutor(registry);
+    const context = {
+      intent,
+      prepared: await new RegistryExecutor(registryWith(() => null)).prepare(intent),
+      idempotencyKey: "refund-5",
+      scope: null,
+    };
+    await executor.reconcile({ ...context, providerReference: null });
+    await executor.reconcile({
+      ...context,
+      providerReference: "fixture_refund_ref_2",
+      authorization: authorization(intent.intentHash),
+    });
+    expect(hints).toStrictEqual([
+      { providerReference: null },
+      {
+        providerReference: "fixture_refund_ref_2",
+        authorization: authorization(intent.intentHash),
+      },
+    ]);
+  });
 });

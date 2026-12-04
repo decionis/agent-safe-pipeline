@@ -99,7 +99,24 @@ export class StartupReconciler {
       return "BINDING_MISMATCH";
     }
     if (captured.intentHash !== attempt.intentHash) return "BINDING_MISMATCH";
-    const reconciliation = await this.options.registry.reconcile(captured, attempt.idempotencyKey);
+    // The grant the journal says the attempt claimed, so an effect record of
+    // the answer names the claim it belongs to. An attempt left open by a
+    // crash never closed, so there is no provider reference to look it up by.
+    const reconciliation = await this.options.registry.reconcile(
+      captured,
+      attempt.idempotencyKey,
+      attempt.grantId === null || attempt.expiresAt === null
+        ? {}
+        : {
+            authorization: Object.freeze({
+              decisionId: attempt.decisionId,
+              dossierId: attempt.dossierId,
+              grantId: attempt.grantId,
+              intentHash: attempt.intentHash,
+              expiresAt: attempt.expiresAt,
+            }),
+          },
+    );
     if (reconciliation.status === "COMPLETED") {
       await this.close(attempt, "COMPLETED");
       return "RECONCILED_COMPLETED";

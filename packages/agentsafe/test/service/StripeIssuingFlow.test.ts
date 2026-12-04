@@ -117,17 +117,28 @@ let sequence = 0;
 
 /** A Stripe Issuing event for one card at one merchant, signed as Stripe signs it. */
 function stripe(
-  type: "issuing_authorization.request" | "issuing_authorization.created",
+  type:
+    | "issuing_authorization.request"
+    | "issuing_authorization.created"
+    | "issuing_authorization.updated",
   input: {
     readonly id?: string;
     readonly card: string;
     readonly amount: number;
     readonly approved?: boolean;
     readonly metadata?: Readonly<Record<string, string>>;
+    /** Requests Stripe already decided on this authorization, oldest first (each its own amount). */
+    readonly history?: readonly { readonly amount: number; readonly approved: boolean }[];
   },
 ): { readonly body: Buffer; readonly signature: string } {
   const id = input.id ?? `iauth_fixture_${String(++sequence).padStart(4, "0")}`;
-  const decided = type === "issuing_authorization.created";
+  const decided = type !== "issuing_authorization.request";
+  const earlier = (input.history ?? []).map((entry) => ({
+    amount: entry.amount,
+    currency: "usd",
+    approved: entry.approved,
+    reason: entry.approved ? "webhook_approved" : "webhook_declined",
+  }));
   const body = Buffer.from(
     JSON.stringify({
       id: `evt_${id}`,
@@ -150,6 +161,7 @@ function stripe(
           pending_request: decided ? null : { amount: input.amount, currency: "usd" },
           request_history: decided
             ? [
+                ...earlier,
                 {
                   amount: input.amount,
                   currency: "usd",
@@ -157,7 +169,7 @@ function stripe(
                   reason: "webhook_approved",
                 },
               ]
-            : [],
+            : earlier,
         },
       },
     }),
@@ -341,6 +353,63 @@ describe("the card's holder, named by the company on the card", () => {
     const intent = await decidedIntent(service, "ic_fixture_wrong_type");
     expect(intent.actor.id).toBe("synthetic-stripe-commit");
     expect(security.join("\n")).toContain('"reason":"TYPE_NOT_ALLOWED"');
+    service.close();
+  });
+});
+
+describe("incremental authorizations: each request decided on the whole hold", () => {
+  it("decides an increment the size of the first purchase again, and settles it from the update", async () => {
+    const service = executor("ENFORCEMENT");
+    const { bridge } = bridgeOver(service, "enforce");
+    const id = "iauth_fixture_incremental";
+    const card = "ic_fixture_incremental";
+    const first = stripe("issuing_authorization.request", { id, card, amount: 4_250 });
+    const approved = answer(await bridge.authorizationRequest(first.body, first.signature));
+    const created = stripe("issuing_authorization.created", { id, card, amount: 4_250 });
+    await bridge.event(created.body, created.signature);
+
+    // The merchant asks for 42.50 more on the same authorization.
+    const more = stripe("issuing_authorization.request", {
+      id,
+      card,
+      amount: 4_250,
+      history: [{ amount: 4_250, approved: true }],
+    });
+    const again = answer(await bridge.authorizationRequest(more.body, more.signature));
+    expect(again).toMatchObject({ approved: true, metadata: { decionis_decision: "APPROVE" } });
+    // A decision of its own: never the first request's answer replayed.
+    expect(again.metadata.decionis_intent_id).not.toBe(approved.metadata.decionis_intent_id);
+
+    const updated = stripe("issuing_authorization.updated", {
+      id,
+      card,
+      amount: 4_250,
+      history: [{ amount: 4_250, approved: true }],
+    });
+    const settled = await bridge.event(updated.body, updated.signature);
+    expect(JSON.parse(settled.body)).toEqual({ requests: [{ settled: true }] });
+    service.close();
+  });
+
+  it("escalates an increment that takes the whole hold past what policy clears", async () => {
+    const service = executor("ENFORCEMENT");
+    const { bridge } = bridgeOver(service, "enforce");
+    const id = "iauth_fixture_grows";
+    const card = "ic_fixture_grows";
+    const first = stripe("issuing_authorization.request", { id, card, amount: 4_250 });
+    expect(answer(await bridge.authorizationRequest(first.body, first.signature)).approved).toBe(
+      true,
+    );
+    const more = stripe("issuing_authorization.request", {
+      id,
+      card,
+      amount: 50_000,
+      history: [{ amount: 4_250, approved: true }],
+    });
+    expect(answer(await bridge.authorizationRequest(more.body, more.signature))).toMatchObject({
+      approved: false,
+      metadata: { decionis_decision: "PENDING" },
+    });
     service.close();
   });
 });

@@ -182,6 +182,14 @@ something else could have edited, and the handler recomputes their canonical dig
 before the point of no return and compares it to the one binding recorded. A tool receives the
 arguments a policy saw, or receives nothing.
 
+**One executor.** Every governed tool runs through `McpToolExecutor`, the MCP family of
+[`agent-safe.executors.native/1`](../../spec/executors/native/v1/README.md), registered under each
+tool's action with that tool's argument schema. Its outcomes are the ones every effect path shares
+([execution outcomes](../execution-outcomes.md)): a tool that returned is `COMPLETED`; a tool that
+threw `ProviderRefusal` refused and is `DEFINITELY_NOT_EXECUTED`; a tool that threw anything else may
+have acted and is `UNKNOWN_AFTER_DISPATCH`. A tool states no read-only lookup, so a reconciliation
+answers `UNKNOWN` until one is added.
+
 ## What the intent carries
 
 Beyond the action, target and arguments, the context records what MCP knew:

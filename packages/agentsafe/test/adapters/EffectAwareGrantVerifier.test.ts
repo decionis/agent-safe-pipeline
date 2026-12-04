@@ -108,6 +108,15 @@ const record = (observed: Record<string, unknown> | null) =>
     correlationId: "11111111-1111-4111-8111-111111111111",
     idempotencyKey: "synthetic-key-7",
     observedAt: new Date().toISOString(),
+    authority: {
+      decisionId: "fixture_decision_7",
+      dossierId: "fixture_dossier_7",
+      grantId: "fixture_grant_7",
+      intentHash: `sha256:${"a".repeat(64)}`,
+    },
+    target: "core-banking:disburse",
+    startedAt: new Date().toISOString(),
+    completedAt: new Date().toISOString(),
   });
 
 describe("EffectAwareGrantVerifier", () => {

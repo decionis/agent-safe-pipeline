@@ -64,15 +64,24 @@ refusal, and throwing `ProviderRefusal` for one of those would turn "nobody know
 Thrown before the dispatch it is a handler failure like any other, because nothing was sent for
 anyone to refuse.
 
-The reference `forward_request` handler reads HTTP statuses this way:
+Every HTTP write runs through one executor, `HttpForwardExecutor`, the HTTP family of
+[`agent-safe.executors.native/1`](../spec/executors/native/v1/README.md). The reference
+`forward_request` handler and the gateway's exact forward are both built on it, and its `observe`
+reads HTTP statuses this way (`httpOutcomeOf`):
 
 - a 2xx completes and is finalized `COMMITTED`;
 - a 4xx is the provider's refusal (`UPSTREAM_STATUS_<n>`) and is finalized `FAILED`;
 - a 408, a 5xx or any other status is an unknown outcome and is finalized `INDETERMINATE`, because
   a timeout, or an error after the provider applied the effect, proves nothing either way.
 
-The gateway applies the same table, and a provider's receipt rides on the attempt whichever way it
-ended.
+The gateway relays a 3xx to its caller, so for the gateway a 3xx commits; `forward_request` expects
+a final answer, so a redirect is unknown. A provider's receipt rides on the attempt whichever way it
+ended. The family's staging (the payload check, the gateway's last check, the credential) runs after
+the claim and before the dispatch, so a failure there is a failure before dispatch that keeps its
+code.
+
+The families on the contract, and the two proposed next (AWS and commerce platforms), are in
+[adapter families](authority/adapter-families.md).
 
 ## A refusal before dispatch
 
@@ -145,6 +154,29 @@ trusted runtime that watched the provider knows what the effect was. `DecionisGr
 the record verbatim as `effect_evidence` on the finalize request. The runner forwards the one a
 native executor's `observe` returned; `SafeExecutor` never supplies one, because a registry handler
 returns none, so the runtime registers its handlers' observations with its verifier instead.
+
+### The effect record
+
+The runtime's effect adapters (banking, cards) keep a fuller record of the same observation, built
+to the BEAP v1.0 `effect-evidence.schema.json`
+([profiles/beap/v1.0](../profiles/beap/v1.0/schemas/effect-evidence.schema.json)) and held to that
+file in the runtime's tests. It names the claim the attempt was made under: the dossier and the
+decision, the grant id as both `execution_binding.binding_id` and `authority_claim.claim_id` (it is
+the only identifier the executor holds of either), and the authority's own statements about the
+claim when the verifier received them. `DecionisGrantVerifier` reports them on the
+`VerifiedAuthorization`, as evidence only, each absent when the authority did not state it:
+
+| `VerifiedAuthorization` | From the authority                           | Effect record                      |
+| ----------------------- | -------------------------------------------- | ---------------------------------- |
+| `bindingDigest`         | the grant's `execution_binding_digest`       | `execution_binding.binding_digest` |
+| `nonceDigest`           | `sha256:` over the grant's `execution_nonce` | `authority_claim.nonce_digest`     |
+| `claimedAt`             | the claim's `claim_validated_at`             | `authority_claim.claimed_at`       |
+
+The nonce itself never leaves the verifier. One the authority did not state is written as the all-zero digest, or the start of the attempt for the claim
+time, and the record says `evidence_status: INCOMPLETE`, because it cannot be represented as fully
+evidenced (BEAP-L3-EFF-42). A provider's signed receipt is not part of the profile's object: its
+comparison rides beside the record, and the record names the receipt it was weighed against by its
+SHA-256 in `confirmation.evidence_digest`.
 
 ### The drop rule
 
@@ -339,6 +371,71 @@ observation is not lost: the adapter registers it before throwing, so the author
 effect evidence with the finalization exactly as it would for a commit, and the executor's own
 security stream carries `PROVIDER_REFUSED` with the code.
 
+## Confirmation after the commit
+
+Some platforms take a write at once and say whether it took effect later: a control-plane event
+minutes after the call, a feed accepted with an id and processed afterwards. A native executor that
+can read that later evidence declares `confirmation` (a deadline of up to seven days and an
+interval between checks) and implements a read-only `confirm`
+([Native Executor v1 §3.3](../spec/executors/native/v1/README.md#33-confirmation-after-the-commit)).
+An `EffectAdapter` does the same with `confirmation` and `confirm`, and its `EffectAdapterExecutor`
+declares the window only when the adapter can answer.
+
+The write is a commit, so the run is `COMPLETED` and the authority is told `COMMITTED`. What is left
+open is the confirmation, and it is held in the journal:
+
+| Confirmation    | What it means                                                                     |
+| --------------- | --------------------------------------------------------------------------------- |
+| `PENDING`       | Committed, and the platform's evidence has not settled it yet                     |
+| `CONFIRMED`     | The evidence bears the commit out (an effect adapter: a matching read-back)       |
+| `PARTIAL`       | A batch: some items confirmed, the rest refused or never sent ([below](#batches)) |
+| `FAILED`        | The evidence refutes the commit: the platform did not carry it out                |
+| `INDETERMINATE` | The deadline passed before anything settled it                                    |
+
+`GovernedExecutionRunner.confirm(executor, {captured, action})` asks once. The journal supplies the
+binding, the claim and the provider's reference; the caller supplies only the intent, which has to
+re-hash to itself and match the journal's record. Each check is journaled before it is reported. An
+answer the runner cannot read, or a `confirm` that throws, settles nothing (`PENDING`, with
+`CONFIRMATION_UNREADABLE`). Past the deadline the executor is not asked. A settled confirmation is
+never asked about again.
+
+A settled `CONFIRMED` or `PARTIAL` is reported to the authority as `COMMITTED`, and a `FAILED` as
+`FAILED`, through the same reconciliations resource as a [recovery](#recovery), with the effect
+evidence when there is one; `INDETERMINATE` proves nothing and is not reported. The report never
+changes a result. `DecionisGrantVerifier` keeps the claim of a commit that awaits confirmation, as it
+does for an `INDETERMINATE` one, so the report can name it.
+
+After a restart, `GovernedExecutionRunner.pendingConfirmations()` lists what is still pending,
+oldest first, with the captured intent re-hashed from the journal and whether its next check is due.
+Nothing calls `confirm` on a schedule: the deployment that holds the executor decides when to ask.
+
+A confirmation never changes the run's outcome. A caller that must know the effect happened, rather
+than that the platform took the write, waits for `CONFIRMED`. The registry bridge
+(`RegistryExecutor`, which `SafeExecutor` and the runtime's action registry run through) declares no
+confirmation, so a write through it is a commit as it always was. The hosted Decionis authority currently accepts a reconciliation report
+only for a claim it recorded `INDETERMINATE`, so until it accepts a settled confirmation the report
+of one comes back `PENDING`; the journal holds the confirmation either way.
+
+## Batches
+
+An action may make several platform calls. An executor that declares `batch` (up to 1,000 items)
+reports one outcome per item, and the items decide the action
+([Native Executor v1 §3.4](../spec/executors/native/v1/README.md#34-batches)):
+
+| Items                                            | Batch           | Outcome                   | The authority is told |
+| ------------------------------------------------ | --------------- | ------------------------- | --------------------- |
+| Any `INDETERMINATE`                              | `INDETERMINATE` | `UNKNOWN_AFTER_DISPATCH`  | `INDETERMINATE`       |
+| Every one `COMMITTED`                            | `COMMITTED`     | `COMPLETED`               | `COMMITTED`           |
+| None `COMMITTED`                                 | `FAILED`        | `DEFINITELY_NOT_EXECUTED` | `FAILED`              |
+| Some `COMMITTED`, the rest `FAILED` or `SKIPPED` | `PARTIAL`       | `COMPLETED`               | `COMMITTED`           |
+
+`SKIPPED` is an item that was never sent, because the executor stopped first; nothing about it is
+unknown. A partial batch is `COMPLETED` because something was effected, and running the action
+again would repeat what went through. The result carries `batch: {status, items}` with each item's
+key, status, provider reference and reason, and the evidence line counts them. A list the runner
+cannot read is `UNKNOWN_AFTER_DISPATCH`, never a guess. Reconciliation of an unknown batch stays
+whole-action.
+
 ## Trusted handler contract
 
 Put the provider side effect inside `dispatch.run`. The callback receives the idempotency key that
@@ -349,15 +446,27 @@ permits one invocation and records the point after which an exception is ambiguo
 registry.register("refund_order", {
   parametersSchema: RefundSchema,
   execute: async ({ parameters, dispatch }) =>
-    await dispatch.run(async (idempotencyKey) => provider.refund(parameters, { idempotencyKey })),
-  reconcile: async ({ idempotencyKey }) => {
-    const existing = await provider.findRefund(idempotencyKey);
+    await dispatch.run(async (idempotencyKey) => {
+      const refund = await provider.refund(parameters, { idempotencyKey });
+      dispatch.reference?.(refund.id);
+      return refund;
+    }),
+  reconcile: async ({ idempotencyKey, providerReference }) => {
+    const existing = await provider.findRefund(providerReference ?? idempotencyKey);
     if (existing) return { status: "COMPLETED", result: existing };
     if (await provider.provesNoRefund(idempotencyKey)) return { status: "NOT_EXECUTED" };
     return { status: "UNKNOWN" };
   },
 });
 ```
+
+When the provider's answer names its own reference for the attempt (a transaction id, a feed id),
+hand it to `dispatch.reference` inside `dispatch.run`, whatever the answer said. A native executor
+returns it as `providerReference` on its observation instead. The runner records it on the
+attempt's closing journal record (`provider_reference`, written only when there is one) and hands
+it back to `reconcile` as `providerReference`, because a lookup by the provider's own reference is
+the authoritative one (BEAP-L3-EFF-24). It is `null` when the provider gave none, or when the runner
+has no journal to remember it in.
 
 The handler is trusted code. Calling the provider outside `dispatch.run`, using a different
 idempotency key, or initiating a side effect from `reconcile` violates the trust boundary. Neither
@@ -384,6 +493,11 @@ A proven answer (`COMPLETED`, or proof that nothing happened) is reported to the
 result, and one that cannot be delivered is `PENDING`. `DecionisGrantVerifier` keeps the claim of
 an attempt it finalized `INDETERMINATE` (bounded, oldest first) so the report can name it;
 `SafeExecutor` makes no report, exactly as before the runner.
+
+`reconcile` is also told the grant the runner's record confirms the attempt was dispatched under, as
+`authorization`, so an effect record of the answer names the claim it belongs to. An effect
+adapter's reconciliation completes only when it is told: evidence that names no claim is evidence
+of none (BEAP-L3-EFF-03), so without the grant a matching read-back stays `UNKNOWN`.
 
 Reconciliation is a provider lookup, not authorization. It may return the original completed
 result, prove that no action occurred, or remain unknown. Concurrent reconciliation calls for the

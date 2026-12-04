@@ -17,6 +17,16 @@ const sha256Digest = z.string().regex(/^sha256:[0-9a-f]{64}$/);
 const sha256Hex = z.string().regex(/^[0-9a-f]{64}$/);
 const instant = z.iso.datetime();
 
+const BATCH_STATUSES = ["COMMITTED", "FAILED", "INDETERMINATE", "PARTIAL"] as const;
+const CONFIRMATION_STATUSES = [
+  "PENDING",
+  "CONFIRMED",
+  "FAILED",
+  "PARTIAL",
+  "INDETERMINATE",
+] as const;
+const count = z.number().int().min(0).max(1_000);
+
 const OUTCOMES = [
   "BLOCKED",
   "HELD",
@@ -167,6 +177,19 @@ export const ExecutorEvidenceLineSchema = z.strictObject({
   posture: z.enum(["STRICT", "BOUNDED_CONTINUITY", "CUSTOM"]),
   disposition: z.enum(["NOT_FORWARDED", "HELD", "FORWARDED_UNGOVERNED"]).nullable(),
   finalization: z.enum(["RECORDED", "PENDING", "UNSUPPORTED"]).nullable(),
+  /** Where a commit's later evidence stands (§3.3); absent when it awaited none. */
+  confirmation: z.enum(CONFIRMATION_STATUSES).optional(),
+  /** How many items ended each way, when the action reported its items (§3.4). */
+  batch: z
+    .strictObject({
+      status: z.enum(BATCH_STATUSES),
+      items: count,
+      committed: count,
+      failed: count,
+      indeterminate: count,
+      skipped: count,
+    })
+    .optional(),
   duration_ms: z.number().int().min(0),
   scope: z
     .strictObject({
@@ -191,6 +214,23 @@ const VectorExpectationSchema = z.strictObject({
   disposition: z.enum(["NOT_FORWARDED", "HELD", "FORWARDED_UNGOVERNED"]).optional(),
   /** How many times the executor's write was attempted, cumulatively. */
   writes: z.number().int().min(0).optional(),
+  /** The status the run's items amount to (§3.4). */
+  batch: z.enum(BATCH_STATUSES).optional(),
+  /** `PENDING` when the run's commit awaits evidence (§3.3); null when it awaits none. */
+  confirmation: z.literal("PENDING").nullable().optional(),
+});
+
+const itemKey = z.string().min(1).max(200);
+
+/** What a confirmation check comes to, and what the authority recorded after it. */
+const ConfirmExpectationSchema = z.strictObject({
+  confirmation: z.enum([...CONFIRMATION_STATUSES, "REFUSED"]),
+  reason: identifier.optional(),
+  /** Each item's confirmation after the check, by key. */
+  items: z.record(itemKey, z.enum(["PENDING", "CONFIRMED", "FAILED", "INDETERMINATE"])).optional(),
+  /** The outcome the authority was told the check proved; null when it was told nothing. */
+  reported: z.enum(["COMMITTED", "FAILED"]).nullable().optional(),
+  writes: z.number().int().min(0).optional(),
 });
 
 const VectorStepSchema = z.discriminatedUnion("op", [
@@ -204,6 +244,21 @@ const VectorStepSchema = z.discriminatedUnion("op", [
       "FAIL_BEFORE_DISPATCH",
       "THROW_AFTER_DISPATCH",
     ]),
+    /** The write's commit awaits the platform's later evidence (§3.3). */
+    confirmation: z.literal("PENDING").optional(),
+    /** One platform call per item (§3.4); the items then decide the outcome. */
+    items: z
+      .array(
+        z.strictObject({
+          key: itemKey,
+          write: z.enum(["COMMIT", "REFUSE", "INDETERMINATE", "SKIP"]),
+          /** This item's commit awaits evidence. */
+          pending: z.boolean().optional(),
+        }),
+      )
+      .min(1)
+      .max(16)
+      .optional(),
     expect: VectorExpectationSchema,
   }),
   z.strictObject({ op: z.literal("hold"), expect: VectorExpectationSchema }),
@@ -219,6 +274,22 @@ const VectorStepSchema = z.discriminatedUnion("op", [
     /** What the platform answers when asked about the attempt. */
     answer: z.enum(["COMPLETED", "NOT_EXECUTED", "UNKNOWN"]),
     expect: VectorExpectationSchema,
+  }),
+  z.strictObject({
+    op: z.literal("confirm"),
+    /** What the platform's later evidence says, or `THROW` for a check that fails. */
+    answer: z.enum(["CONFIRMED", "FAILED", "PENDING", "THROW"]),
+    /** Per item, for a batch; an item not named stays pending. */
+    items: z
+      .array(z.strictObject({ key: itemKey, answer: z.enum(["CONFIRMED", "FAILED", "PENDING"]) }))
+      .max(16)
+      .optional(),
+    expect: ConfirmExpectationSchema,
+  }),
+  z.strictObject({
+    op: z.literal("restart"),
+    /** A fresh runner over the same journal and authority; what it finds pending. */
+    expect: z.strictObject({ pending: z.number().int().min(0) }),
   }),
   z.strictObject({
     op: z.literal("advance"),
@@ -240,6 +311,13 @@ export const ExecutorVectorSchema = z.strictObject({
     /** True when the authority could not be reached and the gate failed closed. */
     fail_closed: z.boolean(),
   }),
+  /** For `confirm`: the window the vector executor declares (§3.3). */
+  confirmation: z
+    .strictObject({
+      deadline_ms: z.number().int().min(1),
+      interval_ms: z.number().int().min(1),
+    })
+    .optional(),
   steps: z.array(VectorStepSchema).min(1).max(16),
 });
 

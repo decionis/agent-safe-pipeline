@@ -18,6 +18,7 @@ import {
   type ApiRequest,
   type ApiSubjectCheck,
   type CapturedIntent,
+  type GuardrailSignal,
   type DecisionGate,
   type JsonObject,
   type JsonValue,
@@ -56,6 +57,9 @@ import { AUTHORITY_UNREACHABLE, recordingUpstream } from "../acceptance/OutageDo
 import { EffectAwareGrantVerifier } from "../adapters/EffectAwareGrantVerifier.js";
 import { EffectEvidenceRegister } from "../adapters/EffectEvidenceRegister.js";
 import { ChainJournal } from "../audit/ChainJournal.js";
+import { BedrockGuardrailProvider } from "../guardrail/BedrockGuardrailProvider.js";
+import { GuardrailCheck } from "../guardrail/GuardrailCheck.js";
+import { GuardrailText } from "../guardrail/GuardrailContent.js";
 import { HashChain, type ChainFields } from "../audit/HashChain.js";
 import { EVIDENCE_STREAM, HashChainedAuditSink } from "../audit/HashChainedAuditSink.js";
 import type { LineWriter } from "../audit/LineAuditSink.js";
@@ -286,6 +290,12 @@ export interface GatewayDependencies {
    * Asked only when a route declares `exposure`.
    */
   readonly exposureLedger?: ExposureLedger;
+  /**
+   * The content guardrail asked about every governed request before the
+   * authority; built from `config.guardrail` when absent, and none when that
+   * is null. Null turns it off whatever the configuration says.
+   */
+  readonly guardrail?: GuardrailCheck | null;
 }
 
 /** A money-releasing route's declaration and what the request stated for it. */
@@ -456,6 +466,8 @@ export class Gateway {
    */
   private readonly digestKey: Buffer;
   private readonly capture: IntentCapture;
+  /** The content guardrail, when one is configured; see `GatewayDependencies.guardrail`. */
+  private guardrail: GuardrailCheck | null = null;
   private readonly executor: SafeExecutor;
   private readonly shadow: ShadowPipeline | null;
   private readonly resolver: EscalationResolver | null;
@@ -1012,11 +1024,29 @@ export class Gateway {
       acceptance,
       exposureLedger,
     );
+    gateway.guardrail =
+      dependencies.guardrail === undefined ? Gateway.guardrailOf(config) : dependencies.guardrail;
     jwks?.start();
     // The first look at the proof starts once nothing can refuse the gateway;
     // a gateway built to replace another takes the proof over at the swap.
     if (proof !== null && !proof.takesOver) proof.monitor.start();
     return gateway;
+  }
+
+  /** The guardrail the configuration names, or none. */
+  private static guardrailOf(config: GatewayConfig): GuardrailCheck | null {
+    const section = config.guardrail;
+    if (section === null) return null;
+    return new GuardrailCheck({
+      provider: new BedrockGuardrailProvider({
+        guardrailId: section.guardrailId,
+        guardrailVersion: section.guardrailVersion,
+        ...(section.region === null ? {} : { region: section.region }),
+        ...(section.webIdentity === null ? {} : { webIdentity: section.webIdentity }),
+      }),
+      timeoutMs: section.timeoutMs,
+      maxChars: section.maxChars,
+    });
   }
 
   /**
@@ -1468,9 +1498,19 @@ export class Gateway {
         execution: "NOT_FORWARDED",
       });
     }
+    // The guardrail is asked by the gateway, about the bytes it will forward,
+    // before the intent is captured: its verdict is bound into the hash. It
+    // always answers, UNAVAILABLE included, so its absence is never a pass.
+    const guardrail =
+      this.guardrail === null
+        ? undefined
+        : await this.guardrail.check({
+            source: "INPUT",
+            text: GuardrailText.ofBody(request.body, this.guardrail.maxChars),
+          });
     let captured: CapturedIntent;
     try {
-      captured = this.captureIntent(request, action, session, target, retryOf);
+      captured = this.captureIntent(request, action, session, target, retryOf, guardrail);
     } catch (error) {
       const code = error instanceof Error ? error.message : "INTENT_INVALID";
       return this.own(code === "INTENT_TOO_LARGE" || code === "INTENT_TOO_COMPLEX" ? 413 : 400, {
@@ -1945,9 +1985,10 @@ export class Gateway {
     session: SubjectSession | null,
     target: TargetPlan | null,
     retryOf: IndeterminateAttempt | null,
+    guardrail?: GuardrailSignal,
   ): CapturedIntent {
     if (this.config.interception.privacy === "FACTS") {
-      return this.captureFacts(request, action, session, target, retryOf);
+      return this.captureFacts(request, action, session, target, retryOf, guardrail);
     }
     const plan = this.plan(request.method, request.path, request.search);
     const route = plan.kind === "GOVERN" ? plan.route : null;
@@ -1990,6 +2031,7 @@ export class Gateway {
       signals: {
         boundary: boundarySignal(this.boundary),
         ...(this.workload === null ? {} : { workload: this.workload }),
+        ...(guardrail === undefined ? {} : { guardrail }),
       },
       ...Gateway.targetBinding(target),
     };
@@ -2009,6 +2051,7 @@ export class Gateway {
     session: SubjectSession | null,
     target: TargetPlan | null,
     retryOf: IndeterminateAttempt | null,
+    guardrail?: GuardrailSignal,
   ): CapturedIntent {
     const matched = this.profileMatch(request);
     const operation =
@@ -2038,6 +2081,7 @@ export class Gateway {
       signals: {
         boundary: boundarySignal(this.boundary),
         ...(this.workload === null ? {} : { workload: this.workload }),
+        ...(guardrail === undefined ? {} : { guardrail }),
       },
       ...Gateway.targetBinding(target),
     };

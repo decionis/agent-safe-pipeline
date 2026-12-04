@@ -1,12 +1,15 @@
 import { describe, expect, it } from "vitest";
 import {
   authorizationsFrom,
+  confirmationFrom,
+  confirmationsFrom,
   dispatchedUnderFrom,
   IDEMPOTENCY_KEY_DISPATCHED,
   JOURNAL_VERSION,
   JournalError,
   JournalRecordSchema,
   openAttemptsFrom,
+  pendingConfirmationsFrom,
   type JournalRecord,
 } from "../../src/execution/ExecutionJournal.js";
 import {
@@ -98,6 +101,173 @@ describe("the journal folds", () => {
   });
 });
 
+const OTHER = `sha256:${"f".repeat(64)}`;
+
+const pending = (
+  id: string,
+  extra: Partial<Extract<JournalRecord, { record: "CONFIRMATION_PENDING" }>> = {},
+): JournalRecord => ({
+  record: "CONFIRMATION_PENDING",
+  at: "2026-10-18T09:00:01.000Z",
+  intent_id: id,
+  intent_hash: HASH,
+  idempotency_key: "payout-1",
+  decision_id: `decision-${id}`,
+  dossier_id: `dossier-${id}`,
+  grant_id: `grant-${id}`,
+  expires_at: "2026-10-18T09:01:00.000Z",
+  deadline_at: "2026-10-18T10:00:00.000Z",
+  next_check_at: "2026-10-18T09:01:00.000Z",
+  ...extra,
+});
+
+const checked = (
+  id: string,
+  status: Extract<JournalRecord, { record: "CONFIRMATION_CHECKED" }>["status"],
+  extra: Partial<Extract<JournalRecord, { record: "CONFIRMATION_CHECKED" }>> = {},
+): JournalRecord => ({
+  record: "CONFIRMATION_CHECKED",
+  at: "2026-10-18T09:02:00.000Z",
+  intent_id: id,
+  intent_hash: HASH,
+  status,
+  ...extra,
+});
+
+describe("the confirmation folds", () => {
+  it("remember a pending commit whole, with its claim and the intent it was opened for", () => {
+    const records = [
+      opened("a"),
+      claimed("a"),
+      closed("a"),
+      pending("a", {
+        claimed_at: "2026-10-18T08:59:59.000Z",
+        binding_digest: OTHER,
+        nonce_digest: HASH,
+        provider_reference: "ref-a",
+        items: [
+          { key: "1", status: "COMMITTED", provider_reference: "r1", confirmation: "PENDING" },
+          { key: "2", status: "FAILED" },
+        ],
+      }),
+    ];
+    expect(confirmationFrom(records, "a")).toEqual({
+      intentId: "a",
+      intentHash: HASH,
+      idempotencyKey: "payout-1",
+      decisionId: "decision-a",
+      dossierId: "dossier-a",
+      grantId: "grant-a",
+      expiresAt: "2026-10-18T09:01:00.000Z",
+      claimedAt: "2026-10-18T08:59:59.000Z",
+      bindingDigest: OTHER,
+      nonceDigest: HASH,
+      providerReference: "ref-a",
+      committedAt: "2026-10-18T09:00:01.000Z",
+      deadlineAt: "2026-10-18T10:00:00.000Z",
+      nextCheckAt: "2026-10-18T09:01:00.000Z",
+      attempts: 0,
+      status: "PENDING",
+      reason: null,
+      items: [
+        { key: "1", status: "COMMITTED", providerReference: "r1", confirmation: "PENDING" },
+        { key: "2", status: "FAILED", providerReference: null, confirmation: null },
+      ],
+      intent: { intentId: "a" },
+    });
+    expect(confirmationFrom([pending("b")], "b")).toMatchObject({
+      claimedAt: null,
+      bindingDigest: null,
+      nonceDigest: null,
+      providerReference: null,
+      items: [],
+      intent: null,
+    });
+    expect(confirmationFrom(records, "b")).toBeNull();
+    // A pending confirmation never opens, closes or reopens an attempt.
+    expect(
+      openAttemptsFrom([opened("c"), claimed("c"), pending("c"), checked("c", "CONFIRMED")]),
+    ).toHaveLength(1);
+    expect(authorizationsFrom(records, "a")).toHaveLength(1);
+  });
+
+  it("apply each check to the pending confirmation of the same intent hash, in order", () => {
+    const records = [
+      pending("a", {
+        items: [
+          { key: "1", status: "COMMITTED", provider_reference: "r1", confirmation: "PENDING" },
+          { key: "2", status: "COMMITTED", confirmation: "PENDING" },
+          { key: "3", status: "FAILED" },
+        ],
+      }),
+      checked("orphan", "CONFIRMED"),
+      checked("a", "CONFIRMED", { intent_hash: OTHER }),
+      checked("a", "PENDING", {
+        reason: "CONFIRMATION_UNREADABLE",
+        items: [{ key: "1", confirmation: "CONFIRMED", provider_reference: "r1b" }],
+      }),
+      checked("a", "PENDING", {
+        next_check_at: "2026-10-18T09:05:00.000Z",
+        items: [
+          { key: "1", confirmation: "FAILED" },
+          { key: "3", confirmation: "CONFIRMED" },
+        ],
+      }),
+    ];
+    expect(confirmationFrom(records, "a")).toMatchObject({
+      attempts: 2,
+      status: "PENDING",
+      reason: null,
+      nextCheckAt: "2026-10-18T09:05:00.000Z",
+      items: [
+        { key: "1", status: "COMMITTED", providerReference: "r1b", confirmation: "CONFIRMED" },
+        { key: "2", status: "COMMITTED", providerReference: null, confirmation: "PENDING" },
+        { key: "3", status: "FAILED", providerReference: null, confirmation: null },
+      ],
+    });
+    expect(confirmationFrom(records.slice(0, 4), "a")).toMatchObject({
+      attempts: 1,
+      reason: "CONFIRMATION_UNREADABLE",
+      nextCheckAt: "2026-10-18T09:01:00.000Z",
+    });
+    const settled = [
+      ...records,
+      checked("a", "PARTIAL", {
+        reason: "BATCH_PARTIAL",
+        next_check_at: "2026-10-18T09:06:00.000Z",
+        items: [{ key: "2", confirmation: "FAILED" }],
+      }),
+      checked("a", "CONFIRMED", { items: [{ key: "2", confirmation: "CONFIRMED" }] }),
+      pending("a", { deadline_at: "2026-10-18T11:00:00.000Z" }),
+    ];
+    expect(confirmationFrom(settled, "a")).toMatchObject({
+      attempts: 3,
+      status: "PARTIAL",
+      reason: "BATCH_PARTIAL",
+      nextCheckAt: null,
+      deadlineAt: "2026-10-18T10:00:00.000Z",
+      items: [
+        { key: "1", confirmation: "CONFIRMED" },
+        { key: "2", confirmation: "FAILED" },
+        { key: "3", confirmation: null },
+      ],
+    });
+  });
+
+  it("list what is still pending, oldest first, and every confirmation by intent", () => {
+    const records = [
+      pending("a"),
+      pending("b"),
+      checked("a", "PENDING"),
+      pending("c"),
+      checked("b", "INDETERMINATE"),
+    ];
+    expect(pendingConfirmationsFrom(records).map((entry) => entry.intentId)).toEqual(["a", "c"]);
+    expect([...confirmationsFrom(records).keys()]).toEqual(["a", "b", "c"]);
+    expect(confirmationsFrom(records).get("b")?.status).toBe("INDETERMINATE");
+  });
+});
+
 /** A client with the semantics the journal relies on, the unique claim index included. */
 class FakePostgres implements SqlClient {
   public readonly rows: {
@@ -148,7 +318,25 @@ class FakePostgres implements SqlClient {
       };
     }
     let selected = mine;
-    if (text.includes("EXCEPT")) {
+    if (text.includes("'CONFIRMATION_PENDING'")) {
+      const settledIds = new Set(
+        mine
+          .filter(
+            (row) =>
+              row.record_kind === "CONFIRMATION_CHECKED" &&
+              (JSON.parse(row.record) as { status: string }).status !== "PENDING",
+          )
+          .map((row) => row.intent_id),
+      );
+      const pendingIds = new Set(
+        mine
+          .filter((row) => row.record_kind === "CONFIRMATION_PENDING")
+          .map((row) => row.intent_id),
+      );
+      selected = mine.filter(
+        (row) => pendingIds.has(row.intent_id) && !settledIds.has(row.intent_id),
+      );
+    } else if (text.includes("EXCEPT")) {
       const closedIds = new Set(
         mine
           .filter((row) => row.record_kind === "ATTEMPT_CLOSED" || row.record_kind === "RECONCILED")
@@ -226,6 +414,31 @@ describe("PostgresExecutionJournal", () => {
     expect(await journal(client, "org-b").openAttempts()).toEqual([]);
     await expect(store.probe()).resolves.toBeUndefined();
     expect(store.close()).toBeUndefined();
+  });
+
+  it("folds confirmations back exactly as the file journal does", async () => {
+    const client = new FakePostgres();
+    const store = journal(client);
+    for (const record of [
+      opened("a"),
+      claimed("a"),
+      closed("a"),
+      pending("a"),
+      pending("b"),
+      checked("b", "PENDING"),
+      pending("c"),
+      checked("c", "CONFIRMED"),
+    ]) {
+      await store.append(record);
+    }
+    expect((await store.pendingConfirmations()).map((entry) => entry.intentId)).toEqual(["a", "b"]);
+    expect(await store.confirmationOf("a")).toMatchObject({
+      status: "PENDING",
+      intent: { intentId: "a" },
+    });
+    expect((await store.confirmationOf("c"))?.status).toBe("CONFIRMED");
+    expect(await store.confirmationOf("d")).toBeNull();
+    expect(await journal(client, "org-b").pendingConfirmations()).toEqual([]);
   });
 
   it("refuses the second claim under one key, so two replicas dispatch once", async () => {
@@ -318,6 +531,8 @@ describe("PostgresExecutionJournal statements", () => {
     await journal.authorizationsOf("a");
     await journal.dispatchedUnder("payout-1");
     await journal.probe();
+    await journal.confirmationOf("a");
+    await journal.pendingConfirmations();
     const n = "n".repeat(200);
     expect(client.statements).toEqual([
       {
@@ -350,6 +565,18 @@ describe("PostgresExecutionJournal statements", () => {
       {
         text: "SELECT seq, namespace, intent_id, record_kind, idempotency_key, record FROM ops.journal LIMIT 0",
         values: [],
+      },
+      {
+        text: "SELECT record FROM ops.journal WHERE namespace = $1 AND intent_id = $2 ORDER BY seq",
+        values: [n, "a"],
+      },
+      {
+        text:
+          "SELECT record FROM ops.journal WHERE namespace = $1 AND intent_id IN (" +
+          "SELECT intent_id FROM ops.journal WHERE namespace = $1 AND record_kind = 'CONFIRMATION_PENDING' " +
+          "EXCEPT SELECT intent_id FROM ops.journal WHERE namespace = $1 AND record_kind = 'CONFIRMATION_CHECKED' AND record->>'status' <> 'PENDING'" +
+          ") ORDER BY seq",
+        values: [n],
       },
     ]);
   });

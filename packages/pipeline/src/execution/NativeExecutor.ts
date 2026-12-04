@@ -9,6 +9,7 @@ import type { TargetPrecondition } from "../intent/TargetPrecondition.js";
 import type { ProviderDispatch } from "./ActionRegistry.js";
 import type { AuthorityEffectEvidence, VerifiedAuthorization } from "./AuthorizationVerifier.js";
 import type { MonotonicDeadline } from "./ExecutionDeadline.js";
+import type { ExecutionRecoveryReference } from "./ExecutionOutcome.js";
 
 /**
  * `agent-safe.executors.native/1`: the one contract every native executor
@@ -194,6 +195,185 @@ export interface EffectObservation<TResult = unknown> {
   readonly signedReceipt?: string | null;
   /** An observation of the effect for the authority (Protocol 1.1 `EffectEvidence`), when the executor made one. */
   readonly evidence?: AuthorityEffectEvidence;
+  /**
+   * The platform's own reference for the attempt (a transaction id, a feed
+   * id, an issuer's authorization id), when its answer carried one, whatever
+   * the status. It is an identifier, never a body: the runner journals it
+   * with the attempt and hands it back to `reconcile`, because a lookup by
+   * the platform's own reference is the authoritative one (BEAP-L3-EFF-24).
+   * Absent or null when the platform gave none; a value that is not a
+   * non-empty string of at most 500 characters is treated as none.
+   */
+  readonly providerReference?: string | null;
+  /**
+   * `PENDING` when the platform took the write and its evidence of the effect
+   * is still to come (a control-plane event delivered minutes later, a feed
+   * processed after it was accepted). Read only on `COMMITTED`, and only from
+   * an executor that declares `confirmation` and implements `confirm`: the
+   * runner then asks `confirm` until the evidence arrives or the declared
+   * deadline passes (§3.3). Anything else, and any other executor, is a
+   * commit as it always was.
+   */
+  readonly confirmation?: "PENDING";
+  /**
+   * One outcome per item, when the action made several platform calls (§3.4).
+   * Read only from an executor that declares `batch`; the runner then derives
+   * the action's outcome from the items and ignores `status`. A list it
+   * cannot read (empty, too long, a repeated key, an unknown status) is an
+   * answer nobody can read: `INDETERMINATE`.
+   */
+  readonly items?: readonly BatchItemOutcome[];
+}
+
+/**
+ * How one item of a batch ended, at commit:
+ *
+ * - `COMMITTED`: the platform took the item;
+ * - `FAILED`: the platform refused the item, deterministically;
+ * - `INDETERMINATE`: the item's call left and nobody can say what happened;
+ * - `SKIPPED`: the item was never sent, because the executor stopped first
+ *   (an earlier call made the rest pointless or unsafe). Nothing was sent
+ *   for it, so nothing about it is unknown.
+ */
+export type BatchItemStatus = "COMMITTED" | "FAILED" | "INDETERMINATE" | "SKIPPED";
+
+/**
+ * What an item's evidence is, as a journal and an evidence line may carry it:
+ * how it was observed, when, and the digest of what the executor holds, never
+ * the body itself.
+ */
+export interface BatchItemEvidence {
+  readonly method: AuthorityEffectEvidence["observation_method"];
+  readonly observedAt: string;
+  readonly digest: Sha256Digest | null;
+}
+
+/** One item of a governed action that made several platform calls. */
+export interface BatchItemOutcome {
+  /** The item's key, unique within the action: 1 to 200 characters. */
+  readonly key: string;
+  readonly status: BatchItemStatus;
+  /** The platform's own reference for the item's call, when its answer carried one. */
+  readonly providerReference?: string | null;
+  /** The platform's code for a `FAILED` item, or the executor's for a `SKIPPED` one, in upper snake case. */
+  readonly reason?: string | null;
+  readonly evidence?: BatchItemEvidence | null;
+  /** `PENDING` on a `COMMITTED` item whose evidence is still to come; `confirm` settles it. */
+  readonly confirmation?: "PENDING";
+}
+
+/**
+ * What an executor declares when it can confirm a commit after the fact
+ * (§3.3). `deadlineMs` is the longest after the commit the platform's
+ * evidence may take, at most seven days: past it, the runner stops asking and
+ * the confirmation is `INDETERMINATE`. `intervalMs` is how long the runner
+ * waits before a check the executor did not schedule itself: the first one,
+ * and the one after an answer it could not read.
+ */
+export interface ConfirmationCapability {
+  readonly deadlineMs: number;
+  readonly intervalMs: number;
+}
+
+/** What an executor declares when one action may report several items (§3.4). */
+export interface BatchCapability {
+  /** The most items one action reports: 1 to 1,000. */
+  readonly maxItems: number;
+}
+
+/** An item `confirm` is asked about: its key and the platform's reference for its call. */
+export interface PendingItem {
+  readonly key: string;
+  readonly providerReference: string | null;
+}
+
+/**
+ * What `confirm` is asked about: a commit whose evidence was still to come.
+ * Everything here is the runner's own record of the attempt, read back from
+ * its journal, so a confirmation after a restart is told exactly what one
+ * before it would have been.
+ */
+export interface ConfirmContext {
+  readonly intent: CapturedIntent;
+  readonly prepared: PreparedAction;
+  readonly idempotencyKey: string;
+  readonly scope: ExecutorScope | null;
+  /** The attempt as it was dispatched: its `agent-safe.recovery/1` binding. */
+  readonly dispatch: ExecutionRecoveryReference;
+  /** The platform's reference for the attempt, when its answer carried one. */
+  readonly providerReference: string | null;
+  /**
+   * The grant the commit was made under, with the claim the authority stated
+   * (binding digest, nonce digest, claim time) when it stated them, so an
+   * effect record of the answer names the claim it belongs to.
+   */
+  readonly authorization: VerifiedAuthorization;
+  /** The items still waiting for evidence; empty when the action is not a batch. */
+  readonly items: readonly PendingItem[];
+  /** Which check this is, from 1. */
+  readonly attempt: number;
+  readonly committedAt: string;
+  /** After this the runner asks no more, and the confirmation is `INDETERMINATE`. */
+  readonly deadlineAt: string;
+}
+
+/** What `confirm` says about one item it was asked about. */
+export interface ConfirmedItem {
+  readonly key: string;
+  readonly status: "CONFIRMED" | "FAILED" | "PENDING";
+  /** The platform's reference for the item, when this answer carried one it lacked. */
+  readonly providerReference?: string | null;
+}
+
+/**
+ * What the platform's later evidence says about a commit.
+ *
+ * - `CONFIRMED`: the evidence arrived and shows the effect.
+ * - `FAILED`: the evidence arrived and shows the effect did not happen (a
+ *   feed accepted and then rejected).
+ * - `PENDING`: no evidence yet; `nextCheckAt`, when given, is when to ask
+ *   again, and the runner holds it to the declared deadline.
+ *
+ * For a batch, `items` answers item by item; an item it does not name stays
+ * pending. Without `items`, a `CONFIRMED` or `FAILED` answer is about every
+ * pending item. `evidence` is the observation for the authority, and
+ * `result` whatever record the executor keeps of it (an effect record).
+ */
+export type ConfirmResult<TResult = unknown> =
+  | {
+      readonly status: "CONFIRMED";
+      readonly evidence?: AuthorityEffectEvidence;
+      readonly result?: TResult;
+      readonly items?: readonly ConfirmedItem[];
+    }
+  | {
+      readonly status: "FAILED";
+      readonly reason?: string | null;
+      readonly evidence?: AuthorityEffectEvidence;
+      readonly result?: TResult;
+      readonly items?: readonly ConfirmedItem[];
+    }
+  | {
+      readonly status: "PENDING";
+      readonly nextCheckAt?: string | null;
+      readonly items?: readonly ConfirmedItem[];
+    };
+
+/** The longest provider reference carried: BEAP v1.0 `outcome.provider_reference`'s bound. */
+export const PROVIDER_REFERENCE_MAX_LENGTH = 500;
+
+/**
+ * A provider reference as the contract carries it: a non-empty string of at
+ * most 500 characters, verbatim, or null. Anything else is no reference,
+ * rather than a refusal, because a reference is evidence for a later lookup
+ * and never decides an outcome.
+ */
+export function providerReferenceOf(value: unknown): string | null {
+  return typeof value === "string" &&
+    value.length > 0 &&
+    value.length <= PROVIDER_REFERENCE_MAX_LENGTH
+    ? value
+    : null;
 }
 
 /** What a reconciliation is asked about: the attempt, by the identifiers it was bound to. */
@@ -202,8 +382,20 @@ export interface ReconcileContext {
   readonly prepared: PreparedAction;
   readonly idempotencyKey: string;
   readonly scope: ExecutorScope | null;
-  /** The platform's reference for the attempt, when an earlier answer carried one. */
+  /**
+   * The platform's reference for the attempt, when an earlier answer carried
+   * one: the observation's `providerReference`, as the runner's journal
+   * recorded it when the attempt closed. Null when the platform gave none,
+   * or when the runner has no journal to remember it in.
+   */
   readonly providerReference: string | null;
+  /**
+   * The grant the attempt was dispatched under, as the runner's own record
+   * confirms it, so an executor that records evidence of the reconciliation
+   * can name the claim it belongs to (BEAP-L3-EFF-03). Absent when the
+   * caller did not say.
+   */
+  readonly authorization?: VerifiedAuthorization;
 }
 
 /**
@@ -224,8 +416,9 @@ export type ReconcileResult<TResult = unknown> =
  * The interface every native executor implements. The runner calls it in one
  * order: `capabilities` and `prepare` at admission, `execute` once after the
  * claim (dispatch) or at presentation (permit), `observe` on the platform's
- * answer, and `reconcile` only after an indeterminate observation or a
- * missing receipt.
+ * answer, `reconcile` only after an indeterminate observation or a missing
+ * receipt, and `confirm`, when the executor declares it, only after a commit
+ * whose evidence was still to come.
  */
 export interface NativeExecutor<TAction = unknown, TReceipt = JsonObject, TResult = unknown> {
   readonly platform: PlatformId;
@@ -261,4 +454,20 @@ export interface NativeExecutor<TAction = unknown, TReceipt = JsonObject, TResul
   ): Promise<EffectObservation<TResult>>;
   /** Called only after INDETERMINATE or a missing receipt: COMPLETED | NOT_EXECUTED | UNKNOWN. */
   reconcile(context: ReconcileContext): Promise<ReconcileResult<TResult>>;
+  /**
+   * Optional, with `confirmation`: how long the platform's evidence of a
+   * commit may take, and how often to ask. An executor that declares it and
+   * implements `confirm` is asked after a commit its `observe` marked
+   * `PENDING` (§3.3).
+   */
+  readonly confirmation?: ConfirmationCapability | undefined;
+  /**
+   * Optional: what the platform's later evidence says about a commit,
+   * read-only. Like `reconcile` it MUST NOT initiate or retry anything; it
+   * reads (a control-plane event, a feed's status) and says CONFIRMED, FAILED
+   * or PENDING.
+   */
+  confirm?(context: ConfirmContext): Promise<ConfirmResult<TResult>>;
+  /** Optional: one action may report an outcome per item (§3.4). */
+  readonly batch?: BatchCapability | undefined;
 }

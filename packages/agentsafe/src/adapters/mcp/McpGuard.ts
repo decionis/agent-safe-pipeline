@@ -1,7 +1,6 @@
 import {
   ActionRegistry,
   IntentCapture,
-  PreDispatchRefusal,
   SafeExecutor,
   type AuditRecorder,
   type AuthorizationVerifier,
@@ -13,7 +12,10 @@ import {
   type McpToolProfile,
   type SafeExecutionResult,
 } from "@decionis/agent-safe-pipeline";
+import { dispatchActionHandler } from "../DispatchActionHandler.js";
 import { jcsDigest } from "../JcsDigest.js";
+import type { GuardrailCheck } from "../../guardrail/GuardrailCheck.js";
+import { GuardrailText } from "../../guardrail/GuardrailContent.js";
 import {
   McpBindingError,
   bindMcpInvocation,
@@ -21,6 +23,7 @@ import {
   profiledBinding,
 } from "./McpIntentBinder.js";
 import type { McpInvocation, McpToolBinding } from "./McpInvocation.js";
+import { McpToolExecutor } from "./McpToolExecutor.js";
 
 /**
  * One consequential MCP tool: what an operator declared about it, and what it
@@ -61,6 +64,11 @@ export interface McpGuardOptions {
   readonly capture?: IntentCapture;
   /** The boundary and workload this process is, bound into every intent. */
   readonly signals?: ExecutionSignals;
+  /**
+   * The content guardrail asked about every invocation's arguments before the
+   * authority; its verdict is bound into the intent at `signals.guardrail`.
+   */
+  readonly guardrail?: GuardrailCheck;
   readonly boundaryId?: string;
   readonly workloadDigest?: string;
   readonly createIdempotencyKey?: (invocation: McpInvocation) => string;
@@ -146,24 +154,27 @@ export class McpGuard {
     this.tools = new Map(tools.map((tool) => [tool.binding.tool, tool]));
     this.capture =
       options.capture ?? new IntentCapture({ ...(options.audit && { audit: options.audit }) });
+    // One executor for every governed tool (agent-safe.executors.native/1,
+    // the MCP family), registered under each tool's action with that tool's
+    // argument schema, so every invocation runs through the one runner.
+    const executor = new McpToolExecutor(
+      tools.map((tool) => tool.binding.action),
+      (intentId) => {
+        const held = this.held.get(intentId);
+        return held === undefined
+          ? undefined
+          : { invoke: async (args) => await held.tool.invoke(args), digest: held.digest };
+      },
+    );
     let registry = new ActionRegistry();
     for (const tool of tools) {
-      registry = registry.register(tool.binding.action, {
-        parametersSchema: tool.binding.argumentsSchema,
-        execute: async ({ intent, parameters, dispatch }) => {
-          const held = this.held.get(intent.intent.intentId);
-          if (held === undefined) throw new Error("MCP_INVOCATION_NOT_HELD");
-          // The point of no return is one line below. The tool is handed the
-          // parameters off the hash-bound intent, never a copy something else
-          // could have edited, and their canonical digest is compared here to
-          // the one binding recorded. Arguments that drifted between
-          // authorization and dispatch fail before the grant is spent.
-          if (jcsDigest(parameters) !== held.digest) {
-            throw new PreDispatchRefusal("MCP_ARGUMENTS_MISMATCH");
-          }
-          return await dispatch.run(async () => await held.tool.invoke(parameters));
-        },
-      });
+      registry = registry.register(
+        tool.binding.action,
+        dispatchActionHandler(executor, {
+          schema: tool.binding.argumentsSchema,
+          reconciles: false,
+        }),
+      );
     }
     this.executor = new SafeExecutor(registry.seal(), options.verifier, options.audit, {
       ...(options.boundaryId === undefined ? {} : { boundaryId: options.boundaryId }),
@@ -213,6 +224,17 @@ export class McpGuard {
       const code = error instanceof McpBindingError ? error.code : "MCP_INVOCATION_INVALID";
       return { executed: false, intentHash: null, verdict: null, dossierId: null, reason: code };
     }
+    // Asked by the host about the arguments as the model sent them, before
+    // capture, so the verdict is inside the hash the dispatch is held to.
+    const guardrail =
+      this.options.guardrail === undefined
+        ? undefined
+        : await this.options.guardrail.check({
+            source: "INPUT",
+            text: GuardrailText.ofJson(invocation.arguments, this.options.guardrail.maxChars),
+          });
+    const signals =
+      guardrail === undefined ? this.options.signals : { ...this.options.signals, guardrail };
     const captured = this.capture.capture(bound.proposal, {
       tenantId: this.options.tenantId,
       actor: this.options.actor,
@@ -224,7 +246,7 @@ export class McpGuard {
       context: bound.context,
       idempotencyKey: bound.idempotencyKey,
       ...(bound.correlationId === undefined ? {} : { correlationId: bound.correlationId }),
-      ...(this.options.signals === undefined ? {} : { signals: this.options.signals }),
+      ...(signals === undefined ? {} : { signals }),
     });
     const tool = this.tools.get(invocation.tool);
     if (tool === undefined) throw new Error("MCP_TOOL_NOT_REGISTERED");

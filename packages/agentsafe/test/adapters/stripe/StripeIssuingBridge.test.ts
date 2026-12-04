@@ -435,6 +435,41 @@ describe("the real-time endpoint", () => {
     },
   );
 
+  describe("an incremental request on an authorization already decided", () => {
+    const approved = { amount: 4_250, currency: "usd", approved: true, reason: "webhook_approved" };
+
+    it("is a decision of its own on the whole hold, never the first request's answer again", async () => {
+      // The same size as the first: under the authorization's own id it would replay the approval.
+      const increment = event("issuing_authorization.request", {
+        approved: true,
+        amount: 4_250,
+        request_history: [approved],
+        pending_request: { amount: 4_250, currency: "usd" },
+      });
+      const { subject, hook } = bridge();
+      await subject.authorizationRequest(increment, signed(increment));
+      expect(hook.asked).toEqual([
+        expect.objectContaining({ authorization_id: "iauth_fixture_0001.r1", amount_minor: 8_500 }),
+      ]);
+    });
+
+    it("counts only what Stripe approved before it", async () => {
+      const increment = event("issuing_authorization.request", {
+        request_history: [
+          approved,
+          { amount: 9_000, currency: "usd", approved: false, reason: "webhook_declined" },
+        ],
+        pending_request: { amount: 1_000, currency: "usd" },
+      });
+      const { subject, hook } = bridge();
+      await subject.authorizationRequest(increment, signed(increment));
+      expect(hook.asked[0]).toMatchObject({
+        authorization_id: "iauth_fixture_0001.r2",
+        amount_minor: 5_250,
+      });
+    });
+  });
+
   it("is not served in shadow, so shadow never decides a real card", async () => {
     const { subject, hook } = bridge({ mode: "shadow" });
     const reply = await subject.authorizationRequest(request, signed(request));
@@ -495,6 +530,68 @@ describe("the events endpoint", () => {
     const { subject } = bridge({}, new FakeHook(undefined, "throw"));
     const body = created();
     expect((await subject.event(body, signed(body))).status).toBe(503);
+  });
+
+  describe("issuing_authorization.updated", () => {
+    const updated = (history: readonly Record<string, unknown>[]) =>
+      event("issuing_authorization.updated", {
+        approved: true,
+        amount: 0,
+        pending_request: null,
+        request_history: history,
+      });
+    const first = { amount: 4_250, currency: "usd", approved: true, reason: "webhook_approved" };
+
+    it("settles each incremental request under its own id, with the hold it was decided on", async () => {
+      const { subject, hook } = bridge();
+      const body = updated([
+        first,
+        { amount: 2_000, currency: "usd", approved: false, reason: "webhook_declined" },
+        { amount: 1_000, currency: "usd", approved: true, reason: "webhook_approved" },
+      ]);
+      const reply = await subject.event(body, signed(body));
+      expect(JSON.parse(reply.body)).toEqual({
+        requests: [{ settled: true }, { settled: true }],
+      });
+      // The first request is the created event's to settle, never settled again here.
+      expect(hook.settled).toEqual([
+        { id: "iauth_fixture_0001.r1", result: { status: "DECLINED" } },
+        {
+          id: "iauth_fixture_0001.r2",
+          result: { status: "APPROVED", approved_amount_minor: 5_250 },
+        },
+      ]);
+    });
+
+    it("ignores an update with no incremental request, such as a capture", async () => {
+      const { subject, hook } = bridge();
+      const body = updated([first]);
+      expect(JSON.parse((await subject.event(body, signed(body))).body)).toEqual({ ignored: true });
+      expect(hook.settled).toEqual([]);
+    });
+
+    it("asks Stripe to redeliver when one request cannot be recorded, redoing nothing on retry", async () => {
+      const hook = new FakeHook(undefined, {
+        status: 503,
+        body: { code: "CARD_HOLDS_UNAVAILABLE" },
+      });
+      const { subject } = bridge({}, hook);
+      const body = updated([first, first, first]);
+      const reply = await subject.event(body, signed(body));
+      expect(reply.status).toBe(503);
+      expect(JSON.parse(reply.body)).toEqual({ code: "EXECUTOR_CARD_HOLDS_UNAVAILABLE" });
+      expect(hook.settled).toHaveLength(1);
+    });
+
+    it("in shadow, has each incremental request evaluated on the whole hold", async () => {
+      const { subject, hook } = bridge({ mode: "shadow" });
+      const body = updated([first, first]);
+      const reply = await subject.event(body, signed(body));
+      expect(JSON.parse(reply.body)).toEqual({ requests: [{ observed: true }] });
+      expect(hook.asked).toEqual([
+        expect.objectContaining({ authorization_id: "iauth_fixture_0001.r1", amount_minor: 8_500 }),
+      ]);
+    });
   });
 
   it("acknowledges and ignores other events", async () => {

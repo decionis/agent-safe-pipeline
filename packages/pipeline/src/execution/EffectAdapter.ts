@@ -1,7 +1,7 @@
 import type { JsonObject, JsonValue } from "../intent/JsonValue.js";
 import type { VerifiedAuthorization } from "./AuthorizationVerifier.js";
 import type { MonotonicDeadline } from "./ExecutionDeadline.js";
-import type { Sha256Digest } from "./NativeExecutor.js";
+import type { ConfirmationCapability, Sha256Digest } from "./NativeExecutor.js";
 
 /**
  * What an effect adapter worked out before anything left the process.
@@ -44,6 +44,12 @@ export interface ProviderResult {
    * unread; its statement is compared with this executor's own account.
    */
   readonly receipt?: string | null;
+  /**
+   * `PENDING` on a commit whose evidence the provider gives later (a feed it
+   * processes after accepting it, an event it delivers minutes on). Read only
+   * from an adapter that declares `confirmation` and implements `confirm`.
+   */
+  readonly confirmation?: "PENDING";
 }
 
 export type ObservationMethod =
@@ -63,12 +69,16 @@ export type ObservationMethod =
  * A provider can answer an indeterminate status with its signed receipt of
  * the effect all the same. `receipt` carries it to the finalization, where
  * the authority verifies it, instead of it being dropped with the answer.
+ * An answer the adapter could read far enough to find the provider's own
+ * reference for the attempt carries that too, in `providerReference`, so a
+ * later reconciliation can look the attempt up by it.
  */
 export class IndeterminateOutcome extends Error {
   public constructor(
     public readonly reason: string,
     public readonly providerStatus: string | null = null,
     public readonly receipt: string | null = null,
+    public readonly providerReference: string | null = null,
   ) {
     super(reason);
     this.name = "IndeterminateOutcome";
@@ -90,6 +100,32 @@ export interface AdapterReconciliation {
   readonly intentHash: string;
   readonly prepared: EffectPreparedAction;
 }
+
+/** What `confirm` is asked about: a commit whose evidence the provider gives later. */
+export interface AdapterConfirmation {
+  readonly idempotencyKey: string;
+  readonly providerReference: string | null;
+  readonly intentHash: string;
+  readonly prepared: EffectPreparedAction;
+  /** Which check this is, from 1. */
+  readonly attempt: number;
+  readonly committedAt: string;
+  readonly deadlineAt: string;
+}
+
+/**
+ * What the provider's later evidence says. `CONFIRMED` carries the read-back
+ * the effect record is built from; `FAILED` the provider's refusal, as a
+ * result when it gave one; `PENDING` nothing yet, and optionally when to ask.
+ */
+export type ProviderConfirmationResult =
+  | { readonly status: "CONFIRMED"; readonly result: ProviderResult }
+  | {
+      readonly status: "FAILED";
+      readonly reason?: string | null;
+      readonly result?: ProviderResult | null;
+    }
+  | { readonly status: "PENDING"; readonly nextCheckAt?: string | null };
 
 export type ProviderReconciliationResult =
   | { readonly status: "COMPLETED"; readonly result: ProviderResult }
@@ -126,6 +162,13 @@ export interface EffectAdapter<TAction> {
   execute(execution: AdapterExecution<TAction>): Promise<ProviderResult>;
   observeEffect(result: ProviderResult, prepared: EffectPreparedAction): JsonObject | null;
   reconcile(context: AdapterReconciliation): Promise<ProviderReconciliationResult>;
+  /** Optional, with `confirm`: how long the provider's evidence may take, and how often to ask. */
+  readonly confirmation?: ConfirmationCapability;
+  /**
+   * Optional: what the provider's later evidence says about a commit whose
+   * result was `PENDING`, read-only, exactly as `reconcile` reads.
+   */
+  confirm?(context: AdapterConfirmation): Promise<ProviderConfirmationResult>;
 }
 
 /** A value the projection can hold, narrowed for comparison. */

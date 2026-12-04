@@ -1,7 +1,7 @@
 import type { JsonObject } from "@decionis/agent-safe-pipeline";
 import type { AdapterExecutionResult } from "../AdapterActionHandler.js";
 import type { PreparedAction, ProviderResult } from "../EffectAdapter.js";
-import { buildEffectRecord } from "../EffectEvidenceBuilder.js";
+import { buildEffectRecord, type EvidenceAuthority } from "../EffectEvidenceBuilder.js";
 import type { RegisteredEffect } from "../EffectEvidenceRegister.js";
 import { jcsDigest } from "../JcsDigest.js";
 import {
@@ -58,7 +58,12 @@ export interface CardResultInput {
   readonly correlationId: string;
   readonly idempotencyKey: string;
   readonly observedAt: string;
+  /** The claim the issuer was answered under: the grant the permit stood for. */
+  readonly authority: EvidenceAuthority;
 }
+
+/** The downstream target a card purchase's intent binds. */
+export const CARD_EFFECT_TARGET = "card-issuer:authorize";
 
 /**
  * The effect record for one card authorization, from what the issuer said
@@ -73,18 +78,28 @@ export interface CardResultInput {
 export function cardResultRecord(input: CardResultInput): RegisteredEffect {
   const { purchase, authorization, result } = input;
   const responseDigest = jcsDigest(result as JsonObject);
+  // The issuer's request is the attempt: it began when the claim did, when
+  // the authority said, and it completed when the issuer's result arrived.
   const common = {
     observer: input.observer,
     correlationId: input.correlationId,
     idempotencyKey: input.idempotencyKey,
     observedAt: input.observedAt,
     prepared: input.prepared,
+    authority: input.authority,
+    target: CARD_EFFECT_TARGET,
+    startedAt: input.authority.claimedAt ?? input.observedAt,
   };
   if (input.leaseExpired) {
     return buildEffectRecord({
       ...common,
+      completedAt: null,
       result: null,
-      indeterminate: { reason: "CLAIM_LEASE_EXPIRED", providerStatus: result.status },
+      indeterminate: {
+        reason: "CLAIM_LEASE_EXPIRED",
+        providerStatus: result.status,
+        providerReference: authorization.authorization_id,
+      },
     });
   }
   const answered = {
@@ -102,7 +117,7 @@ export function cardResultRecord(input: CardResultInput): RegisteredEffect {
       failureReason: "ISSUER_DECLINED",
       observed: null,
     };
-    return buildEffectRecord({ ...common, result: declined });
+    return buildEffectRecord({ ...common, completedAt: input.observedAt, result: declined });
   }
   const approved = result.approved_amount_minor ?? authorization.amount_minor;
   const approval: ProviderResult = {
@@ -117,7 +132,7 @@ export function cardResultRecord(input: CardResultInput): RegisteredEffect {
       amount_minor_ceiling: approved <= purchase.amountMinor ? purchase.amountMinor : approved,
     },
   };
-  return buildEffectRecord({ ...common, result: approval });
+  return buildEffectRecord({ ...common, completedAt: input.observedAt, result: approval });
 }
 
 /**

@@ -30,6 +30,7 @@ import type {
   ExecutorScope,
   NativeExecutor,
   PreparedAction,
+  ReconcileContext,
   ReconcileResult,
 } from "../../src/execution/NativeExecutor.js";
 import { RegistryExecutor } from "../../src/execution/RegistryExecutor.js";
@@ -78,7 +79,7 @@ type Script = Partial<{
   prepare: (action: JsonObject) => Promise<PreparedAction>;
   execute: (run: ClaimedExecution<JsonObject>) => Promise<ExecutionEffect<JsonObject>>;
   observe: (effect: ExecutionEffect<JsonObject>) => Promise<EffectObservation<JsonObject>>;
-  reconcile: () => Promise<ReconcileResult<JsonObject>>;
+  reconcile: (context: ReconcileContext) => Promise<ReconcileResult<JsonObject>>;
 }>;
 
 /** An executor whose every method the test scripts; the defaults commit. */
@@ -134,9 +135,9 @@ class ScriptedExecutor implements NativeExecutor<JsonObject, JsonObject, JsonObj
     return { status: "INDETERMINATE", reason: null, result: null };
   }
 
-  public async reconcile(): Promise<ReconcileResult<JsonObject>> {
+  public async reconcile(context: ReconcileContext): Promise<ReconcileResult<JsonObject>> {
     this.calls.push("reconcile");
-    if (this.script.reconcile !== undefined) return await this.script.reconcile();
+    if (this.script.reconcile !== undefined) return await this.script.reconcile(context);
     return { status: "COMPLETED", result: { ok: true }, evidence: EVIDENCE };
   }
 }
@@ -752,6 +753,149 @@ describe("GovernedExecutionRunner journal", () => {
     ).toMatchObject({ outcome: "BLOCKED", reason: "RECOVERY_BINDING_MISMATCH" });
   });
 
+  it("journals the platform's reference with the attempt, and reconciles by it", async () => {
+    const journal = new MemoryJournal();
+    const { runner } = setup({ journal });
+    const asked: ReconcileContext[] = [];
+    const executor = new ScriptedExecutor("dispatch", {
+      observe: async () => ({
+        status: "INDETERMINATE",
+        reason: null,
+        result: null,
+        providerReference: "fixture_txn_42",
+      }),
+      reconcile: async (context) => {
+        asked.push(context);
+        return await Promise.resolve({ status: "UNKNOWN" });
+      },
+    });
+    const { captured, result } = await runner.submit(executor, {
+      action: ACTION,
+      scope: SCOPE,
+      actor: ACTOR,
+    });
+    if (result.outcome !== "UNKNOWN_AFTER_DISPATCH") throw new Error("unreachable");
+    expect(journal.records.at(-1)).toMatchObject({
+      record: "ATTEMPT_CLOSED",
+      provider_reference: "fixture_txn_42",
+    });
+    await runner.reconcile(executor, { captured, recovery: result.recovery, action: ACTION });
+    expect(asked[0]?.providerReference).toBe("fixture_txn_42");
+    // The grant is the one the runner's record confirms, not the caller's say-so.
+    expect(asked[0]?.authorization).toMatchObject({
+      grantId: result.recovery.grantId,
+      decisionId: result.recovery.decisionId,
+      dossierId: result.recovery.dossierId,
+    });
+    // A journal that holds the same binding more than once answers with its
+    // latest record of it.
+    const claim = journal.records.find((record) => record.record === "GRANT_CLAIMED");
+    const close = journal.records.find((record) => record.record === "ATTEMPT_CLOSED");
+    if (claim === undefined || close === undefined) throw new Error("unreachable");
+    journal.records.push(claim, { ...close, provider_reference: "fixture_txn_43" });
+    await runner.reconcile(executor, { captured, recovery: result.recovery, action: ACTION });
+    expect(asked[1]?.providerReference).toBe("fixture_txn_43");
+  });
+
+  it("takes a reference reported through the dispatch, and journals none when there is none", async () => {
+    const reporting = new MemoryJournal();
+    const executor = new ScriptedExecutor("dispatch", {
+      execute: async (run) =>
+        await run.dispatch.run(async () => {
+          run.dispatch.reference?.("");
+          run.dispatch.reference?.("fixture_txn_7");
+          run.dispatch.reference?.("r".repeat(501));
+          throw new Error("SOCKET_RESET");
+        }),
+    });
+    await setup({ journal: reporting }).runner.submit(executor, {
+      action: ACTION,
+      scope: SCOPE,
+      actor: ACTOR,
+    });
+    expect(reporting.records.at(-1)).toMatchObject({
+      record: "ATTEMPT_CLOSED",
+      outcome: "UNKNOWN_AFTER_DISPATCH",
+      provider_reference: "fixture_txn_7",
+    });
+    // An observation's own reference wins over one the dispatch heard.
+    const observed = new MemoryJournal();
+    await setup({ journal: observed }).runner.submit(
+      new ScriptedExecutor("dispatch", {
+        execute: async (run) =>
+          await run.dispatch.run(async () => {
+            run.dispatch.reference?.("fixture_txn_dispatch");
+            return { kind: "DISPATCHED" as const, receipt: { ok: true } };
+          }),
+        observe: async () => ({
+          status: "COMMITTED",
+          reason: null,
+          result: { ok: true },
+          providerReference: "fixture_txn_observed",
+        }),
+      }),
+      { action: ACTION, scope: SCOPE, actor: ACTOR },
+    );
+    expect(observed.records.at(-1)).toMatchObject({ provider_reference: "fixture_txn_observed" });
+    // A reference before the dispatch describes nothing, and nothing is sent.
+    const early = new MemoryJournal();
+    const { result } = await setup({ journal: early }).runner.submit(
+      new ScriptedExecutor("dispatch", {
+        execute: async (run) => {
+          run.dispatch.reference?.("fixture_txn_early");
+          return await run.dispatch.run(async () => ({
+            kind: "DISPATCHED" as const,
+            receipt: { ok: true },
+          }));
+        },
+      }),
+      { action: ACTION, scope: SCOPE, actor: ACTOR },
+    );
+    expect(result.outcome).toBe("FAILED_BEFORE_DISPATCH");
+    // The default executor names no reference, so its closing record is what it always was.
+    const silent = new MemoryJournal();
+    await setup({ journal: silent }).runner.submit(new ScriptedExecutor("dispatch"), {
+      action: ACTION,
+      scope: SCOPE,
+      actor: ACTOR,
+    });
+    expect(silent.records.at(-1)).not.toHaveProperty("provider_reference");
+  });
+
+  it("reconciles with no reference when there is no journal to remember one, or it cannot be read", async () => {
+    const asked: ReconcileContext[] = [];
+    const executor = new ScriptedExecutor("dispatch", {
+      observe: async () => ({
+        status: "INDETERMINATE",
+        reason: null,
+        result: null,
+        providerReference: "fixture_txn_lost",
+      }),
+      reconcile: async (context) => {
+        asked.push(context);
+        return await Promise.resolve({ status: "UNKNOWN" });
+      },
+    });
+    const { runner } = setup();
+    const { captured, result } = await runner.submit(executor, {
+      action: ACTION,
+      scope: SCOPE,
+      actor: ACTOR,
+    });
+    if (result.outcome !== "UNKNOWN_AFTER_DISPATCH") throw new Error("unreachable");
+    await runner.reconcile(executor, { captured, recovery: result.recovery, action: ACTION });
+    expect(asked[0]?.providerReference).toBeNull();
+
+    const journal = new MemoryJournal();
+    const attempts = {
+      authorizationsOf: async () => await Promise.resolve([result.authorization]),
+    };
+    const unreadable = setup({ journal, attempts }).runner;
+    journal.authorizationsOf = async () => await Promise.reject(new Error("JOURNAL_DOWN"));
+    await unreadable.reconcile(executor, { captured, recovery: result.recovery, action: ACTION });
+    expect(asked[1]?.providerReference).toBeNull();
+  });
+
   it("refuses a second dispatch under a key already claimed, before a grant is spent", async () => {
     const journal = new MemoryJournal();
     const { runner, verifier } = setup({ journal });
@@ -835,6 +979,32 @@ describe("GovernedExecutionRunner permits", () => {
       "GRANT_CLAIMED",
       "ATTEMPT_CLOSED",
     ]);
+    expect(journal.records.at(-1)).not.toHaveProperty("provider_reference");
+  });
+
+  it("journals the platform's reference a receipt carried when it settles", async () => {
+    const journal = new MemoryJournal();
+    const { runner } = setup({ journal });
+    const executor = new ScriptedExecutor("permit", {
+      observe: async () => ({
+        status: "COMMITTED",
+        reason: null,
+        result: { ok: true },
+        providerReference: "fixture_issuer_auth_1",
+      }),
+    });
+    const { result } = await runner.submit(executor, {
+      action: ACTION,
+      scope: SCOPE,
+      actor: ACTOR,
+    });
+    if (result.outcome !== "HELD") throw new Error("not held");
+    await runner.present(result.held);
+    await runner.settle(result.held, { receipt: { ok: true } });
+    expect(journal.records.at(-1)).toMatchObject({
+      record: "ATTEMPT_CLOSED",
+      provider_reference: "fixture_issuer_auth_1",
+    });
   });
 
   it("fails a presentation whose executor issues no permit, after the claim, before any write", async () => {

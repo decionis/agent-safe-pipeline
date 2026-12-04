@@ -1,8 +1,11 @@
-import { IndeterminateOutcome } from "@decionis/agent-safe-pipeline";
+import { IndeterminateOutcome, providerReferenceOf } from "@decionis/agent-safe-pipeline";
 import type {
   AgentProposal,
   AuthorityEffectEvidence,
   ClaimedExecution,
+  ConfirmationCapability,
+  ConfirmContext,
+  ConfirmResult,
   DownstreamTarget,
   EffectAdapter,
   EffectObservation,
@@ -18,7 +21,11 @@ import type {
   ReconcileContext,
   ReconcileResult,
 } from "@decionis/agent-safe-pipeline";
-import { authorityEffectEvidence, buildEffectRecord } from "./EffectEvidenceBuilder.js";
+import {
+  authorityEffectEvidence,
+  buildEffectRecord,
+  type EvidenceAuthority,
+} from "./EffectEvidenceBuilder.js";
 import type { RegisteredEffect } from "./EffectEvidenceRegister.js";
 
 /** How an adapter's action is described to the authority: what `prepare` binds beyond the effect. */
@@ -46,9 +53,18 @@ export interface AdapterDispatchReceipt {
   readonly indeterminate: {
     readonly reason: string;
     readonly providerStatus: string | null;
+    /** The provider's reference, when its answer could be read far enough to carry one. */
+    readonly providerReference?: string | null;
   } | null;
   readonly correlationId: string;
   readonly idempotencyKey: string;
+  /** The claim the dispatch was made under, as the effect record names it. */
+  readonly authority: EvidenceAuthority;
+  /** The downstream target the intent binds, as `system:operation`. */
+  readonly target: string;
+  readonly startedAt: string;
+  /** When the provider answered; null when it never did. */
+  readonly completedAt: string | null;
 }
 
 /** What `observe` reads a dispatch as: the effect record, and the attempt it was observed for. */
@@ -145,6 +161,7 @@ export class EffectAdapterExecutor<TAction> implements NativeExecutor<
     let result: ProviderResult | null = null;
     let indeterminate: AdapterDispatchReceipt["indeterminate"] = null;
     let indeterminateReceipt: string | null = null;
+    const startedAt = this.clock().toISOString();
     try {
       result = await run.dispatch.run(
         async () =>
@@ -158,10 +175,23 @@ export class EffectAdapterExecutor<TAction> implements NativeExecutor<
       );
     } catch (error) {
       if (!(error instanceof IndeterminateOutcome)) throw error;
-      indeterminate = { reason: error.reason, providerStatus: error.providerStatus };
+      indeterminate = {
+        reason: error.reason,
+        providerStatus: error.providerStatus,
+        providerReference: providerReferenceOf(error.providerReference),
+      };
       indeterminateReceipt = error.receipt;
     }
+    const completedAt = indeterminate === null ? this.clock().toISOString() : null;
     const signedReceipt = result?.receipt ?? indeterminateReceipt;
+    // The provider's reference for the attempt, whatever it answered, goes to
+    // whoever opened the dispatch, so it is journaled with the attempt even
+    // where this executor's observation is not read (a registry handler).
+    const reference = providerReferenceOf(
+      result?.providerReference ?? indeterminate?.providerReference ?? null,
+    );
+    if (reference !== null) run.dispatch.reference?.(reference);
+    const downstream = run.intent.intent.downstreamTarget;
     return {
       kind: "DISPATCHED",
       receipt: {
@@ -170,6 +200,10 @@ export class EffectAdapterExecutor<TAction> implements NativeExecutor<
         indeterminate,
         correlationId: run.intent.intent.intentId,
         idempotencyKey: run.dispatch.idempotencyKey,
+        authority: run.authorization,
+        target: `${downstream.system}:${downstream.operation}`,
+        startedAt,
+        completedAt,
       },
       signedReceipt: typeof signedReceipt === "string" ? signedReceipt : null,
     };
@@ -200,6 +234,10 @@ export class EffectAdapterExecutor<TAction> implements NativeExecutor<
       correlationId: dispatch.correlationId,
       idempotencyKey: dispatch.idempotencyKey,
       observedAt: this.clock().toISOString(),
+      authority: dispatch.authority,
+      target: dispatch.target,
+      startedAt: dispatch.startedAt,
+      completedAt: dispatch.completedAt,
     });
     const observation: AdapterObservation = {
       record,
@@ -207,8 +245,17 @@ export class EffectAdapterExecutor<TAction> implements NativeExecutor<
       correlationId: dispatch.correlationId,
     };
     const evidence = this.evidenceOf(record, dispatch.correlationId);
+    // The provider's reference rides on every observation, whatever the
+    // outcome, for the runner to journal and hand back to `reconcile`.
+    const providerReference = record.providerReference;
     if (dispatch.indeterminate !== null) {
-      return { status: "INDETERMINATE", reason: null, result: observation, evidence };
+      return {
+        status: "INDETERMINATE",
+        reason: null,
+        result: observation,
+        evidence,
+        providerReference,
+      };
     }
     if (record.outcome === "FAILED") {
       return {
@@ -216,15 +263,100 @@ export class EffectAdapterExecutor<TAction> implements NativeExecutor<
         reason: record.reasonCodes[0] ?? "PROVIDER_REFUSED",
         result: observation,
         evidence,
+        providerReference,
       };
     }
-    return { status: "COMMITTED", reason: null, result: observation, evidence };
+    return {
+      status: "COMMITTED",
+      reason: null,
+      result: observation,
+      evidence,
+      providerReference,
+      ...(dispatch.result?.confirmation === "PENDING" ? { confirmation: "PENDING" as const } : {}),
+    };
+  }
+
+  /** The adapter's confirmation window, when it declares one and implements `confirm`. */
+  public get confirmation(): ConfirmationCapability | undefined {
+    const adapter = this.options.adapter;
+    return adapter.confirm === undefined ? undefined : adapter.confirmation;
   }
 
   /**
-   * The adapter's read-only lookup. Absence of an error is not success: only
-   * a read-back whose projection matches what was authorised completes a
-   * reconciliation.
+   * The adapter's read-only look at the provider's later evidence of a
+   * commit. An answer is the effect record again, built from the read-back
+   * against what was authorised and naming the claim the commit was made
+   * under (the grant as binding and claim, the nonce by its digest): only a
+   * read-back whose projection matches confirms, and one that does not
+   * leaves the confirmation pending, because a mismatch is not evidence the
+   * effect happened. A refusal is evidence it did not.
+   */
+  public async confirm(context: ConfirmContext): Promise<ConfirmResult<AdapterObservation>> {
+    const adapter = this.options.adapter;
+    if (adapter.confirm === undefined) return { status: "PENDING" };
+    const prepared = this.effectOf(
+      context.prepared,
+      context.prepared.proposal.parameters as unknown as TAction,
+    );
+    const answer = await adapter.confirm({
+      idempotencyKey: context.idempotencyKey,
+      providerReference: providerReferenceOf(context.providerReference),
+      intentHash: context.intent.intentHash,
+      prepared,
+      attempt: context.attempt,
+      committedAt: context.committedAt,
+      deadlineAt: context.deadlineAt,
+    });
+    if (answer.status === "PENDING") {
+      return {
+        status: "PENDING",
+        ...(answer.nextCheckAt === undefined ? {} : { nextCheckAt: answer.nextCheckAt }),
+      };
+    }
+    const result = answer.result ?? null;
+    const correlationId = context.intent.intent.intentId;
+    if (result === null) {
+      return {
+        status: "FAILED",
+        reason: answer.status === "FAILED" ? (answer.reason ?? null) : null,
+      };
+    }
+    const observed = adapter.observeEffect(result, prepared);
+    const downstream = context.intent.intent.downstreamTarget;
+    const record = buildEffectRecord({
+      prepared,
+      result: { ...result, observed },
+      observer: this.observer,
+      correlationId,
+      idempotencyKey: context.idempotencyKey,
+      observedAt: this.clock().toISOString(),
+      authority: context.authorization,
+      target: `${downstream.system}:${downstream.operation}`,
+      startedAt: context.authorization.claimedAt ?? context.committedAt,
+      completedAt: context.committedAt,
+    });
+    const observation: AdapterObservation = { record, indeterminate: null, correlationId };
+    const evidence = this.evidenceOf(record, correlationId);
+    if (answer.status === "FAILED") {
+      return {
+        status: "FAILED",
+        reason: answer.reason ?? record.reasonCodes[0] ?? null,
+        evidence,
+        result: observation,
+      };
+    }
+    if (record.comparison !== "MATCH") return { status: "PENDING" };
+    return { status: "CONFIRMED", evidence, result: observation };
+  }
+
+  /**
+   * The adapter's read-only lookup, by the provider's own reference when the
+   * attempt's answer carried one (BEAP-L3-EFF-24), else by the idempotency
+   * key. Absence of an error is not success: only a read-back whose
+   * projection matches what was authorised completes a reconciliation, and
+   * only one whose grant the caller named, because evidence of an effect
+   * must name the one claim it belongs to (BEAP-L3-EFF-03); without it the
+   * answer stays `UNKNOWN`.
    */
   public async reconcile(context: ReconcileContext): Promise<ReconcileResult<AdapterObservation>> {
     const prepared = this.effectOf(
@@ -233,20 +365,30 @@ export class EffectAdapterExecutor<TAction> implements NativeExecutor<
     );
     const answer = await this.options.adapter.reconcile({
       idempotencyKey: context.idempotencyKey,
-      providerReference: context.providerReference,
+      providerReference: providerReferenceOf(context.providerReference),
       intentHash: context.intent.intentHash,
       prepared,
     });
     if (answer.status !== "COMPLETED") return { status: answer.status };
+    const authority = context.authorization;
+    if (authority === undefined) return { status: "UNKNOWN" };
     const observed = this.options.adapter.observeEffect(answer.result, prepared);
     const correlationId = context.intent.intent.intentId;
+    const observedAt = this.clock().toISOString();
+    const downstream = context.intent.intent.downstreamTarget;
     const record = buildEffectRecord({
       prepared,
       result: { ...answer.result, observed },
       observer: this.observer,
       correlationId,
       idempotencyKey: context.idempotencyKey,
-      observedAt: this.clock().toISOString(),
+      observedAt,
+      authority,
+      target: `${downstream.system}:${downstream.operation}`,
+      // The attempt began at its claim, when the record says; when the
+      // provider completed it, a lookup after the fact cannot say.
+      startedAt: authority.claimedAt ?? observedAt,
+      completedAt: null,
     });
     if (record.comparison !== "MATCH") return { status: "UNKNOWN" };
     return {

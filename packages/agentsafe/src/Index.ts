@@ -26,6 +26,21 @@ export {
   type ExecutorHandlerOptions,
 } from "./adapters/AdapterActionHandler.js";
 export {
+  dispatchActionHandler,
+  preparedOf,
+  type DispatchHandlerOptions,
+  type RegistryAction,
+} from "./adapters/DispatchActionHandler.js";
+export {
+  HttpForwardExecutor,
+  httpOutcomeOf,
+  type HttpAnswer,
+  type HttpForwardAction,
+  type HttpForwardExecutorOptions,
+  type HttpForwardReceipt,
+  type StagedHttpRequest,
+} from "./adapters/http/HttpForwardExecutor.js";
+export {
   EffectAdapterExecutor,
   type ActionDescription,
   type AdapterDispatchReceipt,
@@ -179,6 +194,12 @@ export {
   type McpTool,
 } from "./adapters/mcp/McpGuard.js";
 export {
+  MCP_TOOL_PLATFORM,
+  McpToolExecutor,
+  type HeldInvocation,
+  type McpToolReceipt,
+} from "./adapters/mcp/McpToolExecutor.js";
+export {
   IssuerSubjectVerifier,
   SubjectSessions,
   type SessionRefusal,
@@ -279,7 +300,9 @@ export {
 } from "./egress/GuardedFetch.js";
 export {
   FORWARD_REQUEST_ACTION,
+  FORWARD_REQUEST_PLATFORM,
   REGISTERED_ACTIONS,
+  forwardRequestExecutor,
   forwardRequestHandlers,
   registerHandlers,
   type DownstreamResult,
@@ -400,9 +423,15 @@ export {
   JournalError,
   JournalRecordSchema,
   authorizationsFrom,
+  confirmationFrom,
+  confirmationsFrom,
   openAttemptsFrom,
+  pendingConfirmationsFrom,
+  type ConfirmationItem,
   type DispatchedAuthorization,
+  type EffectConfirmationStatus,
   type ExecutionJournal,
+  type JournaledConfirmation,
   type JournalRecord,
   type JournalRecordKind,
   type OpenAttempt,
@@ -632,6 +661,23 @@ export {
 export { DockerProvenanceProvider } from "./provenance/DockerProvenanceProvider.js";
 export { KubernetesProvenanceProvider } from "./provenance/KubernetesProvenanceProvider.js";
 export { NoneProvenanceProvider } from "./provenance/NoneProvenanceProvider.js";
+export type { GuardrailContent, GuardrailProvider } from "./guardrail/GuardrailProvider.js";
+export {
+  DEFAULT_GUARDRAIL_MAX_CHARS,
+  DEFAULT_GUARDRAIL_TIMEOUT_MS,
+  GuardrailCheck,
+  MAX_GUARDRAIL_MAX_CHARS,
+  MAX_GUARDRAIL_TIMEOUT_MS,
+  type GuardrailCheckOptions,
+} from "./guardrail/GuardrailCheck.js";
+export { GuardrailText } from "./guardrail/GuardrailContent.js";
+export {
+  BedrockGuardrailProvider,
+  type ApplyGuardrailInput,
+  type ApplyGuardrailOutput,
+  type BedrockGuardrailClient,
+  type BedrockGuardrailOptions,
+} from "./guardrail/BedrockGuardrailProvider.js";
 export { StaticProvenanceProvider } from "./provenance/StaticProvenanceProvider.js";
 export {
   BOUNDARY_CONFORMANCE,
@@ -663,8 +709,10 @@ export {
   type DemoPolicyRequest,
 } from "./gateway/DemoAuthority.js";
 export {
+  GATEWAY_FORWARD_PLATFORM,
   HttpActionParametersSchema,
   RequestHolder,
+  gatewayForwardExecutor,
   httpForwardHandler,
   registerHttpActions,
   type ForwardOutcome,

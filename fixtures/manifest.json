@@ -519,6 +519,12 @@
       "containsCustomerData": false
     },
     {
+      "path": "packages/agentsafe/test/adapters/EffectAdapterConfirmation.test.ts",
+      "family": "Unit-test fixture",
+      "source": "synthetic",
+      "containsCustomerData": false
+    },
+    {
       "path": "packages/agentsafe/test/adapters/EffectAwareGrantVerifier.test.ts",
       "family": "Unit-test fixture",
       "source": "synthetic",
@@ -663,7 +669,19 @@
       "containsCustomerData": false
     },
     {
+      "path": "packages/agentsafe/test/adapters/mcp/McpToolExecutor.test.ts",
+      "family": "Unit-test fixture",
+      "source": "synthetic",
+      "containsCustomerData": false
+    },
+    {
       "path": "packages/agentsafe/test/adapters/mcp/McpToolProfile.test.ts",
+      "family": "Unit-test fixture",
+      "source": "synthetic",
+      "containsCustomerData": false
+    },
+    {
+      "path": "packages/agentsafe/test/adapters/http/HttpForwardExecutor.test.ts",
       "family": "Unit-test fixture",
       "source": "synthetic",
       "containsCustomerData": false
@@ -1557,6 +1575,12 @@
       "containsCustomerData": false
     },
     {
+      "path": "packages/agentsafe/test/support/BeapSchema.ts",
+      "family": "Unit-test fixture",
+      "source": "synthetic",
+      "containsCustomerData": false
+    },
+    {
       "path": "packages/agentsafe/test/support/CardOutcomeFacts.ts",
       "family": "Unit-test fixture",
       "source": "synthetic",
@@ -1833,6 +1857,18 @@
       "containsCustomerData": false
     },
     {
+      "path": "packages/pipeline/test/execution/BatchOutcome.test.ts",
+      "family": "Unit-test fixture",
+      "source": "synthetic",
+      "containsCustomerData": false
+    },
+    {
+      "path": "packages/pipeline/test/execution/ExecutionConfirmation.test.ts",
+      "family": "Unit-test fixture",
+      "source": "synthetic",
+      "containsCustomerData": false
+    },
+    {
       "path": "packages/pipeline/test/execution/ExecutionDeadline.test.ts",
       "family": "Unit-test fixture",
       "source": "synthetic",
@@ -1852,6 +1888,12 @@
     },
     {
       "path": "packages/pipeline/test/execution/GovernedExecutionRunner.test.ts",
+      "family": "Unit-test fixture",
+      "source": "synthetic",
+      "containsCustomerData": false
+    },
+    {
+      "path": "packages/pipeline/test/execution/GovernedExecutionRunnerConfirmation.test.ts",
       "family": "Unit-test fixture",
       "source": "synthetic",
       "containsCustomerData": false
@@ -2176,6 +2218,30 @@
     },
     {
       "path": "packages/agentsafe/test/support/ExposureLedgerDouble.ts",
+      "family": "Unit-test fixture",
+      "source": "synthetic",
+      "containsCustomerData": false
+    },
+    {
+      "path": "packages/agentsafe/test/gateway/GuardrailGateway.test.ts",
+      "family": "Unit-test fixture",
+      "source": "synthetic",
+      "containsCustomerData": false
+    },
+    {
+      "path": "packages/agentsafe/test/guardrail/Guardrail.test.ts",
+      "family": "Unit-test fixture",
+      "source": "synthetic",
+      "containsCustomerData": false
+    },
+    {
+      "path": "packages/pipeline/test/intent/GuardrailSignal.test.ts",
+      "family": "Unit-test fixture",
+      "source": "synthetic",
+      "containsCustomerData": false
+    },
+    {
+      "path": "packages/agentsafe/test/service/GuardrailExecutor.test.ts",
       "family": "Unit-test fixture",
       "source": "synthetic",
       "containsCustomerData": false

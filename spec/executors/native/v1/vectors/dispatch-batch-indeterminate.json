@@ -1,0 +1,42 @@
+{
+  "description": "A batch with one item nobody can account for is an action nobody can account for, whatever the others did: UNKNOWN_AFTER_DISPATCH, reconciled whole, never retried.",
+  "contract": "agent-safe.executors.native/1",
+  "style": "dispatch",
+  "posture": "STRICT",
+  "decision": {
+    "verdict": "ALLOW",
+    "fail_closed": false
+  },
+  "steps": [
+    {
+      "op": "run",
+      "write": "COMMIT",
+      "items": [
+        {
+          "key": "line-1",
+          "write": "COMMIT"
+        },
+        {
+          "key": "line-2",
+          "write": "INDETERMINATE"
+        }
+      ],
+      "expect": {
+        "outcome": "UNKNOWN_AFTER_DISPATCH",
+        "executed": null,
+        "batch": "INDETERMINATE",
+        "finalized": "INDETERMINATE",
+        "writes": 1
+      }
+    },
+    {
+      "op": "reconcile",
+      "answer": "COMPLETED",
+      "expect": {
+        "outcome": "COMPLETED",
+        "executed": true,
+        "writes": 1
+      }
+    }
+  ]
+}

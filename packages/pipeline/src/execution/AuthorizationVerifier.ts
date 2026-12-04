@@ -44,6 +44,25 @@ export interface VerifiedAuthorization {
    * claimed. Absent when the authority predates it.
    */
   readonly claimAttestation?: string;
+  /**
+   * When the authority validated the claim, as it stated it
+   * (`claim_validated_at`). Evidence only: absent when the authority did not
+   * say, and nothing is decided by it.
+   */
+  readonly claimedAt?: string;
+  /**
+   * The digest of the execution binding the grant carries
+   * (`execution_binding_digest`), when the grant names one. Evidence only:
+   * an effect record names the binding its attempt was made under with it.
+   */
+  readonly bindingDigest?: string;
+  /**
+   * SHA-256 over the grant's single-use execution nonce, when the grant
+   * carries one: the nonce itself never leaves the verifier, and an effect
+   * record names the claim it belongs to by this digest (BEAP v1.0
+   * `authority_claim.nonce_digest`). Evidence only.
+   */
+  readonly nonceDigest?: string;
 }
 
 /** Outcome of the downstream attempt reported to the authority after a claimed grant. */
@@ -139,6 +158,13 @@ export interface AuthorizationFinalizationInput {
    * for the authority to refuse a finalization it would otherwise record.
    */
   readonly effectReceipt?: string;
+  /**
+   * True on a `COMMITTED` finalization whose evidence is still to come: the
+   * runner will report how the platform's later evidence settled it through
+   * `reconcile`, so a verifier that holds claims keeps this one for it, as it
+   * keeps an `INDETERMINATE` one. Absent everywhere else.
+   */
+  readonly confirmationPending?: boolean;
 }
 
 export interface AuthorizationVerifier {
@@ -167,14 +193,19 @@ export interface AuthorizationVerifier {
   adoptClaim?(authorization: VerifiedAuthorization, material: JsonObject): boolean;
   /**
    * Reports how an attempt finalized `INDETERMINATE` resolved, once a
-   * reconciliation proved it. Like finalization it is evidence, never
+   * reconciliation proved it, or how the platform's later evidence settled a
+   * commit finalized while its evidence was still to come. Like finalization it is evidence, never
    * authority: it must not retry a side effect, must not throw, and never
    * reopens the grant. Absent on a verifier with no reconciliation contract.
    */
   reconcile?(input: AuthorizationReconciliationInput): Promise<"RECORDED" | "PENDING">;
 }
 
-/** What a proven reconciliation reports for an authorization finalized `INDETERMINATE`. */
+/**
+ * What a proven reconciliation reports for an authorization finalized
+ * `INDETERMINATE`, or a settled confirmation for one finalized `COMMITTED`
+ * with its evidence still to come.
+ */
 export interface AuthorizationReconciliationInput {
   readonly captured: CapturedIntent;
   readonly authorization: VerifiedAuthorization;
@@ -277,6 +308,10 @@ const ClaimResponseSchema = z.looseObject({
         .max(200)
         .nullish()
         .catch(undefined),
+      // Evidence the effect record names the binding and the claim by. Like
+      // the digests above, unreadable is absent: none of it authorizes.
+      execution_binding_digest: sha256Digest.nullish().catch(undefined),
+      execution_nonce: z.string().min(1).max(500).nullish().catch(undefined),
     }),
     jti: boundedIdentifier,
     iat: z.number().int(),
@@ -285,6 +320,7 @@ const ClaimResponseSchema = z.looseObject({
   }),
   claim_token: z.string().regex(CLAIM_TOKEN_PATTERN).nullable().optional(),
   claim_lease_expires_at: z.string().datetime().nullable().optional(),
+  claim_validated_at: z.string().datetime().nullish().catch(undefined),
   // A compact JWS or nothing. This package never verifies it: it is not the
   // audience, the downstream is. An unreadable value is treated as absent
   // rather than refused, because the grant it rides with is what authorizes.
@@ -318,7 +354,11 @@ const FinalizeResponseSchema = z.looseObject({
 const MAX_RECEIPT_LENGTH = 20_000;
 
 const MAX_RESPONSE_BYTES = 100 * 1024;
-/** How many claims finalized `INDETERMINATE` a verifier keeps for their reconciliation. */
+/**
+ * How many claims a verifier keeps for a later report: those finalized
+ * `INDETERMINATE`, and those finalized `COMMITTED` with their evidence still
+ * to come.
+ */
 const MAX_INDETERMINATE_CLAIMS = 1_000;
 
 interface ClaimRecord {
@@ -355,7 +395,10 @@ export class DecionisGrantVerifier implements AuthorizationVerifier {
   private readonly claims = new WeakMap<VerifiedAuthorization, ClaimRecord>();
   /** The authority's own answer about an observation, keyed by the frozen authorization. */
   private readonly reports = new WeakMap<VerifiedAuthorization, AuthorityEffectReport>();
-  /** Claims finalized `INDETERMINATE`, by grant id, for the reconciliation that resolves them. */
+  /**
+   * Claims finalized `INDETERMINATE`, or `COMMITTED` with evidence still to
+   * come, by grant id, for the report that later resolves them.
+   */
   private readonly indeterminate = new Map<string, ClaimRecord>();
 
   /**
@@ -472,6 +515,12 @@ export class DecionisGrantVerifier implements AuthorizationVerifier {
       // already the outer bound this verifier checked above.
       const lease = parsed.claim_lease_expires_at;
       const attestation = parsed.claim_attestation ?? undefined;
+      // What an effect record names the claim by, when the authority said:
+      // the binding's digest, a digest of its nonce (never the nonce), and
+      // when the claim was validated.
+      const claimedAt = parsed.claim_validated_at ?? undefined;
+      const bindingDigest = claims.binding.execution_binding_digest ?? undefined;
+      const nonce = claims.binding.execution_nonce ?? undefined;
       const authorization: VerifiedAuthorization = Object.freeze({
         decisionId: claims.decision_id,
         dossierId: claims.dossier_id,
@@ -481,6 +530,13 @@ export class DecionisGrantVerifier implements AuthorizationVerifier {
         ...(typeof lease === "string" ? { leaseExpiresAt: lease } : {}),
         ...(payloadDigest === undefined ? {} : { payloadDigest }),
         ...(attestation === undefined ? {} : { claimAttestation: attestation }),
+        ...(claimedAt === undefined ? {} : { claimedAt }),
+        ...(bindingDigest === undefined ? {} : { bindingDigest }),
+        ...(nonce === undefined
+          ? {}
+          : {
+              nonceDigest: `sha256:${createHash("sha256").update(nonce, "utf8").digest("hex")}`,
+            }),
       });
       this.claims.set(authorization, {
         executionToken: decision.authorization.token,
@@ -662,9 +718,15 @@ export class DecionisGrantVerifier implements AuthorizationVerifier {
       this.claims.delete(input.authorization);
       // An attempt nobody can yet account for keeps its claim, by grant, so
       // the reconciliation that later proves it can be reported against the
-      // same claim. Bounded: the oldest is forgotten first, and a forgotten
-      // claim only means its reconciliation is reported as pending.
-      if (input.outcome === "INDETERMINATE") this.rememberIndeterminate(input.authorization, claim);
+      // same claim; so does a commit whose evidence is still to come, for the
+      // confirmation that settles it. Bounded: the oldest is forgotten first,
+      // and a forgotten claim only means its report is pending.
+      if (
+        input.outcome === "INDETERMINATE" ||
+        (input.outcome === "COMMITTED" && input.confirmationPending === true)
+      ) {
+        this.rememberIndeterminate(input.authorization, claim);
+      }
       return "RECORDED";
     } catch {
       return "PENDING";

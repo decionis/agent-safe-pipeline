@@ -14,10 +14,13 @@ import {
   JournalError,
   JournalRecordSchema,
   authorizationsFrom,
+  confirmationFrom,
   dispatchedUnderFrom,
   openAttemptsFrom,
+  pendingConfirmationsFrom,
   type DispatchedAuthorization,
   type ExecutionJournal,
+  type JournaledConfirmation,
   type JournalRecord,
   type OpenAttempt,
 } from "./ExecutionJournal.js";
@@ -90,6 +93,14 @@ export class FileExecutionJournal implements ExecutionJournal {
     idempotencyKey: string,
   ): Promise<readonly DispatchedAuthorization[]> {
     return await Promise.resolve(dispatchedUnderFrom(this.records(), idempotencyKey));
+  }
+
+  public async confirmationOf(intentId: string): Promise<JournaledConfirmation | null> {
+    return await Promise.resolve(confirmationFrom(this.records(), intentId));
+  }
+
+  public async pendingConfirmations(): Promise<readonly JournaledConfirmation[]> {
+    return await Promise.resolve(pendingConfirmationsFrom(this.records()));
   }
 
   public close(): void {

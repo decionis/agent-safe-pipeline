@@ -1,4 +1,6 @@
 import type { ExecutionFinalization } from "./AuthorizationVerifier.js";
+import type { BatchStatus } from "./BatchOutcome.js";
+import type { EffectConfirmationStatus } from "./ExecutionJournal.js";
 import type { ExecutionOutcome } from "./ExecutionOutcome.js";
 import type { AuthorityState, FailurePosture, UnavailableDisposition } from "./ExecutionPosture.js";
 import type {
@@ -50,6 +52,21 @@ export interface ExecutorEvidenceLine {
   /** What became of an action nobody could decide; null when the authority decided. */
   readonly disposition: UnavailableDisposition | null;
   readonly finalization: ExecutionFinalization | null;
+  /**
+   * Where the platform's later evidence of a commit stands (§3.3): `PENDING`
+   * on the run that committed and on a check that left it waiting, or how a
+   * check settled it. Absent when the commit awaited no evidence.
+   */
+  readonly confirmation?: EffectConfirmationStatus;
+  /** How many items ended each way, when the action reported its items (§3.4). */
+  readonly batch?: {
+    readonly status: BatchStatus;
+    readonly items: number;
+    readonly committed: number;
+    readonly failed: number;
+    readonly indeterminate: number;
+    readonly skipped: number;
+  };
   readonly duration_ms: number;
   readonly scope: {
     readonly org_id: string;
