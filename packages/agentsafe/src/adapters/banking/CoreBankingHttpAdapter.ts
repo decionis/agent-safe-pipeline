@@ -118,9 +118,13 @@ export class CoreBankingHttpAdapter implements BankingTransport {
     }
     const status = parsed.status.toUpperCase();
     const responseDigest = CoreBankingHttpAdapter.materialDigest(parsed);
+    // A readable answer whose status says neither yes nor no still names
+    // the provider's own reference for the attempt, when it gave one: the
+    // key a reconciliation looks the attempt up by.
+    const reference = parsed.reference ?? null;
     if (!response.ok) {
       if (!REFUSED.has(status)) {
-        throw new IndeterminateOutcome("PROVIDER_STATUS_UNKNOWN", status, receipt);
+        throw new IndeterminateOutcome("PROVIDER_STATUS_UNKNOWN", status, receipt, reference);
       }
       return {
         status: "FAILED",
@@ -167,7 +171,7 @@ export class CoreBankingHttpAdapter implements BankingTransport {
         receipt,
       };
     }
-    throw new IndeterminateOutcome("PROVIDER_STATUS_UNKNOWN", status, receipt);
+    throw new IndeterminateOutcome("PROVIDER_STATUS_UNKNOWN", status, receipt, reference);
   }
 
   public async reconcile(context: AdapterReconciliation): Promise<ProviderReconciliationResult> {

@@ -21,7 +21,12 @@ import type {
   VerifiedAuthorization,
 } from "./AuthorizationVerifier.js";
 import { dispatchBudgetMs, MonotonicDeadline } from "./ExecutionDeadline.js";
-import { JournalError, type ExecutionJournal, type JournalRecord } from "./ExecutionJournal.js";
+import {
+  JournalError,
+  type DispatchedAuthorization,
+  type ExecutionJournal,
+  type JournalRecord,
+} from "./ExecutionJournal.js";
 import type {
   DispatchedAttempts,
   ExecutionBlockedResult,
@@ -54,6 +59,7 @@ import {
 } from "./ExecutorEvidence.js";
 import {
   NATIVE_EXECUTOR_CONTRACT,
+  providerReferenceOf,
   type EffectObservation,
   type ExecutionPermit,
   type ExecutorScope,
@@ -403,7 +409,11 @@ export class GovernedExecutionRunner {
             observed as EffectObservation<TResult>,
             startedAt,
           );
-    await this.close(captured, result);
+    await this.close(
+      captured,
+      result,
+      observed instanceof NotDispatched ? null : providerReferenceOf(observed.providerReference),
+    );
     await this.emit(executor, context, "RUN", captured, decision, result, startedAt);
     return result;
   }
@@ -631,6 +641,7 @@ export class GovernedExecutionRunner {
           }
         : {}),
     };
+    const providerReference = providerReferenceOf(observation.providerReference);
     await this.appendQuietly({
       record: "ATTEMPT_CLOSED",
       at: new Date(this.clock()).toISOString(),
@@ -639,6 +650,7 @@ export class GovernedExecutionRunner {
       outcome,
       executed: settlement.executed,
       finalization,
+      ...(providerReference === null ? {} : { provider_reference: providerReference }),
     });
     await this.emitLine(state.executor, state, {
       stage: "SETTLEMENT",
@@ -692,6 +704,11 @@ export class GovernedExecutionRunner {
       }
       authority = "AUTHORITATIVE";
     }
+    // What this runner's journal remembers of the attempt beyond the
+    // binding: the platform's own reference for it, when the answer carried
+    // one, which is the authoritative key for the lookup (BEAP-L3-EFF-24).
+    // A caller's recovery reference never supplies it.
+    const dispatched = await this.dispatchedRecord(captured, recovery);
     const authorization = GovernedExecutionRunner.authorizationFrom(recovery);
     const prepared = await executor.prepare(request.action, scope);
     const reconciliation = await executor.reconcile({
@@ -699,7 +716,8 @@ export class GovernedExecutionRunner {
       prepared,
       idempotencyKey: recovery.idempotencyKey,
       scope,
-      providerReference: null,
+      providerReference: providerReferenceOf(dispatched?.providerReference),
+      authorization,
     });
     const context: ExecutionContext = { executor, action: request.action, scope, prepared };
     if (reconciliation.status === "COMPLETED") {
@@ -1097,6 +1115,7 @@ export class GovernedExecutionRunner {
     const idempotencyKey = captured.intent.idempotencyKey;
     let dispatched = false;
     let signedReceipt: string | null = null;
+    let providerReference: string | null = null;
     const dispatch: ProviderDispatch = Object.freeze({
       idempotencyKey,
       run: async <T>(operation: (key: string) => Promise<T> | T): Promise<T> => {
@@ -1110,12 +1129,18 @@ export class GovernedExecutionRunner {
         if (!dispatched) throw new Error("PROVIDER_RECEIPT_BEFORE_DISPATCH");
         signedReceipt = token;
       },
+      reference: (reference: string): void => {
+        // Stryker disable next-line StringLiteral: caught below as an error before the dispatch; its text is never read.
+        if (!dispatched) throw new Error("PROVIDER_REFERENCE_BEFORE_DISPATCH");
+        providerReference = providerReferenceOf(reference) ?? providerReference;
+      },
     });
     const unknown = (): EffectObservation => ({
       status: "INDETERMINATE",
       reason: null,
       result: null,
       signedReceipt,
+      providerReference,
     });
     let effect: Awaited<ReturnType<AnyExecutor["execute"]>>;
     try {
@@ -1131,7 +1156,13 @@ export class GovernedExecutionRunner {
       });
     } catch (error) {
       if (dispatched && error instanceof ProviderRefusal) {
-        return { status: "FAILED", reason: error.reason, result: null, signedReceipt };
+        return {
+          status: "FAILED",
+          reason: error.reason,
+          result: null,
+          signedReceipt,
+          providerReference,
+        };
       }
       if (dispatched) return unknown();
       return new NotDispatched(error instanceof PreDispatchRefusal ? error.code : undefined);
@@ -1153,6 +1184,7 @@ export class GovernedExecutionRunner {
       return {
         ...observation,
         signedReceipt: observation.signedReceipt ?? effect.signedReceipt ?? signedReceipt,
+        providerReference: providerReferenceOf(observation.providerReference) ?? providerReference,
       };
     } catch {
       return unknown();
@@ -1614,8 +1646,17 @@ export class GovernedExecutionRunner {
     return this.audit === undefined ? true : await this.audit.record(input);
   }
 
-  /** Closes the attempt in the journal; the outcome is already final, so a failure is left to the reconciler. */
-  private async close(captured: CapturedIntent, result: Concluded): Promise<void> {
+  /**
+   * Closes the attempt in the journal; the outcome is already final, so a
+   * failure is left to the reconciler. The platform's reference for the
+   * attempt is recorded when its answer carried one, and only then, so a
+   * closing record without one is what it always was.
+   */
+  private async close(
+    captured: CapturedIntent,
+    result: Concluded,
+    providerReference: string | null = null,
+  ): Promise<void> {
     const summary = GovernedExecutionRunner.summaryOf(result);
     await this.appendQuietly({
       record: "ATTEMPT_CLOSED",
@@ -1625,7 +1666,32 @@ export class GovernedExecutionRunner {
       outcome: result.outcome,
       executed: summary.executed,
       finalization: summary.finalization,
+      ...(providerReference === null ? {} : { provider_reference: providerReference }),
     });
+  }
+
+  /**
+   * The journal's record of the attempt a recovery reference names, matched
+   * on every field of the binding, or null: no journal, no such attempt, or
+   * a journal that cannot be read, none of which may stop a read-only
+   * reconciliation that was already admitted.
+   */
+  private async dispatchedRecord(
+    captured: CapturedIntent,
+    recovery: ExecutionRecoveryReference,
+  ): Promise<DispatchedAuthorization | null> {
+    // Stryker disable next-line ConditionalExpression: without a journal the read below throws inside the try and answers null; the guard only saves the attempt.
+    if (this.journal === null) return null;
+    try {
+      const recorded = await this.journal.authorizationsOf(captured.intent.intentId);
+      return (
+        [...recorded]
+          .reverse()
+          .find((candidate) => GovernedExecutionRunner.sameBinding(candidate, recovery)) ?? null
+      );
+    } catch /* Stryker disable next-line BlockStatement: the only caller reads the answer through optional chaining, so an empty catch's undefined is the same as null. */ {
+      return null;
+    }
   }
 
   private async appendQuietly(record: JournalRecord): Promise<void> {
@@ -1840,7 +1906,10 @@ export class GovernedExecutionRunner {
   }
 
   private static sameBinding(
-    recorded: VerifiedAuthorization,
+    recorded: Pick<
+      VerifiedAuthorization,
+      "decisionId" | "dossierId" | "grantId" | "intentHash" | "expiresAt"
+    >,
     recovery: ExecutionRecoveryReference,
   ): boolean {
     return (

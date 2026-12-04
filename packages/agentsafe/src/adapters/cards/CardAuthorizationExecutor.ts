@@ -10,7 +10,7 @@ import type {
   PreparedAction,
   ReconcileResult,
 } from "@decionis/agent-safe-pipeline";
-import { authorityEffectEvidence } from "../EffectEvidenceBuilder.js";
+import { authorityEffectEvidence, type EvidenceAuthority } from "../EffectEvidenceBuilder.js";
 import type { RegisteredEffect } from "../EffectEvidenceRegister.js";
 import { cardResultRecord, prepareCardPurchase } from "./CardEffect.js";
 import {
@@ -37,6 +37,8 @@ export interface CardAuthorizationReceipt {
   readonly leaseExpired: boolean;
   readonly correlationId: string;
   readonly idempotencyKey: string;
+  /** The grant the permit stood for, which the effect record names its claim by. */
+  readonly authorization: EvidenceAuthority;
 }
 
 export interface CardAuthorizationExecutorOptions {
@@ -150,14 +152,17 @@ export class CardAuthorizationExecutor implements NativeExecutor<
       correlationId: receipt.correlationId,
       idempotencyKey: receipt.idempotencyKey,
       observedAt: this.clock().toISOString(),
+      authority: receipt.authorization,
     });
     const evidence: AuthorityEffectEvidence = authorityEffectEvidence(
       record,
       receipt.correlationId,
       this.observer,
     );
+    // The issuer's authorization id is its reference for the attempt.
+    const providerReference = record.providerReference;
     if (record.outcome === "INDETERMINATE") {
-      return { status: "INDETERMINATE", reason: null, result: record, evidence };
+      return { status: "INDETERMINATE", reason: null, result: record, evidence, providerReference };
     }
     if (record.outcome === "FAILED") {
       return {
@@ -165,9 +170,10 @@ export class CardAuthorizationExecutor implements NativeExecutor<
         reason: record.reasonCodes[0] ?? "ISSUER_DECLINED",
         result: record,
         evidence,
+        providerReference,
       };
     }
-    return { status: "COMMITTED", reason: null, result: record, evidence };
+    return { status: "COMMITTED", reason: null, result: record, evidence, providerReference };
   }
 
   public async reconcile(): Promise<ReconcileResult<RegisteredEffect>> {

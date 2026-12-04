@@ -155,6 +155,29 @@ the record verbatim as `effect_evidence` on the finalize request. The runner for
 native executor's `observe` returned; `SafeExecutor` never supplies one, because a registry handler
 returns none, so the runtime registers its handlers' observations with its verifier instead.
 
+### The effect record
+
+The runtime's effect adapters (banking, cards) keep a fuller record of the same observation, built
+to the BEAP v1.0 `effect-evidence.schema.json`
+([profiles/beap/v1.0](../profiles/beap/v1.0/schemas/effect-evidence.schema.json)) and held to that
+file in the runtime's tests. It names the claim the attempt was made under: the dossier and the
+decision, the grant id as both `execution_binding.binding_id` and `authority_claim.claim_id` (it is
+the only identifier the executor holds of either), and the authority's own statements about the
+claim when the verifier received them. `DecionisGrantVerifier` reports them on the
+`VerifiedAuthorization`, as evidence only, each absent when the authority did not state it:
+
+| `VerifiedAuthorization` | From the authority                           | Effect record                      |
+| ----------------------- | -------------------------------------------- | ---------------------------------- |
+| `bindingDigest`         | the grant's `execution_binding_digest`       | `execution_binding.binding_digest` |
+| `nonceDigest`           | `sha256:` over the grant's `execution_nonce` | `authority_claim.nonce_digest`     |
+| `claimedAt`             | the claim's `claim_validated_at`             | `authority_claim.claimed_at`       |
+
+The nonce itself never leaves the verifier. One the authority did not state is written as the all-zero digest, or the start of the attempt for the claim
+time, and the record says `evidence_status: INCOMPLETE`, because it cannot be represented as fully
+evidenced (BEAP-L3-EFF-42). A provider's signed receipt is not part of the profile's object: its
+comparison rides beside the record, and the record names the receipt it was weighed against by its
+SHA-256 in `confirmation.evidence_digest`.
+
 ### The drop rule
 
 Evidence is sent only when the executor can prove the authority will bind it:
@@ -358,15 +381,27 @@ permits one invocation and records the point after which an exception is ambiguo
 registry.register("refund_order", {
   parametersSchema: RefundSchema,
   execute: async ({ parameters, dispatch }) =>
-    await dispatch.run(async (idempotencyKey) => provider.refund(parameters, { idempotencyKey })),
-  reconcile: async ({ idempotencyKey }) => {
-    const existing = await provider.findRefund(idempotencyKey);
+    await dispatch.run(async (idempotencyKey) => {
+      const refund = await provider.refund(parameters, { idempotencyKey });
+      dispatch.reference?.(refund.id);
+      return refund;
+    }),
+  reconcile: async ({ idempotencyKey, providerReference }) => {
+    const existing = await provider.findRefund(providerReference ?? idempotencyKey);
     if (existing) return { status: "COMPLETED", result: existing };
     if (await provider.provesNoRefund(idempotencyKey)) return { status: "NOT_EXECUTED" };
     return { status: "UNKNOWN" };
   },
 });
 ```
+
+When the provider's answer names its own reference for the attempt (a transaction id, a feed id),
+hand it to `dispatch.reference` inside `dispatch.run`, whatever the answer said. A native executor
+returns it as `providerReference` on its observation instead. The runner records it on the
+attempt's closing journal record (`provider_reference`, written only when there is one) and hands
+it back to `reconcile` as `providerReference`, because a lookup by the provider's own reference is
+the authoritative one (BEAP-L3-EFF-24). It is `null` when the provider gave none, or when the runner
+has no journal to remember it in.
 
 The handler is trusted code. Calling the provider outside `dispatch.run`, using a different
 idempotency key, or initiating a side effect from `reconcile` violates the trust boundary. Neither
@@ -393,6 +428,11 @@ A proven answer (`COMPLETED`, or proof that nothing happened) is reported to the
 result, and one that cannot be delivered is `PENDING`. `DecionisGrantVerifier` keeps the claim of
 an attempt it finalized `INDETERMINATE` (bounded, oldest first) so the report can name it;
 `SafeExecutor` makes no report, exactly as before the runner.
+
+`reconcile` is also told the grant the runner's record confirms the attempt was dispatched under, as
+`authorization`, so an effect record of the answer names the claim it belongs to. An effect
+adapter's reconciliation completes only when it is told: evidence that names no claim is evidence
+of none (BEAP-L3-EFF-03), so without the grant a matching read-back stays `UNKNOWN`.
 
 Reconciliation is a provider lookup, not authorization. It may return the original completed
 result, prove that no action occurred, or remain unknown. Concurrent reconciliation calls for the

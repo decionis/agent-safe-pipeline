@@ -63,12 +63,16 @@ export type ObservationMethod =
  * A provider can answer an indeterminate status with its signed receipt of
  * the effect all the same. `receipt` carries it to the finalization, where
  * the authority verifies it, instead of it being dropped with the answer.
+ * An answer the adapter could read far enough to find the provider's own
+ * reference for the attempt carries that too, in `providerReference`, so a
+ * later reconciliation can look the attempt up by it.
  */
 export class IndeterminateOutcome extends Error {
   public constructor(
     public readonly reason: string,
     public readonly providerStatus: string | null = null,
     public readonly receipt: string | null = null,
+    public readonly providerReference: string | null = null,
   ) {
     super(reason);
     this.name = "IndeterminateOutcome";

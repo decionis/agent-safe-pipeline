@@ -118,7 +118,16 @@ describe("the journal's record contract", () => {
         "expires_at",
         "request_digest",
       ],
-      ["record", "at", "intent_id", "intent_hash", "outcome", "executed", "finalization"],
+      [
+        "record",
+        "at",
+        "intent_id",
+        "intent_hash",
+        "outcome",
+        "executed",
+        "finalization",
+        "provider_reference",
+      ],
       ["record", "at", "intent_id", "intent_hash", "status", "source"],
     ]);
   });
@@ -309,6 +318,32 @@ describe("the authorizations an intent was dispatched under", () => {
         "intent-1",
       ),
     ).toEqual([binding]);
+  });
+
+  it("adds the provider's reference from the record that closed the attempt, and reads an older record as none", () => {
+    const referenced = { ...closed(), provider_reference: "fixture_txn_1" } as JournalRecord;
+    expect(JournalRecordSchema.parse(referenced)).toEqual(referenced);
+    // A record written before the field existed, and one with no reference,
+    // are the same record: the field is written only when there is one.
+    expect(JournalRecordSchema.parse(closed())).not.toHaveProperty("provider_reference");
+    for (const invalid of ["", "r".repeat(501), null, 7]) {
+      expect(
+        JournalRecordSchema.safeParse({ ...closed(), provider_reference: invalid }).success,
+      ).toBe(false);
+    }
+    expect(authorizationsFrom([opened(), claimed(), referenced], "intent-1")).toEqual([
+      { ...binding, providerReference: "fixture_txn_1" },
+    ]);
+    expect(authorizationsFrom([opened(), claimed(), closed()], "intent-1")).toEqual([binding]);
+    // A closing record for another intent hash names another attempt's reference.
+    expect(
+      authorizationsFrom(
+        [opened(), claimed(), { ...referenced, intent_hash: OTHER } as JournalRecord],
+        "intent-1",
+      ),
+    ).toEqual([binding]);
+    // A reference before any claim belongs to no dispatched attempt.
+    expect(authorizationsFrom([opened(), referenced, claimed()], "intent-1")).toEqual([binding]);
   });
 
   it("has nothing for an attempt that claimed no grant, or a claim no attempt opened", () => {

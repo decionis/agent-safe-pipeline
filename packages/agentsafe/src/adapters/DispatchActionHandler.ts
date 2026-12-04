@@ -6,7 +6,9 @@ import {
   PreDispatchRefusal,
   ProviderRefusal,
   dispatchBudgetMs,
+  providerReferenceOf,
   type ActionHandler,
+  type ActionReconciliationContext,
   type CapturedIntent,
   type JsonObject,
   type NativeExecutor,
@@ -77,6 +79,11 @@ const GRANT_ONLY_BUDGET_MS = 2_147_483_647;
  * - `INDETERMINATE` is an `IndeterminateOutcome` carrying the signed receipt,
  *   which the registry reports as unknown after dispatch.
  *
+ * The provider's reference the executor observed, whatever the status, goes
+ * to the registry's record of the attempt through `dispatch.reference`, and a
+ * reconciliation hands the reference and the grant the caller's record
+ * confirms back to the executor's `reconcile`.
+ *
  * Anything the executor throws is re-raised unchanged: before the dispatch it
  * is a failure before dispatch, after it an unknown outcome, exactly as the
  * registry's dispatch tracking already decides.
@@ -109,6 +116,8 @@ export function dispatchActionHandler<TParameters, TReceipt, TResult>(
     }
     if (effect.kind !== "DISPATCHED") throw new Error("EXECUTOR_EFFECT_NOT_DISPATCH");
     const observation = await executor.observe(effect, prepared);
+    const reference = providerReferenceOf(observation.providerReference);
+    if (reference !== null) dispatch.reference?.(reference);
     if (observation.status === "COMMITTED") return observation.result as TResult;
     if (observation.status === "FAILED") {
       throw new ProviderRefusal(observation.reason ?? "PROVIDER_REFUSED");
@@ -117,6 +126,7 @@ export function dispatchActionHandler<TParameters, TReceipt, TResult>(
       observation.reason ?? "PROVIDER_OUTCOME_UNKNOWN",
       null,
       observation.signedReceipt ?? effect.signedReceipt ?? null,
+      reference,
     );
   };
 
@@ -124,17 +134,16 @@ export function dispatchActionHandler<TParameters, TReceipt, TResult>(
     intent,
     parameters,
     idempotencyKey,
-  }: {
-    readonly intent: CapturedIntent;
-    readonly parameters: TParameters;
-    readonly idempotencyKey: string;
-  }): Promise<ProviderReconciliation<TResult>> => {
+    providerReference,
+    authorization,
+  }: ActionReconciliationContext<TParameters>): Promise<ProviderReconciliation<TResult>> => {
     const answer = await executor.reconcile({
       intent,
       prepared: await executor.prepare({ captured: intent, parameters }, null),
       idempotencyKey,
       scope: null,
-      providerReference: null,
+      providerReference: providerReference ?? null,
+      ...(authorization === undefined ? {} : { authorization }),
     });
     if (answer.status !== "COMPLETED") return { status: answer.status };
     return { status: "COMPLETED", result: answer.result };

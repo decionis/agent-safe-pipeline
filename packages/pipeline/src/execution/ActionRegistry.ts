@@ -1,6 +1,7 @@
 import type { z } from "zod";
 import type { CapturedIntent } from "../intent/ExecutionIntent.js";
 import type { VerifiedAuthorization } from "./AuthorizationVerifier.js";
+import { providerReferenceOf } from "./NativeExecutor.js";
 
 export interface ActionExecutionContext<TParameters> {
   readonly intent: CapturedIntent;
@@ -25,12 +26,31 @@ export interface ProviderDispatch {
    * the dispatch describes nothing.
    */
   receipt(token: string): void;
+  /**
+   * The provider's own reference for the attempt, when its answer carried
+   * one, whatever it said: kept with the attempt so a later reconciliation
+   * can look the attempt up by it (BEAP-L3-EFF-24). Like `receipt`, only
+   * meaningful inside `run`; a value that is not a non-empty string of at
+   * most 500 characters is ignored. Optional, so a dispatch built before it
+   * existed is still one.
+   */
+  reference?(providerReference: string): void;
 }
 
 export interface ActionReconciliationContext<TParameters> {
   readonly intent: CapturedIntent;
   readonly parameters: TParameters;
   readonly idempotencyKey: string;
+  /** The provider's reference for the attempt, when the attempt's answer carried one. */
+  readonly providerReference?: string | null;
+  /** The grant the attempt was dispatched under, when the caller's record confirms it. */
+  readonly authorization?: VerifiedAuthorization;
+}
+
+/** What a reconciliation knows about the attempt beyond its intent and key. */
+export interface ReconciliationHints {
+  readonly providerReference?: string | null;
+  readonly authorization?: VerifiedAuthorization;
 }
 
 export type ProviderReconciliation<TResult> =
@@ -62,7 +82,13 @@ export interface RegisteredActionDescription {
 }
 
 export type ActionExecutionAttempt =
-  | { readonly status: "COMPLETED"; readonly result: unknown; readonly receipt: string | null }
+  | {
+      readonly status: "COMPLETED";
+      readonly result: unknown;
+      readonly receipt: string | null;
+      /** The provider's reference the handler reported through `dispatch.reference`, if any. */
+      readonly providerReference?: string | null;
+    }
   | {
       readonly status: "FAILED_BEFORE_DISPATCH";
       /** The handler's own code, when it refused with a `PreDispatchRefusal`. */
@@ -72,8 +98,13 @@ export type ActionExecutionAttempt =
       readonly status: "REFUSED_AFTER_DISPATCH";
       readonly reason: string;
       readonly receipt: string | null;
+      readonly providerReference?: string | null;
     }
-  | { readonly status: "UNKNOWN_AFTER_DISPATCH"; readonly receipt: string | null };
+  | {
+      readonly status: "UNKNOWN_AFTER_DISPATCH";
+      readonly receipt: string | null;
+      readonly providerReference?: string | null;
+    };
 
 /**
  * What a handler throws when the provider refused, definitively, after the
@@ -133,6 +164,11 @@ export class PreDispatchRefusal extends Error {
     this.name = "PreDispatchRefusal";
     this.code = safe;
   }
+}
+
+/** The provider's reference as an attempt names it: present only when there is one. */
+function referenced(providerReference: string | null): { readonly providerReference?: string } {
+  return providerReference === null ? {} : { providerReference };
 }
 
 export class ActionRegistry {
@@ -205,6 +241,7 @@ export class ActionRegistry {
     if (!result.success) throw new Error("ACTION_PARAMETERS_INVALID");
     let dispatched = false;
     let receipt: string | null = null;
+    let providerReference: string | null = null;
     const dispatch: ProviderDispatch = Object.freeze({
       idempotencyKey: captured.intent.idempotencyKey,
       run: async <TResult>(
@@ -218,37 +255,56 @@ export class ActionRegistry {
         if (!dispatched) throw new Error("PROVIDER_RECEIPT_BEFORE_DISPATCH");
         receipt = token;
       },
+      reference: (reference: string): void => {
+        if (!dispatched) throw new Error("PROVIDER_REFERENCE_BEFORE_DISPATCH");
+        providerReference = providerReferenceOf(reference) ?? providerReference;
+      },
     });
 
     try {
-      return {
-        status: "COMPLETED",
-        result: await handler.execute({
-          intent: captured,
-          parameters: result.data,
-          authorization,
-          dispatch,
-        }),
-        receipt,
-      };
+      const value = await handler.execute({
+        intent: captured,
+        parameters: result.data,
+        authorization,
+        dispatch,
+      });
+      // The reference is named only when the provider gave one, so an
+      // attempt without one reads exactly as it did before the field.
+      return { status: "COMPLETED", result: value, receipt, ...referenced(providerReference) };
     } catch (error) {
       // A refusal the provider made is only a refusal if the request reached
       // it. Before the dispatch it is a handler failure, because nothing was
       // sent for anyone to refuse. A receipt can accompany either answer
-      // after the dispatch: a provider's signed refusal is evidence too.
+      // after the dispatch: a provider's signed refusal is evidence too, and
+      // so can the provider's reference for the attempt.
       if (dispatched && error instanceof ProviderRefusal) {
-        return { status: "REFUSED_AFTER_DISPATCH", reason: error.reason, receipt };
+        return {
+          status: "REFUSED_AFTER_DISPATCH",
+          reason: error.reason,
+          receipt,
+          ...referenced(providerReference),
+        };
       }
-      if (dispatched) return { status: "UNKNOWN_AFTER_DISPATCH", receipt };
+      if (dispatched) {
+        return { status: "UNKNOWN_AFTER_DISPATCH", receipt, ...referenced(providerReference) };
+      }
       return error instanceof PreDispatchRefusal
         ? { status: "FAILED_BEFORE_DISPATCH", code: error.code }
         : { status: "FAILED_BEFORE_DISPATCH" };
     }
   }
 
+  /**
+   * Asks the action's handler, read-only, what became of an attempt. `hints`
+   * carries what the caller's own record knows about it: the provider's
+   * reference, when the attempt's answer carried one, and the grant it was
+   * dispatched under. Concurrent calls for one intent and key share one
+   * lookup, whichever hints they carried.
+   */
   public async reconcile(
     captured: CapturedIntent,
     idempotencyKey: string,
+    hints: ReconciliationHints = {},
   ): Promise<ProviderReconciliation<unknown>> {
     if (!this.sealed) throw new Error("ACTION_REGISTRY_NOT_SEALED");
     if (idempotencyKey !== captured.intent.idempotencyKey) {
@@ -271,6 +327,8 @@ export class ActionRegistry {
             intent: captured,
             parameters: parameters.data,
             idempotencyKey,
+            providerReference: providerReferenceOf(hints.providerReference),
+            ...(hints.authorization === undefined ? {} : { authorization: hints.authorization }),
           }),
         ),
       )

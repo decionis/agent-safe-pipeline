@@ -237,16 +237,32 @@ test(
     // It also returns the digest it bound over the parameters, which the
     // verifier has already checked against its own before this object
     // exists, and the claim attestation a downstream verifies for itself.
+    // An effect record names the claim by what the authority stated of it,
+    // as evidence only: the binding's digest, a SHA-256 of the grant's nonce
+    // (never the nonce), and when the claim was validated.
     assert.deepEqual(Object.keys(result.authorization).sort(), [
+      "bindingDigest",
       "claimAttestation",
+      "claimedAt",
       "decisionId",
       "dossierId",
       "expiresAt",
       "grantId",
       "intentHash",
       "leaseExpiresAt",
+      "nonceDigest",
       "payloadDigest",
     ]);
+    assert.equal(result.authorization.bindingDigest, grant.bindingDigest);
+    assert.equal(
+      result.authorization.nonceDigest,
+      `sha256:${createHash("sha256").update(grant.nonce, "utf8").digest("hex")}`,
+    );
+    assert.ok(
+      !Object.values(result.authorization).includes(grant.nonce),
+      "the grant's nonce never leaves the verifier",
+    );
+    assert.ok(Number.isFinite(Date.parse(result.authorization.claimedAt)));
     assert.match(result.authorization.claimAttestation, /^[\w-]+\.[\w-]+\.[\w-]+$/);
     assert.equal(
       result.authorization.payloadDigest,

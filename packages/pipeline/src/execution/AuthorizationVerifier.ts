@@ -44,6 +44,25 @@ export interface VerifiedAuthorization {
    * claimed. Absent when the authority predates it.
    */
   readonly claimAttestation?: string;
+  /**
+   * When the authority validated the claim, as it stated it
+   * (`claim_validated_at`). Evidence only: absent when the authority did not
+   * say, and nothing is decided by it.
+   */
+  readonly claimedAt?: string;
+  /**
+   * The digest of the execution binding the grant carries
+   * (`execution_binding_digest`), when the grant names one. Evidence only:
+   * an effect record names the binding its attempt was made under with it.
+   */
+  readonly bindingDigest?: string;
+  /**
+   * SHA-256 over the grant's single-use execution nonce, when the grant
+   * carries one: the nonce itself never leaves the verifier, and an effect
+   * record names the claim it belongs to by this digest (BEAP v1.0
+   * `authority_claim.nonce_digest`). Evidence only.
+   */
+  readonly nonceDigest?: string;
 }
 
 /** Outcome of the downstream attempt reported to the authority after a claimed grant. */
@@ -277,6 +296,10 @@ const ClaimResponseSchema = z.looseObject({
         .max(200)
         .nullish()
         .catch(undefined),
+      // Evidence the effect record names the binding and the claim by. Like
+      // the digests above, unreadable is absent: none of it authorizes.
+      execution_binding_digest: sha256Digest.nullish().catch(undefined),
+      execution_nonce: z.string().min(1).max(500).nullish().catch(undefined),
     }),
     jti: boundedIdentifier,
     iat: z.number().int(),
@@ -285,6 +308,7 @@ const ClaimResponseSchema = z.looseObject({
   }),
   claim_token: z.string().regex(CLAIM_TOKEN_PATTERN).nullable().optional(),
   claim_lease_expires_at: z.string().datetime().nullable().optional(),
+  claim_validated_at: z.string().datetime().nullish().catch(undefined),
   // A compact JWS or nothing. This package never verifies it: it is not the
   // audience, the downstream is. An unreadable value is treated as absent
   // rather than refused, because the grant it rides with is what authorizes.
@@ -472,6 +496,12 @@ export class DecionisGrantVerifier implements AuthorizationVerifier {
       // already the outer bound this verifier checked above.
       const lease = parsed.claim_lease_expires_at;
       const attestation = parsed.claim_attestation ?? undefined;
+      // What an effect record names the claim by, when the authority said:
+      // the binding's digest, a digest of its nonce (never the nonce), and
+      // when the claim was validated.
+      const claimedAt = parsed.claim_validated_at ?? undefined;
+      const bindingDigest = claims.binding.execution_binding_digest ?? undefined;
+      const nonce = claims.binding.execution_nonce ?? undefined;
       const authorization: VerifiedAuthorization = Object.freeze({
         decisionId: claims.decision_id,
         dossierId: claims.dossier_id,
@@ -481,6 +511,13 @@ export class DecionisGrantVerifier implements AuthorizationVerifier {
         ...(typeof lease === "string" ? { leaseExpiresAt: lease } : {}),
         ...(payloadDigest === undefined ? {} : { payloadDigest }),
         ...(attestation === undefined ? {} : { claimAttestation: attestation }),
+        ...(claimedAt === undefined ? {} : { claimedAt }),
+        ...(bindingDigest === undefined ? {} : { bindingDigest }),
+        ...(nonce === undefined
+          ? {}
+          : {
+              nonceDigest: `sha256:${createHash("sha256").update(nonce, "utf8").digest("hex")}`,
+            }),
       });
       this.claims.set(authorization, {
         executionToken: decision.authorization.token,

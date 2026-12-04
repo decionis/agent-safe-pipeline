@@ -1,9 +1,12 @@
 import { z } from "zod";
+import { PROVIDER_REFERENCE_MAX_LENGTH } from "./NativeExecutor.js";
 
 export const JOURNAL_VERSION = "agent-safe.attempts/1";
 
 const identifier = z.string().trim().min(1).max(200);
 const hash = z.string().regex(/^sha256:[0-9a-f]{64}$/);
+/** The platform's own reference, verbatim: the bound BEAP v1.0 gives `provider_reference`. */
+const providerReference = z.string().min(1).max(PROVIDER_REFERENCE_MAX_LENGTH);
 
 /**
  * What the journal records about one attempt, in the order it happens:
@@ -12,6 +15,12 @@ const hash = z.string().regex(/^sha256:[0-9a-f]{64}$/);
  * reconciled when a lost outcome is resolved later. The intent is stored
  * whole on `ATTEMPT_OPENED`, because reconciliation needs the exact intent
  * it was and nothing less will re-hash to the same value.
+ *
+ * `ATTEMPT_CLOSED` carries the platform's own reference for the attempt in
+ * `provider_reference` when its answer gave one. The field is additive: it
+ * is written only when there is a reference, so a record without one is
+ * byte for byte what it was before the field existed, and a record written
+ * before it existed reads as an attempt whose platform gave no reference.
  */
 export const JournalRecordSchema = z.discriminatedUnion("record", [
   z.strictObject({
@@ -45,6 +54,8 @@ export const JournalRecordSchema = z.discriminatedUnion("record", [
     outcome: z.string().trim().min(1).max(64),
     executed: z.boolean().nullable(),
     finalization: z.enum(["RECORDED", "PENDING", "UNSUPPORTED"]).nullable(),
+    /** The platform's reference for the attempt, when its answer carried one. */
+    provider_reference: providerReference.optional(),
   }),
   z.strictObject({
     record: z.literal("RECONCILED"),
@@ -87,6 +98,12 @@ export interface DispatchedAuthorization {
   readonly grantId: string;
   readonly intentHash: string;
   readonly expiresAt: string;
+  /**
+   * The platform's reference for the attempt, from the record that closed
+   * it, when its answer carried one. Absent when it gave none, when the
+   * attempt is still open, or when the record predates the field.
+   */
+  readonly providerReference?: string;
 }
 
 /** A refusal by the journal: the code, never a path or a value. */
@@ -178,8 +195,10 @@ export function openAttemptsFrom(records: Iterable<JournalRecord>): readonly Ope
  * dispatched under, oldest first. Only a claimed attempt was dispatched: one
  * opened and never claimed consumed no grant, and a claim with no opening
  * record names no decision, so neither is anything to reconcile. Closing and
- * reconciling records are ignored, because what an attempt was dispatched
- * under does not change when its outcome becomes known.
+ * reconciling records do not change what an attempt was dispatched under;
+ * a closing record that names the platform's reference adds it to the claim
+ * it closes, the latest one, so a reconciliation can look the attempt up by
+ * it.
  */
 export function authorizationsFrom(
   records: Iterable<JournalRecord>,
@@ -198,6 +217,18 @@ export function authorizationsFrom(
         intentHash: record.intent_hash,
         expiresAt: record.expires_at,
       });
+    }
+    const latest = dispatched.at(-1);
+    if (
+      record.record === "ATTEMPT_CLOSED" &&
+      record.provider_reference !== undefined &&
+      latest !== undefined &&
+      latest.intentHash === record.intent_hash
+    ) {
+      dispatched[dispatched.length - 1] = {
+        ...latest,
+        providerReference: record.provider_reference,
+      };
     }
   }
   return dispatched;
