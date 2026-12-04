@@ -26,6 +26,21 @@ export {
   type ExecutorHandlerOptions,
 } from "./adapters/AdapterActionHandler.js";
 export {
+  dispatchActionHandler,
+  preparedOf,
+  type DispatchHandlerOptions,
+  type RegistryAction,
+} from "./adapters/DispatchActionHandler.js";
+export {
+  HttpForwardExecutor,
+  httpOutcomeOf,
+  type HttpAnswer,
+  type HttpForwardAction,
+  type HttpForwardExecutorOptions,
+  type HttpForwardReceipt,
+  type StagedHttpRequest,
+} from "./adapters/http/HttpForwardExecutor.js";
+export {
   EffectAdapterExecutor,
   type ActionDescription,
   type AdapterDispatchReceipt,
@@ -179,6 +194,12 @@ export {
   type McpTool,
 } from "./adapters/mcp/McpGuard.js";
 export {
+  MCP_TOOL_PLATFORM,
+  McpToolExecutor,
+  type HeldInvocation,
+  type McpToolReceipt,
+} from "./adapters/mcp/McpToolExecutor.js";
+export {
   IssuerSubjectVerifier,
   SubjectSessions,
   type SessionRefusal,
@@ -279,7 +300,9 @@ export {
 } from "./egress/GuardedFetch.js";
 export {
   FORWARD_REQUEST_ACTION,
+  FORWARD_REQUEST_PLATFORM,
   REGISTERED_ACTIONS,
+  forwardRequestExecutor,
   forwardRequestHandlers,
   registerHandlers,
   type DownstreamResult,
@@ -680,8 +703,10 @@ export {
   type DemoPolicyRequest,
 } from "./gateway/DemoAuthority.js";
 export {
+  GATEWAY_FORWARD_PLATFORM,
   HttpActionParametersSchema,
   RequestHolder,
+  gatewayForwardExecutor,
   httpForwardHandler,
   registerHttpActions,
   type ForwardOutcome,
