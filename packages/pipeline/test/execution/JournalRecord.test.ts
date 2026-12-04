@@ -368,8 +368,13 @@ describe("the authorizations an intent was dispatched under", () => {
 
   it("adds the platform's reference only from the record that closes the latest claim with one", () => {
     const referenced = (reference: string, hash = HASH): JournalRecord => ({
-      ...closed(),
+      record: "ATTEMPT_CLOSED",
+      at: AT,
+      intent_id: "intent-1",
       intent_hash: hash,
+      outcome: "COMPLETED",
+      executed: true,
+      finalization: "RECORDED",
       provider_reference: reference,
     });
     // A record that closes nothing, or closes without a reference, adds no
