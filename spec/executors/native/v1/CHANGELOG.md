@@ -2,6 +2,17 @@
 
 Every entry names the pull request that made it and the vectors that pin it.
 
+## 2026-12-04: the provider's reference
+
+- `observe` may return the platform's own reference for the attempt (`EffectObservation`'s optional
+  `providerReference`: a non-empty string of at most 500 characters, whatever the status), and a
+  dispatch-style executor may hand it over inside the dispatch through the optional
+  `dispatch.reference`. The runner writes it on the attempt's closing journal record as
+  `provider_reference`, only when there is one, and hands it back to `reconcile` as
+  `ReconcileContext.providerReference`, with the grant its record confirms as the optional
+  `authorization` (#456). An executor that reports none is unchanged, and so are the wire profile
+  and its vectors.
+
 ## 2026-10-23: the target's state version
 
 - An optional sixth operation, `readState(action, prepared, scope)`: the executor reads its target

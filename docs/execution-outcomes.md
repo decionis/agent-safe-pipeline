@@ -163,9 +163,16 @@ to the BEAP v1.0 `effect-evidence.schema.json`
 file in the runtime's tests. It names the claim the attempt was made under: the dossier and the
 decision, the grant id as both `execution_binding.binding_id` and `authority_claim.claim_id` (it is
 the only identifier the executor holds of either), and the authority's own statements about the
-claim when the verifier received them: the binding's digest (`execution_binding_digest`), a digest of
-the grant's nonce (never the nonce), and when the claim was validated (`claim_validated_at`). One the
-authority did not state is written as the all-zero digest, or the start of the attempt for the claim
+claim when the verifier received them. `DecionisGrantVerifier` reports them on the
+`VerifiedAuthorization`, as evidence only, each absent when the authority did not state it:
+
+| `VerifiedAuthorization` | From the authority                           | Effect record                      |
+| ----------------------- | -------------------------------------------- | ---------------------------------- |
+| `bindingDigest`         | the grant's `execution_binding_digest`       | `execution_binding.binding_digest` |
+| `nonceDigest`           | `sha256:` over the grant's `execution_nonce` | `authority_claim.nonce_digest`     |
+| `claimedAt`             | the claim's `claim_validated_at`             | `authority_claim.claimed_at`       |
+
+The nonce itself never leaves the verifier. One the authority did not state is written as the all-zero digest, or the start of the attempt for the claim
 time, and the record says `evidence_status: INCOMPLETE`, because it cannot be represented as fully
 evidenced (BEAP-L3-EFF-42). A provider's signed receipt is not part of the profile's object: its
 comparison rides beside the record, and the record names the receipt it was weighed against by its
