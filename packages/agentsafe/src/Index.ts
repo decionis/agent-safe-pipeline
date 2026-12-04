@@ -194,6 +194,12 @@ export {
   type McpTool,
 } from "./adapters/mcp/McpGuard.js";
 export {
+  MCP_TOOL_PLATFORM,
+  McpToolExecutor,
+  type HeldInvocation,
+  type McpToolReceipt,
+} from "./adapters/mcp/McpToolExecutor.js";
+export {
   IssuerSubjectVerifier,
   SubjectSessions,
   type SessionRefusal,
