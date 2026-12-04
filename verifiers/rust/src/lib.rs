@@ -12,7 +12,7 @@
 
 use base64::Engine;
 use ed25519_compact::{PublicKey, Signature};
-use hmac::{Hmac, Mac};
+use hmac::{Hmac, KeyInit, Mac};
 use serde_json::Value;
 use sha2::{Digest, Sha256};
 use std::collections::HashMap;
