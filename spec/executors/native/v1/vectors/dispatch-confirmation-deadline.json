@@ -1,0 +1,41 @@
+{
+  "description": "The evidence never arrives: past the declared deadline the executor is not asked, and the confirmation is INDETERMINATE. Nothing is reported, because nothing was proven, and nothing is written again.",
+  "contract": "agent-safe.executors.native/1",
+  "style": "dispatch",
+  "posture": "STRICT",
+  "decision": {
+    "verdict": "ALLOW",
+    "fail_closed": false
+  },
+  "confirmation": {
+    "deadline_ms": 600000,
+    "interval_ms": 60000
+  },
+  "steps": [
+    {
+      "op": "run",
+      "write": "COMMIT",
+      "confirmation": "PENDING",
+      "expect": {
+        "outcome": "COMPLETED",
+        "executed": true,
+        "confirmation": "PENDING",
+        "writes": 1
+      }
+    },
+    {
+      "op": "advance",
+      "ms": 600000
+    },
+    {
+      "op": "confirm",
+      "answer": "CONFIRMED",
+      "expect": {
+        "confirmation": "INDETERMINATE",
+        "reason": "CONFIRMATION_DEADLINE_PASSED",
+        "reported": null,
+        "writes": 1
+      }
+    }
+  ]
+}

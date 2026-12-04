@@ -604,6 +604,64 @@
             }
           ]
         },
+        "confirmation": {
+          "type": "string",
+          "enum": [
+            "PENDING",
+            "CONFIRMED",
+            "FAILED",
+            "PARTIAL",
+            "INDETERMINATE"
+          ]
+        },
+        "batch": {
+          "type": "object",
+          "properties": {
+            "status": {
+              "type": "string",
+              "enum": [
+                "COMMITTED",
+                "FAILED",
+                "INDETERMINATE",
+                "PARTIAL"
+              ]
+            },
+            "items": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 1000
+            },
+            "committed": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 1000
+            },
+            "failed": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 1000
+            },
+            "indeterminate": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 1000
+            },
+            "skipped": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 1000
+            }
+          },
+          "required": [
+            "status",
+            "items",
+            "committed",
+            "failed",
+            "indeterminate",
+            "skipped"
+          ],
+          "additionalProperties": false
+        },
         "duration_ms": {
           "type": "integer",
           "minimum": 0,
@@ -740,6 +798,26 @@
           ],
           "additionalProperties": false
         },
+        "confirmation": {
+          "type": "object",
+          "properties": {
+            "deadline_ms": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 9007199254740991
+            },
+            "interval_ms": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 9007199254740991
+            }
+          },
+          "required": [
+            "deadline_ms",
+            "interval_ms"
+          ],
+          "additionalProperties": false
+        },
         "steps": {
           "minItems": 1,
           "maxItems": 16,
@@ -762,6 +840,42 @@
                       "FAIL_BEFORE_DISPATCH",
                       "THROW_AFTER_DISPATCH"
                     ]
+                  },
+                  "confirmation": {
+                    "type": "string",
+                    "const": "PENDING"
+                  },
+                  "items": {
+                    "minItems": 1,
+                    "maxItems": 16,
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "properties": {
+                        "key": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 200
+                        },
+                        "write": {
+                          "type": "string",
+                          "enum": [
+                            "COMMIT",
+                            "REFUSE",
+                            "INDETERMINATE",
+                            "SKIP"
+                          ]
+                        },
+                        "pending": {
+                          "type": "boolean"
+                        }
+                      },
+                      "required": [
+                        "key",
+                        "write"
+                      ],
+                      "additionalProperties": false
+                    }
                   },
                   "expect": {
                     "type": "object",
@@ -824,6 +938,26 @@
                         "type": "integer",
                         "minimum": 0,
                         "maximum": 9007199254740991
+                      },
+                      "batch": {
+                        "type": "string",
+                        "enum": [
+                          "COMMITTED",
+                          "FAILED",
+                          "INDETERMINATE",
+                          "PARTIAL"
+                        ]
+                      },
+                      "confirmation": {
+                        "anyOf": [
+                          {
+                            "type": "string",
+                            "const": "PENDING"
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ]
                       }
                     },
                     "required": [
@@ -907,6 +1041,26 @@
                         "type": "integer",
                         "minimum": 0,
                         "maximum": 9007199254740991
+                      },
+                      "batch": {
+                        "type": "string",
+                        "enum": [
+                          "COMMITTED",
+                          "FAILED",
+                          "INDETERMINATE",
+                          "PARTIAL"
+                        ]
+                      },
+                      "confirmation": {
+                        "anyOf": [
+                          {
+                            "type": "string",
+                            "const": "PENDING"
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ]
                       }
                     },
                     "required": [
@@ -989,6 +1143,26 @@
                         "type": "integer",
                         "minimum": 0,
                         "maximum": 9007199254740991
+                      },
+                      "batch": {
+                        "type": "string",
+                        "enum": [
+                          "COMMITTED",
+                          "FAILED",
+                          "INDETERMINATE",
+                          "PARTIAL"
+                        ]
+                      },
+                      "confirmation": {
+                        "anyOf": [
+                          {
+                            "type": "string",
+                            "const": "PENDING"
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ]
                       }
                     },
                     "required": [
@@ -1079,6 +1253,26 @@
                         "type": "integer",
                         "minimum": 0,
                         "maximum": 9007199254740991
+                      },
+                      "batch": {
+                        "type": "string",
+                        "enum": [
+                          "COMMITTED",
+                          "FAILED",
+                          "INDETERMINATE",
+                          "PARTIAL"
+                        ]
+                      },
+                      "confirmation": {
+                        "anyOf": [
+                          {
+                            "type": "string",
+                            "const": "PENDING"
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ]
                       }
                     },
                     "required": [
@@ -1170,6 +1364,26 @@
                         "type": "integer",
                         "minimum": 0,
                         "maximum": 9007199254740991
+                      },
+                      "batch": {
+                        "type": "string",
+                        "enum": [
+                          "COMMITTED",
+                          "FAILED",
+                          "INDETERMINATE",
+                          "PARTIAL"
+                        ]
+                      },
+                      "confirmation": {
+                        "anyOf": [
+                          {
+                            "type": "string",
+                            "const": "PENDING"
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ]
                       }
                     },
                     "required": [
@@ -1181,6 +1395,146 @@
                 "required": [
                   "op",
                   "answer",
+                  "expect"
+                ],
+                "additionalProperties": false
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "op": {
+                    "type": "string",
+                    "const": "confirm"
+                  },
+                  "answer": {
+                    "type": "string",
+                    "enum": [
+                      "CONFIRMED",
+                      "FAILED",
+                      "PENDING",
+                      "THROW"
+                    ]
+                  },
+                  "items": {
+                    "maxItems": 16,
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "properties": {
+                        "key": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 200
+                        },
+                        "answer": {
+                          "type": "string",
+                          "enum": [
+                            "CONFIRMED",
+                            "FAILED",
+                            "PENDING"
+                          ]
+                        }
+                      },
+                      "required": [
+                        "key",
+                        "answer"
+                      ],
+                      "additionalProperties": false
+                    }
+                  },
+                  "expect": {
+                    "type": "object",
+                    "properties": {
+                      "confirmation": {
+                        "type": "string",
+                        "enum": [
+                          "PENDING",
+                          "CONFIRMED",
+                          "FAILED",
+                          "PARTIAL",
+                          "INDETERMINATE",
+                          "REFUSED"
+                        ]
+                      },
+                      "reason": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 200
+                      },
+                      "items": {
+                        "type": "object",
+                        "propertyNames": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 200
+                        },
+                        "additionalProperties": {
+                          "type": "string",
+                          "enum": [
+                            "PENDING",
+                            "CONFIRMED",
+                            "FAILED",
+                            "INDETERMINATE"
+                          ]
+                        }
+                      },
+                      "reported": {
+                        "anyOf": [
+                          {
+                            "type": "string",
+                            "enum": [
+                              "COMMITTED",
+                              "FAILED"
+                            ]
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ]
+                      },
+                      "writes": {
+                        "type": "integer",
+                        "minimum": 0,
+                        "maximum": 9007199254740991
+                      }
+                    },
+                    "required": [
+                      "confirmation"
+                    ],
+                    "additionalProperties": false
+                  }
+                },
+                "required": [
+                  "op",
+                  "answer",
+                  "expect"
+                ],
+                "additionalProperties": false
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "op": {
+                    "type": "string",
+                    "const": "restart"
+                  },
+                  "expect": {
+                    "type": "object",
+                    "properties": {
+                      "pending": {
+                        "type": "integer",
+                        "minimum": 0,
+                        "maximum": 9007199254740991
+                      }
+                    },
+                    "required": [
+                      "pending"
+                    ],
+                    "additionalProperties": false
+                  }
+                },
+                "required": [
+                  "op",
                   "expect"
                 ],
                 "additionalProperties": false

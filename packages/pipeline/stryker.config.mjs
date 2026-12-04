@@ -11,10 +11,15 @@ export default {
   // authorization verifier decides whether an edge ALLOW runs, and only once:
   // a mutant in either is an execution on a lapsed bundle or a replay. The
   // Postgres replay store is single use shared by replicas: a mutant there is
-  // the same intent claimed twice, on two replicas.
+  // the same intent claimed twice, on two replicas. A batch's items decide its
+  // outcome and a confirmation's answer is admitted whole or not at all: a
+  // mutant in either is a partial write reported as a clean one, or a commit
+  // the platform's evidence never confirmed reported as confirmed.
   mutate: [
     "src/execution/SafeExecutor.ts",
     "src/execution/GovernedExecutionRunner.ts",
+    "src/execution/BatchOutcome.ts",
+    "src/execution/ExecutionConfirmation.ts",
     "src/execution/RegistryExecutor.ts",
     "src/execution/ExecutionJournal.ts",
     "src/execution/PostgresExecutionJournal.ts",

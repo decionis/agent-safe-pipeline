@@ -9,12 +9,14 @@
  */
 export {
   IndeterminateOutcome,
+  type AdapterConfirmation,
   type AdapterExecution,
   type AdapterReconciliation,
   type EffectAdapter,
   type EffectPreparedAction as PreparedAction,
   type ObservationMethod,
   type ProjectionValue,
+  type ProviderConfirmationResult,
   type ProviderReconciliationResult,
   type ProviderResult,
 } from "@decionis/agent-safe-pipeline";

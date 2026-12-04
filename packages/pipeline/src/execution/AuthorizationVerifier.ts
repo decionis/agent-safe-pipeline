@@ -158,6 +158,13 @@ export interface AuthorizationFinalizationInput {
    * for the authority to refuse a finalization it would otherwise record.
    */
   readonly effectReceipt?: string;
+  /**
+   * True on a `COMMITTED` finalization whose evidence is still to come: the
+   * runner will report how the platform's later evidence settled it through
+   * `reconcile`, so a verifier that holds claims keeps this one for it, as it
+   * keeps an `INDETERMINATE` one. Absent everywhere else.
+   */
+  readonly confirmationPending?: boolean;
 }
 
 export interface AuthorizationVerifier {
@@ -186,14 +193,19 @@ export interface AuthorizationVerifier {
   adoptClaim?(authorization: VerifiedAuthorization, material: JsonObject): boolean;
   /**
    * Reports how an attempt finalized `INDETERMINATE` resolved, once a
-   * reconciliation proved it. Like finalization it is evidence, never
+   * reconciliation proved it, or how the platform's later evidence settled a
+   * commit finalized while its evidence was still to come. Like finalization it is evidence, never
    * authority: it must not retry a side effect, must not throw, and never
    * reopens the grant. Absent on a verifier with no reconciliation contract.
    */
   reconcile?(input: AuthorizationReconciliationInput): Promise<"RECORDED" | "PENDING">;
 }
 
-/** What a proven reconciliation reports for an authorization finalized `INDETERMINATE`. */
+/**
+ * What a proven reconciliation reports for an authorization finalized
+ * `INDETERMINATE`, or a settled confirmation for one finalized `COMMITTED`
+ * with its evidence still to come.
+ */
 export interface AuthorizationReconciliationInput {
   readonly captured: CapturedIntent;
   readonly authorization: VerifiedAuthorization;
@@ -342,7 +354,11 @@ const FinalizeResponseSchema = z.looseObject({
 const MAX_RECEIPT_LENGTH = 20_000;
 
 const MAX_RESPONSE_BYTES = 100 * 1024;
-/** How many claims finalized `INDETERMINATE` a verifier keeps for their reconciliation. */
+/**
+ * How many claims a verifier keeps for a later report: those finalized
+ * `INDETERMINATE`, and those finalized `COMMITTED` with their evidence still
+ * to come.
+ */
 const MAX_INDETERMINATE_CLAIMS = 1_000;
 
 interface ClaimRecord {
@@ -379,7 +395,10 @@ export class DecionisGrantVerifier implements AuthorizationVerifier {
   private readonly claims = new WeakMap<VerifiedAuthorization, ClaimRecord>();
   /** The authority's own answer about an observation, keyed by the frozen authorization. */
   private readonly reports = new WeakMap<VerifiedAuthorization, AuthorityEffectReport>();
-  /** Claims finalized `INDETERMINATE`, by grant id, for the reconciliation that resolves them. */
+  /**
+   * Claims finalized `INDETERMINATE`, or `COMMITTED` with evidence still to
+   * come, by grant id, for the report that later resolves them.
+   */
   private readonly indeterminate = new Map<string, ClaimRecord>();
 
   /**
@@ -699,9 +718,15 @@ export class DecionisGrantVerifier implements AuthorizationVerifier {
       this.claims.delete(input.authorization);
       // An attempt nobody can yet account for keeps its claim, by grant, so
       // the reconciliation that later proves it can be reported against the
-      // same claim. Bounded: the oldest is forgotten first, and a forgotten
-      // claim only means its reconciliation is reported as pending.
-      if (input.outcome === "INDETERMINATE") this.rememberIndeterminate(input.authorization, claim);
+      // same claim; so does a commit whose evidence is still to come, for the
+      // confirmation that settles it. Bounded: the oldest is forgotten first,
+      // and a forgotten claim only means its report is pending.
+      if (
+        input.outcome === "INDETERMINATE" ||
+        (input.outcome === "COMMITTED" && input.confirmationPending === true)
+      ) {
+        this.rememberIndeterminate(input.authorization, claim);
+      }
       return "RECORDED";
     } catch {
       return "PENDING";

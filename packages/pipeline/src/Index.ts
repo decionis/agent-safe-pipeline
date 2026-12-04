@@ -23,10 +23,24 @@ export * from "./decision/Provision.js";
 export * from "./decision/ShadowGate.js";
 export * from "./execution/ActionRegistry.js";
 export * from "./execution/AuthorizationVerifier.js";
+export {
+  BATCH_ITEMS_MAX,
+  BATCH_ITEM_KEY_MAX_LENGTH,
+  batchStatusOf,
+  type BatchStatus,
+} from "./execution/BatchOutcome.js";
 export * from "./execution/EffectAdapter.js";
+export {
+  CONFIRMATION_DEADLINE_MAX_MS,
+  type ConfirmationRefusal,
+  type ExecutionConfirmationResult,
+  type PendingConfirmation,
+} from "./execution/ExecutionConfirmation.js";
 export * from "./execution/ExecutionDeadline.js";
 export * from "./execution/ExecutionJournal.js";
 export {
+  type ExecutionBatch,
+  type ExecutionConfirmationPending,
   type ExecutionOutcome,
   type ExecutionSettlement,
   type FailedBeforeDispatchResult,

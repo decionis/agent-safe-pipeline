@@ -1,0 +1,85 @@
+{
+  "description": "A batch whose committed items await evidence item by item. Each check settles only the items it names, and a settled item is never rewritten; once no item waits, the confirmation settles from the items as their evidence left them: one confirmed, one refuted, one refused at commit, so PARTIAL, reported to the authority as COMMITTED.",
+  "contract": "agent-safe.executors.native/1",
+  "style": "dispatch",
+  "posture": "STRICT",
+  "decision": {
+    "verdict": "ALLOW",
+    "fail_closed": false
+  },
+  "confirmation": {
+    "deadline_ms": 600000,
+    "interval_ms": 60000
+  },
+  "steps": [
+    {
+      "op": "run",
+      "write": "COMMIT",
+      "items": [
+        {
+          "key": "line-1",
+          "write": "COMMIT",
+          "pending": true
+        },
+        {
+          "key": "line-2",
+          "write": "COMMIT",
+          "pending": true
+        },
+        {
+          "key": "line-3",
+          "write": "REFUSE"
+        }
+      ],
+      "expect": {
+        "outcome": "COMPLETED",
+        "executed": true,
+        "batch": "PARTIAL",
+        "confirmation": "PENDING",
+        "finalized": "COMMITTED",
+        "writes": 1
+      }
+    },
+    {
+      "op": "confirm",
+      "answer": "PENDING",
+      "items": [
+        {
+          "key": "line-1",
+          "answer": "CONFIRMED"
+        }
+      ],
+      "expect": {
+        "confirmation": "PENDING",
+        "items": {
+          "line-1": "CONFIRMED",
+          "line-2": "PENDING"
+        },
+        "reported": null
+      }
+    },
+    {
+      "op": "advance",
+      "ms": 60000
+    },
+    {
+      "op": "confirm",
+      "answer": "PENDING",
+      "items": [
+        {
+          "key": "line-2",
+          "answer": "FAILED"
+        }
+      ],
+      "expect": {
+        "confirmation": "PARTIAL",
+        "items": {
+          "line-1": "CONFIRMED",
+          "line-2": "FAILED"
+        },
+        "reported": "COMMITTED",
+        "writes": 1
+      }
+    }
+  ]
+}

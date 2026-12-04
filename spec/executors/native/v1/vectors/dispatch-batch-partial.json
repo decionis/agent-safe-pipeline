@@ -1,0 +1,37 @@
+{
+  "description": "A batch whose items ended differently: one committed, one refused, one never sent. Something was effected and repeating the action would repeat it, so the run is COMPLETED, the batch is PARTIAL, and the authority is told COMMITTED.",
+  "contract": "agent-safe.executors.native/1",
+  "style": "dispatch",
+  "posture": "STRICT",
+  "decision": {
+    "verdict": "ALLOW",
+    "fail_closed": false
+  },
+  "steps": [
+    {
+      "op": "run",
+      "write": "COMMIT",
+      "items": [
+        {
+          "key": "line-1",
+          "write": "COMMIT"
+        },
+        {
+          "key": "line-2",
+          "write": "REFUSE"
+        },
+        {
+          "key": "line-3",
+          "write": "SKIP"
+        }
+      ],
+      "expect": {
+        "outcome": "COMPLETED",
+        "executed": true,
+        "batch": "PARTIAL",
+        "finalized": "COMMITTED",
+        "writes": 1
+      }
+    }
+  ]
+}

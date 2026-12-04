@@ -3,6 +3,9 @@ import type {
   AgentProposal,
   AuthorityEffectEvidence,
   ClaimedExecution,
+  ConfirmationCapability,
+  ConfirmContext,
+  ConfirmResult,
   DownstreamTarget,
   EffectAdapter,
   EffectObservation,
@@ -263,7 +266,87 @@ export class EffectAdapterExecutor<TAction> implements NativeExecutor<
         providerReference,
       };
     }
-    return { status: "COMMITTED", reason: null, result: observation, evidence, providerReference };
+    return {
+      status: "COMMITTED",
+      reason: null,
+      result: observation,
+      evidence,
+      providerReference,
+      ...(dispatch.result?.confirmation === "PENDING" ? { confirmation: "PENDING" as const } : {}),
+    };
+  }
+
+  /** The adapter's confirmation window, when it declares one and implements `confirm`. */
+  public get confirmation(): ConfirmationCapability | undefined {
+    const adapter = this.options.adapter;
+    return adapter.confirm === undefined ? undefined : adapter.confirmation;
+  }
+
+  /**
+   * The adapter's read-only look at the provider's later evidence of a
+   * commit. An answer is the effect record again, built from the read-back
+   * against what was authorised and naming the claim the commit was made
+   * under (the grant as binding and claim, the nonce by its digest): only a
+   * read-back whose projection matches confirms, and one that does not
+   * leaves the confirmation pending, because a mismatch is not evidence the
+   * effect happened. A refusal is evidence it did not.
+   */
+  public async confirm(context: ConfirmContext): Promise<ConfirmResult<AdapterObservation>> {
+    const adapter = this.options.adapter;
+    if (adapter.confirm === undefined) return { status: "PENDING" };
+    const prepared = this.effectOf(
+      context.prepared,
+      context.prepared.proposal.parameters as unknown as TAction,
+    );
+    const answer = await adapter.confirm({
+      idempotencyKey: context.idempotencyKey,
+      providerReference: providerReferenceOf(context.providerReference),
+      intentHash: context.intent.intentHash,
+      prepared,
+      attempt: context.attempt,
+      committedAt: context.committedAt,
+      deadlineAt: context.deadlineAt,
+    });
+    if (answer.status === "PENDING") {
+      return {
+        status: "PENDING",
+        ...(answer.nextCheckAt === undefined ? {} : { nextCheckAt: answer.nextCheckAt }),
+      };
+    }
+    const result = answer.result ?? null;
+    const correlationId = context.intent.intent.intentId;
+    if (result === null) {
+      return {
+        status: "FAILED",
+        reason: answer.status === "FAILED" ? (answer.reason ?? null) : null,
+      };
+    }
+    const observed = adapter.observeEffect(result, prepared);
+    const downstream = context.intent.intent.downstreamTarget;
+    const record = buildEffectRecord({
+      prepared,
+      result: { ...result, observed },
+      observer: this.observer,
+      correlationId,
+      idempotencyKey: context.idempotencyKey,
+      observedAt: this.clock().toISOString(),
+      authority: context.authorization,
+      target: `${downstream.system}:${downstream.operation}`,
+      startedAt: context.authorization.claimedAt ?? context.committedAt,
+      completedAt: context.committedAt,
+    });
+    const observation: AdapterObservation = { record, indeterminate: null, correlationId };
+    const evidence = this.evidenceOf(record, correlationId);
+    if (answer.status === "FAILED") {
+      return {
+        status: "FAILED",
+        reason: answer.reason ?? record.reasonCodes[0] ?? null,
+        evidence,
+        result: observation,
+      };
+    }
+    if (record.comparison !== "MATCH") return { status: "PENDING" };
+    return { status: "CONFIRMED", evidence, result: observation };
   }
 
   /**

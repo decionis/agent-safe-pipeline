@@ -1,0 +1,54 @@
+{
+  "description": "A pending confirmation survives a restart: a fresh runner over the same journal finds it, with the intent it was opened for re-hashed, and asks. The platform's later evidence refutes the commit, so the confirmation settles FAILED and the authority is told the attempt failed. Nothing is written again.",
+  "contract": "agent-safe.executors.native/1",
+  "style": "dispatch",
+  "posture": "STRICT",
+  "decision": {
+    "verdict": "ALLOW",
+    "fail_closed": false
+  },
+  "confirmation": {
+    "deadline_ms": 600000,
+    "interval_ms": 60000
+  },
+  "steps": [
+    {
+      "op": "run",
+      "write": "COMMIT",
+      "confirmation": "PENDING",
+      "expect": {
+        "outcome": "COMPLETED",
+        "executed": true,
+        "finalized": "COMMITTED",
+        "confirmation": "PENDING",
+        "writes": 1
+      }
+    },
+    {
+      "op": "restart",
+      "expect": {
+        "pending": 1
+      }
+    },
+    {
+      "op": "advance",
+      "ms": 60000
+    },
+    {
+      "op": "confirm",
+      "answer": "FAILED",
+      "expect": {
+        "confirmation": "FAILED",
+        "reason": "VECTOR_FEED_REJECTED",
+        "reported": "FAILED",
+        "writes": 1
+      }
+    },
+    {
+      "op": "restart",
+      "expect": {
+        "pending": 0
+      }
+    }
+  ]
+}

@@ -1,7 +1,8 @@
 import type { DecisionGate } from "../decision/DecisionAuthority.js";
 import type { CapturedIntent } from "../intent/ExecutionIntent.js";
 import type { ExecutionFinalization, VerifiedAuthorization } from "./AuthorizationVerifier.js";
-import type { ExecutionPermit } from "./NativeExecutor.js";
+import type { BatchStatus } from "./BatchOutcome.js";
+import type { BatchItemOutcome, ExecutionPermit } from "./NativeExecutor.js";
 
 /**
  * Every governed run ends in exactly one of these. They answer one question,
@@ -114,6 +115,29 @@ export interface ProviderOutcomeUnknownResult {
 }
 
 /**
+ * What an action that made several platform calls did, item by item (§3.4):
+ * the status the runner derived from the items, and the items as it read
+ * them. `PARTIAL` is a run that `COMPLETED`: something was effected, and
+ * repeating the action would repeat the items that went through. An item
+ * list the runner could not read is `INDETERMINATE`, with no items.
+ */
+export interface ExecutionBatch {
+  readonly status: BatchStatus;
+  readonly items: readonly BatchItemOutcome[];
+}
+
+/**
+ * A commit whose evidence is still to come (§3.3): the journal holds it, and
+ * `GovernedExecutionRunner.confirm` asks the executor from `nextCheckAt`
+ * until the evidence arrives or `deadlineAt` passes.
+ */
+export interface ExecutionConfirmationPending {
+  readonly status: "PENDING";
+  readonly deadlineAt: string;
+  readonly nextCheckAt: string;
+}
+
+/**
  * Every outcome that consumed a grant reports whether the attempt's commit
  * evidence reached the authority. Finalization is evidence, not authority;
  * it never changes `outcome` or `executed`.
@@ -126,6 +150,10 @@ export type SafeExecutionResult<TResult = unknown> =
       readonly result: TResult;
       readonly authorization: VerifiedAuthorization;
       readonly finalization: ExecutionFinalization;
+      /** Present when the executor reported its items (§3.4). */
+      readonly batch?: ExecutionBatch;
+      /** Present when the commit's evidence is still to come and the journal holds it (§3.3). */
+      readonly confirmation?: ExecutionConfirmationPending;
     }
   | ExecutionBlockedResult
   | {
@@ -138,8 +166,14 @@ export type SafeExecutionResult<TResult = unknown> =
       readonly authorization: VerifiedAuthorization;
       readonly finalization: ExecutionFinalization;
     }
-  | (ProviderRefusedResult & { readonly finalization: ExecutionFinalization })
-  | (ProviderOutcomeUnknownResult & { readonly finalization: ExecutionFinalization });
+  | (ProviderRefusedResult & {
+      readonly finalization: ExecutionFinalization;
+      readonly batch?: ExecutionBatch;
+    })
+  | (ProviderOutcomeUnknownResult & {
+      readonly finalization: ExecutionFinalization;
+      readonly batch?: ExecutionBatch;
+    });
 
 export type FailedBeforeDispatchResult = Extract<
   SafeExecutionResult<never>,
