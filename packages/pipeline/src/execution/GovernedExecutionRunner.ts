@@ -1680,6 +1680,7 @@ export class GovernedExecutionRunner {
     captured: CapturedIntent,
     recovery: ExecutionRecoveryReference,
   ): Promise<DispatchedAuthorization | null> {
+    // Stryker disable next-line ConditionalExpression: without a journal the read below throws inside the try and answers null; the guard only saves the attempt.
     if (this.journal === null) return null;
     try {
       const recorded = await this.journal.authorizationsOf(captured.intent.intentId);
@@ -1688,7 +1689,7 @@ export class GovernedExecutionRunner {
           .reverse()
           .find((candidate) => GovernedExecutionRunner.sameBinding(candidate, recovery)) ?? null
       );
-    } catch {
+    } catch /* Stryker disable next-line BlockStatement: the only caller reads the answer through optional chaining, so an empty catch's undefined is the same as null. */ {
       return null;
     }
   }

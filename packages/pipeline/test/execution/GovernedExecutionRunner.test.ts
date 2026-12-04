@@ -787,6 +787,14 @@ describe("GovernedExecutionRunner journal", () => {
       decisionId: result.recovery.decisionId,
       dossierId: result.recovery.dossierId,
     });
+    // A journal that holds the same binding more than once answers with its
+    // latest record of it.
+    const claim = journal.records.find((record) => record.record === "GRANT_CLAIMED");
+    const close = journal.records.find((record) => record.record === "ATTEMPT_CLOSED");
+    if (claim === undefined || close === undefined) throw new Error("unreachable");
+    journal.records.push(claim, { ...close, provider_reference: "fixture_txn_43" });
+    await runner.reconcile(executor, { captured, recovery: result.recovery, action: ACTION });
+    expect(asked[1]?.providerReference).toBe("fixture_txn_43");
   });
 
   it("takes a reference reported through the dispatch, and journals none when there is none", async () => {
