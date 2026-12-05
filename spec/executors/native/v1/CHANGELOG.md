@@ -2,6 +2,14 @@
 
 Every entry names the pull request that made it and the vectors that pin it.
 
+## 2026-12-05: confirmation and batches accepted
+
+- The Decionis maintainers accepted [ADR 0011](../../../../docs/architecture/decisions/0011-confirmation-and-batches.md)
+  (§3.3 confirmation after the commit, §3.4 batches, #459). The ADR stood as the proposal; there
+  was no separate `spec` issue and no fourteen-day comment window (§10 of the intent
+  specification). The change is additive within `/1`, and no text, schema or vector changes with
+  this entry.
+
 ## 2026-12-04: confirmation after the commit, and batches
 
 - §3.3: an executor may declare `confirmation` (`deadlineMs` up to seven days, `intervalMs`) and

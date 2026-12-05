@@ -1,9 +1,12 @@
 # ADR 0011: confirmation after the commit, and per-item batch outcomes
 
-Status: proposed, 2026-12-04. Both changes were decided on 4 December 2026
+Status: accepted, 2026-12-05. Both changes were decided on 4 December 2026
 ([adapter families](../../authority/adapter-families.md#decided)). This ADR is the proposal that
 §10 of the [intent specification](../../../spec/intent/v1/README.md#10-changes-to-this-profile)
-asks for. The text, schema, vectors and reference runner land with it in the same pull request.
+asks for, and the text, schema, vectors and reference runner landed with it in #459. The Decionis
+maintainers accepted it on 5 December 2026 on this ADR, without a separate `spec` issue or a
+fourteen-day comment window. That decision is recorded in the
+[Native Executor changelog](../../../spec/executors/native/v1/CHANGELOG.md).
 
 ## Problem
 
@@ -67,9 +70,10 @@ Three wrong answers are close at hand:
   calls, without calling a known partial result unknown.
 - Nothing schedules `confirm`. The deployment that holds the executor asks, and
   `pendingConfirmations()` tells it what is waiting after a restart.
-- The hosted Decionis authority accepts a reconciliation report today only for a claim it recorded
-  `INDETERMINATE`. Until it also accepts a settled confirmation of a `COMMITTED` claim, that report
-  comes back `PENDING`. The confirmation is still journaled, audited and on the evidence line. The
-  authority-side change belongs to Decionis Core, not to this repository.
+- The hosted Decionis authority accepts a settled confirmation of a `COMMITTED` claim on the
+  reconciliations resource since 4 December 2026. It records the confirmation next to the claim
+  and on the dossier, and never rewrites the claim's outcome. A `FAILED` confirmation is recorded
+  as contradicting the commit. An authority that does not accept it answers `PENDING`, and the
+  confirmation is still journaled, audited and on the evidence line.
 - Reconciliation of an unknown batch stays whole-action. A per-item reconciliation would be a
   further proposal.

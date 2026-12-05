@@ -25,7 +25,7 @@ made through the spec change process that §10 of the
 text, the schema, the vectors and the reference runner together. Both are implemented within `/1`
 (#459): §3.3 and §3.4 of the contract, nine vectors, the runner's `confirm` and
 `pendingConfirmations`, and the journal's `CONFIRMATION_PENDING` and `CONFIRMATION_CHECKED` records.
-[ADR 0011](../architecture/decisions/0011-confirmation-and-batches.md) is the proposal. How a run
+[ADR 0011](../architecture/decisions/0011-confirmation-and-batches.md) is the accepted proposal (5 December 2026). How a run
 reads them is in [execution outcomes](../execution-outcomes.md#confirmation-after-the-commit).
 
 ## Where the contract stands
