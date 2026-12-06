@@ -50,6 +50,7 @@ export function usage(version: string): string {
     "  edge usage-report    Count a month's edge decisions from a log and sign the report (--send)",
     "  edge verify-usage-report <report>  Check a usage report's signature and recount it",
     "  edge usage-key       Print the usage-report key's kid and public JWK (--register registers it)",
+    "  edge record-key      Print the native-record key's kid and public JWK (--register registers it)",
     "  edge replay-schema   Print the DDL for the shared Postgres replay store",
     "  cards holds-schema   Print the DDL for the shared Postgres card hold store",
     "",

@@ -255,6 +255,20 @@ export type CardOutcomesConfig =
  */
 export type DecisionAuthorityKind = "hosted" | "edge";
 
+/** Edge decisions federated to Decionis as native records, or not at all. */
+export type EdgeRecordsConfig =
+  | { readonly mode: "off" }
+  | {
+      readonly mode: "federate";
+      /** The native installation the records are registered under: one chain per company. */
+      readonly installationId: string;
+      readonly tenant: string;
+      readonly company: string;
+      /** The record key's kid; derived from the key when null. */
+      readonly keyId: string | null;
+      readonly intervalSeconds: number;
+    };
+
 /** The edge evaluator's settings; present exactly when the authority is `edge`. */
 export interface EdgeConfig {
   /** The module file (ABI 3 to 12); the executor refuses to start without a valid one. */
@@ -283,6 +297,13 @@ export interface EdgeConfig {
     /** `file` source only: where a signed report is written for an operator to upload. */
     readonly reportDir: string | null;
   };
+  /**
+   * Each decision as a Decionis native record (`decionis.native-record/1`),
+   * signed with the installation's Ed25519 key, queued in the journal and
+   * sent to Decionis, which seals each into a Decision Dossier. Off unless
+   * the deployment asks for it by name.
+   */
+  readonly records: EdgeRecordsConfig;
   /** `file` source only: the entitlement an operator placed, and the pinned Decionis JWKS. */
   readonly entitlement: {
     readonly file: string | null;
@@ -359,9 +380,38 @@ const EDGE_KEYS = [
   "EXECUTOR_EDGE_USAGE_SIGNING_KEY_FILE",
   "EXECUTOR_EDGE_USAGE_KEY_ID",
   "EXECUTOR_EDGE_USAGE_REPORT_DIR",
+  "EXECUTOR_EDGE_RECORDS",
+  "EXECUTOR_EDGE_RECORDS_TENANT",
+  "EXECUTOR_EDGE_RECORDS_COMPANY",
+  "EXECUTOR_EDGE_RECORDS_SIGNING_KEY",
+  "EXECUTOR_EDGE_RECORDS_SIGNING_KEY_FILE",
+  "EXECUTOR_EDGE_RECORDS_KEY_ID",
+  "EXECUTOR_EDGE_RECORDS_INTERVAL_SECONDS",
   "EXECUTOR_EDGE_ENTITLEMENT_FILE",
   "EXECUTOR_EDGE_JWKS_FILE",
 ] as const;
+/** Every setting of native-record federation but the switch itself. */
+const EDGE_RECORDS_KEYS = [
+  "EXECUTOR_EDGE_RECORDS_TENANT",
+  "EXECUTOR_EDGE_RECORDS_COMPANY",
+  "EXECUTOR_EDGE_RECORDS_SIGNING_KEY",
+  "EXECUTOR_EDGE_RECORDS_SIGNING_KEY_FILE",
+  "EXECUTOR_EDGE_RECORDS_KEY_ID",
+  "EXECUTOR_EDGE_RECORDS_INTERVAL_SECONDS",
+] as const;
+/** A tenant or company as Decionis records it: no surrounding space, no control character. */
+const nativeLabel = z
+  .string()
+  .min(1)
+  .max(200)
+  .refine(
+    (value) =>
+      value === value.trim() &&
+      [...value].every((character) => {
+        const unit = character.charCodeAt(0);
+        return unit > 0x1f && unit !== 0x7f;
+      }),
+  );
 const CARD_HOLDS_POSTGRES_KEYS = [
   "EXECUTOR_CARD_HOLDS_TABLE",
   "EXECUTOR_CARD_HOLDS_NAMESPACE",
@@ -503,6 +553,14 @@ const EnvironmentSchema = z.object({
     .optional(),
   EXECUTOR_EDGE_USAGE_KEY_ID: identifier.optional(),
   EXECUTOR_EDGE_USAGE_REPORT_DIR: absolutePath.optional(),
+  EXECUTOR_EDGE_RECORDS: z.enum(["off", "federate"]).optional(),
+  EXECUTOR_EDGE_RECORDS_TENANT: nativeLabel.optional(),
+  EXECUTOR_EDGE_RECORDS_COMPANY: nativeLabel.optional(),
+  EXECUTOR_EDGE_RECORDS_KEY_ID: z
+    .string()
+    .regex(/^[A-Z0-9][\w.:-]{0,127}$/i)
+    .optional(),
+  EXECUTOR_EDGE_RECORDS_INTERVAL_SECONDS: z.coerce.number().int().min(10).max(3_600).optional(),
   EXECUTOR_EDGE_ENTITLEMENT_FILE: absolutePath.optional(),
   EXECUTOR_EDGE_JWKS_FILE: absolutePath.optional(),
   EXECUTOR_CARD_HOLDS_STORE: z.enum(["memory", "postgres"]).optional(),
@@ -674,6 +732,7 @@ export class ExecutorConfigLoader {
     if (listener.tls !== null) required.push("EXECUTOR_TLS_KEY");
     if (edge?.replay.store === "postgres") required.push("EXECUTOR_EDGE_REPLAY_DATABASE_URL");
     if (edge?.usage.signing === true) required.push("EXECUTOR_EDGE_USAGE_SIGNING_KEY");
+    if (edge?.records.mode === "federate") required.push("EXECUTOR_EDGE_RECORDS_SIGNING_KEY");
     if (cards.holds.store === "postgres") {
       required.push("EXECUTOR_CARD_HOLDS_DATABASE_URL", "EXECUTOR_CARD_HOLDS_KEY");
     }
@@ -1083,6 +1142,7 @@ export class ExecutorConfigLoader {
         "CONFIG_INVALID: EXECUTOR_EDGE_ENTITLEMENT_FILE, EXECUTOR_EDGE_JWKS_FILE (given together or not at all)",
       );
     }
+    const records = ExecutorConfigLoader.edgeRecords(values, env, source);
     return {
       wasmPath: values.EXECUTOR_EDGE_WASM_PATH ?? "",
       orgId: values.EXECUTOR_EDGE_ORG_ID ?? "",
@@ -1099,10 +1159,72 @@ export class ExecutorConfigLoader {
         keyId: values.EXECUTOR_EDGE_USAGE_KEY_ID ?? null,
         reportDir,
       },
+      records,
       entitlement: {
         file: values.EXECUTOR_EDGE_ENTITLEMENT_FILE ?? null,
         jwksFile: values.EXECUTOR_EDGE_JWKS_FILE ?? null,
       },
+    };
+  }
+
+  /**
+   * Native-record federation. Off by default, and its settings without it
+   * are refused rather than ignored. On, everything a record needs is
+   * required: an installation id Decionis accepts, the tenant and company
+   * the installation is registered with, a signing key (Decionis refuses an
+   * unsigned edge record), a journal to queue in, and Decionis to send to.
+   */
+  private static edgeRecords(
+    values: Environment,
+    env: EnvironmentMap,
+    source: "url" | "file",
+  ): EdgeRecordsConfig {
+    if ((values.EXECUTOR_EDGE_RECORDS ?? "off") === "off") {
+      const given = EDGE_RECORDS_KEYS.filter((key) => env[key] !== undefined);
+      if (given.length > 0) {
+        throw new Error(
+          `CONFIG_INVALID: ${given.join(", ")} (only with EXECUTOR_EDGE_RECORDS=federate)`,
+        );
+      }
+      return { mode: "off" };
+    }
+    if (source === "file") {
+      throw new Error(
+        "CONFIG_INVALID: EXECUTOR_EDGE_RECORDS (federate sends to Decionis: the url source only)",
+      );
+    }
+    const missing: string[] = [];
+    if (values.EXECUTOR_EDGE_INSTALLATION_ID === undefined)
+      missing.push("EXECUTOR_EDGE_INSTALLATION_ID");
+    if (values.EXECUTOR_EDGE_RECORDS_TENANT === undefined)
+      missing.push("EXECUTOR_EDGE_RECORDS_TENANT");
+    if (values.EXECUTOR_EDGE_RECORDS_COMPANY === undefined)
+      missing.push("EXECUTOR_EDGE_RECORDS_COMPANY");
+    if (
+      env["EXECUTOR_EDGE_RECORDS_SIGNING_KEY"] === undefined &&
+      env["EXECUTOR_EDGE_RECORDS_SIGNING_KEY_FILE"] === undefined
+    ) {
+      missing.push("EXECUTOR_EDGE_RECORDS_SIGNING_KEY");
+    }
+    if (values.EXECUTOR_JOURNAL_DIR === undefined) missing.push("EXECUTOR_JOURNAL_DIR");
+    if (missing.length > 0) {
+      throw new Error(
+        `CONFIG_INVALID: ${missing.join(", ")} (required with EXECUTOR_EDGE_RECORDS=federate)`,
+      );
+    }
+    const installationId = values.EXECUTOR_EDGE_INSTALLATION_ID ?? "";
+    if (!/^[A-Z0-9][\w.-]{0,99}$/i.test(installationId)) {
+      throw new Error(
+        "CONFIG_INVALID: EXECUTOR_EDGE_INSTALLATION_ID (a native installation id: letters, digits, '.', '_' and '-', at most 100)",
+      );
+    }
+    return {
+      mode: "federate",
+      installationId,
+      tenant: values.EXECUTOR_EDGE_RECORDS_TENANT ?? "",
+      company: values.EXECUTOR_EDGE_RECORDS_COMPANY ?? "",
+      keyId: values.EXECUTOR_EDGE_RECORDS_KEY_ID ?? null,
+      intervalSeconds: values.EXECUTOR_EDGE_RECORDS_INTERVAL_SECONDS ?? 60,
     };
   }
 

@@ -39,6 +39,23 @@ describe("Metrics", () => {
     ).toBe(2);
   });
 
+  it("counts federated edge records by result and gauges the queue", () => {
+    const metrics = executorMetrics();
+    metrics.observe({
+      event: "EDGE_RECORDS_FEDERATED",
+      sealed: 5,
+      duplicates: 2,
+      dead_lettered: 1,
+      backlog: 7,
+    });
+    metrics.observe({ event: "EDGE_RECORDS_FEDERATION_FAILED", code: "FORBIDDEN", backlog: 9 });
+    expect(metrics.edgeRecords.get({ result: "SEALED" })).toBe(5);
+    expect(metrics.edgeRecords.get({ result: "DUPLICATE" })).toBe(2);
+    expect(metrics.edgeRecords.get({ result: "DEAD_LETTERED" })).toBe(1);
+    expect(metrics.edgeRecords.get({ result: "FORBIDDEN" })).toBe(1);
+    expect(metrics.edgeRecordsBacklog.get()).toBe(9);
+  });
+
   it("counts the security events that have a family, and leaves the rest alone", () => {
     const metrics = executorMetrics();
     metrics.observe({ event: "AUTH_FAILED", method: "bearer", code: "CALLER_NOT_AUTHENTICATED" });

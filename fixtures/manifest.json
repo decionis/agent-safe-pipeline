@@ -921,6 +921,24 @@
       "containsCustomerData": false
     },
     {
+      "path": "packages/agentsafe/test/edge/NativeRecord.test.ts",
+      "family": "Unit-test fixture",
+      "source": "synthetic",
+      "containsCustomerData": false
+    },
+    {
+      "path": "packages/agentsafe/test/edge/NativeRecordFederator.test.ts",
+      "family": "Unit-test fixture",
+      "source": "synthetic",
+      "containsCustomerData": false
+    },
+    {
+      "path": "packages/agentsafe/test/edge/NativeRecordOutbox.test.ts",
+      "family": "Unit-test fixture",
+      "source": "synthetic",
+      "containsCustomerData": false
+    },
+    {
       "path": "packages/agentsafe/test/edge/Entitlement.test.ts",
       "family": "Unit-test fixture",
       "source": "synthetic",
@@ -1600,6 +1618,12 @@
     },
     {
       "path": "packages/agentsafe/test/support/Environment.ts",
+      "family": "Unit-test fixture",
+      "source": "synthetic",
+      "containsCustomerData": false
+    },
+    {
+      "path": "packages/agentsafe/test/support/EdgeRecords.ts",
       "family": "Unit-test fixture",
       "source": "synthetic",
       "containsCustomerData": false

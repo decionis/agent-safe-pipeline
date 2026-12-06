@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import { join } from "node:path";
 import {
   EdgeBundleManager,
@@ -19,6 +20,14 @@ import { EdgeLicence } from "../edge/EdgeLicence.js";
 import { memoryReplay, postgresReplay, type EdgeReplay, type LoadPg } from "../edge/EdgeReplay.js";
 import { FileEntitlementSource, UrlEntitlementSource } from "../edge/Entitlement.js";
 import {
+  buildNativeRecord,
+  nativeRecordKey,
+  NativeRecordError,
+  type NativeRecordKey,
+} from "../edge/NativeRecord.js";
+import { NativeRecordFederator } from "../edge/NativeRecordFederator.js";
+import { NativeRecordOutbox, OutboxError } from "../edge/NativeRecordOutbox.js";
+import {
   FileUsageDelivery,
   UrlUsageDelivery,
   UsageMeter,
@@ -32,7 +41,7 @@ import type { SecretStore } from "../secrets/SecretStore.js";
 
 export interface EdgeRuntimeOptions {
   readonly config: ExecutorConfig;
-  /** Where the replay store's connection string and the usage-report key are read from. */
+  /** Where the replay store's connection string and the usage-report and record keys are read from. */
   readonly secrets: SecretStore;
   /** The organisation's Decionis key, read at the moment of each bundle fetch. */
   readonly apiKey: () => string;
@@ -69,12 +78,23 @@ export class EdgeRuntime {
   public readonly clock: () => number;
   private readonly shared: EdgeReplay;
   private timer: ReturnType<typeof setInterval> | null = null;
+  /** Native-record federation, when the configuration asks for it. */
+  private readonly records: {
+    readonly outbox: NativeRecordOutbox;
+    readonly federator: NativeRecordFederator;
+    readonly key: () => NativeRecordKey;
+    readonly tenant: string;
+    readonly company: string;
+    readonly intervalMs: number;
+    timer: ReturnType<typeof setInterval> | null;
+  } | null;
 
   private constructor(
     private readonly options: EdgeRuntimeOptions,
     module: EdgeModule,
     source: EdgeBundleSource,
     key: (() => UsageSigningKey) | null,
+    recordKey: (() => NativeRecordKey) | null,
   ) {
     const { config, events } = options;
     const edge = config.edge;
@@ -140,6 +160,45 @@ export class EdgeRuntime {
       events,
       clock: this.clock,
     });
+    this.records = null;
+    if (edge.records.mode === "federate" && recordKey !== null) {
+      // The configuration required a journal for this; the queue lives beside the tally.
+      const directory = join(config.evidence.journalDir ?? "", "edge");
+      let outbox: NativeRecordOutbox;
+      try {
+        outbox = new NativeRecordOutbox(
+          directory,
+          edge.records.installationId,
+          edge.records.company,
+        );
+      } catch (error) {
+        const code = error instanceof OutboxError ? error.code : "EDGE_RECORDS_OUTBOX_UNREADABLE";
+        throw new Error(`CONFIG_INVALID: EXECUTOR_JOURNAL_DIR (${code})`);
+      }
+      this.records = {
+        outbox,
+        federator: new NativeRecordFederator({
+          baseUrl: config.authority.baseUrl,
+          installationId: edge.records.installationId,
+          apiKey: options.apiKey,
+          fetch: options.fetch,
+          outbox,
+          events,
+          clock: this.clock,
+        }),
+        key: recordKey,
+        tenant: edge.records.tenant,
+        company: edge.records.company,
+        intervalMs: edge.records.intervalSeconds * 1_000,
+        timer: null,
+      };
+      // The kid registered with the installation in Decionis.
+      events.emit({
+        event: "EDGE_RECORDS_KEY_LOADED",
+        kid: recordKey().kid,
+        installation_id: edge.records.installationId,
+      });
+    }
     if (key !== null) {
       // The kid an operator registers as a `usage_report` provider key.
       events.emit({
@@ -152,7 +211,7 @@ export class EdgeRuntime {
 
   /**
    * The runtime the configuration asks for, or null for a hosted deployment.
-   * A module that cannot be read, is not WebAssembly, or is not ABI 3, and a
+   * A module that cannot be read, is not WebAssembly, or is outside ABI 3 to 12, and a
    * usage-report key that is not an Ed25519 private key, are refusals to
    * start that name the variable and the reason, never a deployment that
    * quietly decides hosted instead.
@@ -183,6 +242,23 @@ export class EdgeRuntime {
         throw new Error("CONFIG_INVALID: EXECUTOR_EDGE_USAGE_SIGNING_KEY (not an Ed25519 key)");
       }
     }
+    let recordKey: (() => NativeRecordKey) | null = null;
+    if (edge.records.mode === "federate") {
+      const keyId = edge.records.keyId;
+      // Read at each use, so a rotated key file is followed; checked once here.
+      recordKey = (): NativeRecordKey =>
+        nativeRecordKey(
+          options.secrets
+            .get("EXECUTOR_EDGE_RECORDS_SIGNING_KEY")
+            .use((value) => value.toString("utf8")),
+          keyId,
+        );
+      try {
+        recordKey();
+      } catch {
+        throw new Error("CONFIG_INVALID: EXECUTOR_EDGE_RECORDS_SIGNING_KEY (not an Ed25519 key)");
+      }
+    }
     const source: EdgeBundleSource =
       edge.bundle.source === "file"
         ? new FileBundleSource(edge.bundle.file)
@@ -191,14 +267,21 @@ export class EdgeRuntime {
             apiKey: options.apiKey,
             allowInsecureLoopback: options.config.authority.allowInsecureLoopback,
             fetch: options.fetch as typeof fetch,
+            // Decionis refuses a bundle this module cannot read rather than signing it.
+            abi: module.abiVersion,
           });
-    return new EdgeRuntime(options, module, source, key);
+    return new EdgeRuntime(options, module, source, key, recordKey);
   }
 
   /**
    * Links one local decision, or a local attempt's outcome, on the evidence
    * chain. A decision is counted as its line is written, with the sequence
    * and hash that line carries, so the count is the chain's own.
+   *
+   * With federation on, a decision is also a signed native record, made
+   * before its line (a record that cannot be made leaves no line) and queued
+   * on disk after it. Either failing throws, and the authority then refuses
+   * the decision: one that cannot be recorded is not made.
    */
   public record(record: EdgeDecisionRecord | LocalFinalizationRecord): void {
     // The record holds identifiers, codes and digests only; copied as JSON so
@@ -206,6 +289,7 @@ export class EdgeRuntime {
     const fields = JSON.parse(JSON.stringify(record)) as Record<string, JsonValue>;
     const at = new Date(this.clock()).toISOString();
     const chain = this.options.chain;
+    const native = record.event === "EDGE_DECISION" ? this.nativeRecord(record, at) : null;
     chain.link(
       { at, ...fields, caller_principal: RequestContext.current()?.principal ?? null },
       (line) => {
@@ -222,6 +306,45 @@ export class EdgeRuntime {
         });
       },
     );
+    if (native === null || this.records === null) return;
+    try {
+      this.records.outbox.append(native.record, native.digest);
+    } catch (error) {
+      this.options.events.emit({
+        event: "EDGE_RECORD_UNAVAILABLE",
+        code: "EDGE_RECORD_NOT_QUEUED",
+      });
+      throw error;
+    }
+  }
+
+  /** The decision's signed native record, chained on the queue's head; null without federation. */
+  private nativeRecord(
+    decision: Extract<EdgeDecisionRecord, { readonly event: "EDGE_DECISION" }>,
+    at: string,
+  ): ReturnType<typeof buildNativeRecord> | null {
+    const records = this.records;
+    if (records === null) return null;
+    try {
+      return buildNativeRecord({
+        decision,
+        decidedAt: at,
+        tenant: records.tenant,
+        company: records.company,
+        prev: records.outbox.head,
+        key: records.key(),
+        recordId: randomUUID(),
+      });
+    } catch (error) {
+      const code = error instanceof NativeRecordError ? error.code : "EDGE_RECORD_KEY_UNAVAILABLE";
+      this.options.events.emit({ event: "EDGE_RECORD_UNAVAILABLE", code });
+      throw error;
+    }
+  }
+
+  /** One federation round: never throws, and touches no decision. */
+  public async federate(): Promise<void> {
+    await this.records?.federator.drain();
   }
 
   /**
@@ -244,6 +367,13 @@ export class EdgeRuntime {
     await this.tick();
     this.timer = setInterval(() => void this.tick(), TICK_MS);
     this.timer.unref();
+    const records = this.records;
+    if (records !== null) {
+      // Not awaited: a slow Decionis never holds the start.
+      void this.federate();
+      records.timer = setInterval(() => void this.federate(), records.intervalMs);
+      records.timer.unref();
+    }
   }
 
   /** One round of housekeeping. Never throws, and touches no decision. */
@@ -258,6 +388,11 @@ export class EdgeRuntime {
   public stop(): void {
     if (this.timer !== null) clearInterval(this.timer);
     this.timer = null;
+    if (this.records !== null) {
+      if (this.records.timer !== null) clearInterval(this.records.timer);
+      this.records.timer = null;
+      this.records.outbox.close();
+    }
     this.bundles.stop();
     this.usage.stop();
     void this.shared.close().catch(() => undefined);

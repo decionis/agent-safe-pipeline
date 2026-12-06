@@ -3,6 +3,29 @@
 Releases of `@decionis/agent-safe-pipeline` (the library) and `@decionis/agentsafe` (the runtime).
 Each entry names what an adopter can rely on and what they must do, if anything.
 
+## Unreleased
+
+### Runtime and library: edge modules of ABI 3 to 12, and bundles they can read
+
+The executor starts on an edge module of any ABI from 3 to 12, not ABI 3 only, and asks Decionis
+for bundles that module reads (`GET /v1/edge/policy-bundles/current?abi=<module ABI>`). Decionis
+refuses a policy that needs a later format rather than signing a bundle the module would refuse:
+the executor keeps its current bundle and logs `EDGE_BUNDLE_REFRESH_FAILED` with the code
+`EDGE_BUNDLE_ABI_UNSUPPORTED` and the `required_abi` to deploy. `EDGE_DECISION` lines now also
+carry `action_type` and `bundle_digest`. **Nothing to do**
+([the bundle refresh model](docs/edge-evaluator.md#the-bundle-refresh-model)).
+
+### Runtime: edge decisions as Decision Dossiers
+
+With `EXECUTOR_EDGE_RECORDS=federate`, each edge decision is also a signed Decionis native record
+(`decionis.native-record/1`, platform `edge`), chained per installation and company, queued on
+disk in the journal and sent in order to `POST /v1/native/records`, where Decionis seals it into a
+Decision Dossier. A record Decionis refuses for good goes to a dead-letter file and is never resent.
+Off by default. **To turn it on**, set the installation id, tenant, company and record signing key,
+register them once with `agentsafe edge record-key --register`, and give the runtime key
+`native:records` for the installation
+([decisions as dossiers](docs/edge-evaluator.md#decisions-as-dossiers)).
+
 ## Library 0.6.1, runtime 0.9.0 — 2026-11-20
 
 This release packages one runtime feature. The runtime, container and Helm chart share version

@@ -404,9 +404,13 @@ network path has a default.
 | `EXECUTOR_EDGE_REPLAY_STORE`                                  | `memory` (the default) or `postgres`: where single use is held; several replicas need `postgres`                                                                                      |
 | `EXECUTOR_EDGE_SINGLE_REPLICA`                                | `true` is required with `memory`: the deployment's statement that it runs one replica                                                                                                 |
 | `EXECUTOR_EDGE_REPLAY_DATABASE_URL`, `_TABLE`                 | `postgres` only: the connection string (secret) and the claims table, `agentsafe_edge_replay` by default                                                                              |
-| `EXECUTOR_EDGE_INSTALLATION_ID`                               | The installation a usage report names, one per evidence chain; generated and kept in the journal when absent                                                                          |
+| `EXECUTOR_EDGE_INSTALLATION_ID`                               | The installation a usage report names, one per evidence chain; generated and kept in the journal when absent; required with `EXECUTOR_EDGE_RECORDS=federate`                          |
 | `EXECUTOR_EDGE_USAGE_SIGNING_KEY`, `_KEY_ID`                  | Ed25519 PKCS#8 key monthly usage reports are signed with (secret), and its `kid`; without it a licence warning stands                                                                 |
 | `EXECUTOR_EDGE_USAGE_REPORT_DIR`                              | `file` source only: where signed usage reports are written for an operator to upload                                                                                                  |
+| `EXECUTOR_EDGE_RECORDS`                                       | `off` (the default) or `federate`: each local decision also a signed native record, queued in the journal and sealed by Decionis into a dossier; `url` source only                    |
+| `EXECUTOR_EDGE_RECORDS_TENANT`, `_COMPANY`                    | `federate` only, required: the tenant and company the native installation is registered with; one record chain per installation and company                                           |
+| `EXECUTOR_EDGE_RECORDS_SIGNING_KEY`, `_KEY_ID`                | `federate` only: Ed25519 PKCS#8 key the records are signed with (secret, required), and its `kid`, `edge-` and the key's thumbprint by default                                        |
+| `EXECUTOR_EDGE_RECORDS_INTERVAL_SECONDS`                      | `federate` only: how often the queue is sent, ten seconds to an hour, a minute by default                                                                                             |
 | `EXECUTOR_CARD_HOLDS_STORE`                                   | `memory` (the default) or `postgres`: where card holds and claims live; several replicas, or holds across a restart, need `postgres`                                                  |
 | `EXECUTOR_CARD_HOLDS_NAMESPACE`                               | `postgres` only, required: whose holds these are; two deployments on one database never see each other's                                                                              |
 | `EXECUTOR_CARD_HOLDS_DATABASE_URL`, `_TABLE`                  | `postgres` only: the connection string (secret) and the tables' prefix, `agentsafe_card` by default                                                                                   |
@@ -457,7 +461,7 @@ Governed policy and commerce-preflight requests are decided by Decionis only. An
 once; a `BLOCK` is refused; an `ESCALATE` goes to Decionis, so `DIRECT` and `MANAGED` escalation
 work as they do hosted. With no usable bundle the executor asks Decionis, or refuses under
 `EXECUTOR_EDGE_ON_UNAVAILABLE=block`. Each local decision is an `EDGE_DECISION` line on the
-evidence stream, counted into a signed monthly usage report. Single use holds in the process unless
+evidence stream, counted into a signed monthly usage report, and with `EXECUTOR_EDGE_RECORDS=federate` also a signed native record Decionis seals into a Decision Dossier. Single use holds in the process unless
 the deployment names the shared Postgres store, which several replicas need. The executor reads the
 signed entitlement and warns (a security event and a metric) when it is missing, expired, excludes
 the edge or is exceeded, or a report is overdue; no licence condition ever stops or changes a

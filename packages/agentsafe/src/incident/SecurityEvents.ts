@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { HashChain, type ChainHead } from "../audit/HashChain.js";
+import { HashChain, type ChainFields, type ChainHead } from "../audit/HashChain.js";
 import type { LineWriter } from "../audit/LineAuditSink.js";
 
 const code = z.string().regex(/^[A-Z][A-Z0-9_]{0,63}$/);
@@ -189,6 +189,8 @@ export const SecurityEventSchema = z.discriminatedUnion("event", [
     code,
     failures: count,
     retry_ms: count,
+    // Decionis refused a bundle this module cannot read, and named the ABI it needs.
+    required_abi: z.number().int().positive().optional(),
   }),
   z.strictObject({
     // A bundle reached its expiry: nothing is decided on it from here.
@@ -217,6 +219,37 @@ export const SecurityEventSchema = z.discriminatedUnion("event", [
   }),
   z.strictObject({ event: z.literal("EDGE_USAGE_PERSIST_FAILED") }),
   z.strictObject({ event: z.literal("EDGE_REPLAY_CLEANUP_FAILED") }),
+  z.strictObject({
+    // The installation's native-record key: the kid registered with the installation in Decionis.
+    event: z.literal("EDGE_RECORDS_KEY_LOADED"),
+    kid: identifier,
+    installation_id: identifier,
+  }),
+  z.strictObject({
+    // A decision whose native record could not be signed or kept was not made.
+    event: z.literal("EDGE_RECORD_UNAVAILABLE"),
+    code,
+  }),
+  z.strictObject({
+    // Records Decionis sealed (or already held), records it refused, and what is still queued.
+    event: z.literal("EDGE_RECORDS_FEDERATED"),
+    sealed: count,
+    duplicates: count,
+    dead_lettered: count,
+    backlog: count,
+  }),
+  z.strictObject({
+    // Decionis refused one record for good: it is kept in the dead-letter file, never resent.
+    event: z.literal("EDGE_RECORD_DEAD_LETTERED"),
+    record_id: identifier,
+    code,
+  }),
+  z.strictObject({
+    // A batch was not delivered; the queue keeps it, in order, for the next attempt.
+    event: z.literal("EDGE_RECORDS_FEDERATION_FAILED"),
+    code,
+    backlog: count,
+  }),
   z.strictObject({
     // A licence condition stands. It never stops or changes a decision.
     event: z.literal("EDGE_LICENCE_WARNING"),
@@ -298,7 +331,11 @@ export class SecurityEvents {
       this.droppedCount += 1;
       return;
     }
-    this.chain.link({ at: this.clock().toISOString(), ...parsed.data }, (line) => {
+    // An optional field left out is absent from the line, never `undefined` in it.
+    const fields = Object.fromEntries(
+      Object.entries(parsed.data).filter(([, value]) => value !== undefined),
+    ) as ChainFields;
+    this.chain.link({ at: this.clock().toISOString(), ...fields }, (line) => {
       this.write(line);
       for (const tap of this.taps) tap(line);
     });
