@@ -88,9 +88,16 @@ export function edgeModuleDouble(abi = 3): EdgeModule {
       if (claims === undefined) return write(refused("bundle_handle_unknown"));
       const input = read(ptr, len);
       const binding = input["binding"] as {
-        readonly action: { readonly parameters: { readonly amountMinor?: number } };
+        readonly action: {
+          readonly parameters: {
+            readonly amountMinor?: number;
+            // A gateway's HTTP action carries the request body, whose amount is read the same way.
+            readonly body?: { readonly amountMinor?: number };
+          };
+        };
       };
-      const amount = binding.action.parameters.amountMinor ?? 0;
+      const parameters = binding.action.parameters;
+      const amount = parameters.amountMinor ?? parameters.body?.amountMinor ?? 0;
       const verdict = amount < 10_000 ? "ALLOW" : amount < 100_000 ? "ESCALATE" : "BLOCK";
       return write({
         ok: true,

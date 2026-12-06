@@ -8,7 +8,9 @@ import {
   AuditRecorder,
   DecionisGate,
   DecionisGrantVerifier,
+  EdgeDecisionAuthority,
   IntentCapture,
+  LocalAuthorizationVerifier,
   PreDispatchRefusal,
   SafeExecutor,
   ShadowPipeline,
@@ -17,7 +19,10 @@ import {
   type ApiProfileMatch,
   type ApiRequest,
   type ApiSubjectCheck,
+  type AuthorizationVerifier,
   type CapturedIntent,
+  type DecisionAuthority,
+  type EdgeModule,
   type GuardrailSignal,
   type DecisionGate,
   type JsonObject,
@@ -55,6 +60,8 @@ import {
 import { coverageOf } from "../acceptance/Coverage.js";
 import { AUTHORITY_UNREACHABLE, recordingUpstream } from "../acceptance/OutageDoubles.js";
 import { EffectAwareGrantVerifier } from "../adapters/EffectAwareGrantVerifier.js";
+import type { LoadPg } from "../edge/EdgeReplay.js";
+import { EdgeRuntime } from "../service/EdgeRuntime.js";
 import { EffectEvidenceRegister } from "../adapters/EffectEvidenceRegister.js";
 import { ChainJournal } from "../audit/ChainJournal.js";
 import { BedrockGuardrailProvider } from "../guardrail/BedrockGuardrailProvider.js";
@@ -117,6 +124,7 @@ import {
   SESSION_HEADER,
   SUBJECT_TOKEN_HEADER,
   TENANT_KEY_HEADER,
+  type FailurePolicy,
   type GatewayConfig,
 } from "./GatewayConfig.js";
 import {
@@ -152,7 +160,7 @@ import {
 } from "./InterceptedRequest.js";
 import { TokenBucket, type RateDecision } from "./RateLimit.js";
 import { RefusalSampler } from "./RefusalSampler.js";
-import { RouteTable, type PlanQuery, type RoutePlan } from "./RouteTable.js";
+import { RouteTable, routeFailurePolicy, type PlanQuery, type RoutePlan } from "./RouteTable.js";
 import type { EffectStatement, ObservedEffect } from "./TargetEffect.js";
 import { TargetReader, type TargetPlan, type TargetRefusal } from "./TargetReader.js";
 import {
@@ -296,6 +304,10 @@ export interface GatewayDependencies {
    * is null. Null turns it off whatever the configuration says.
    */
   readonly guardrail?: GuardrailCheck | null;
+  /** Loads the edge module for `EDGE`; the configured file unless a test hands in its own. */
+  readonly loadEdgeModule?: (path: string) => EdgeModule;
+  /** Loads `pg` for the edge's Postgres replay store; the installed package when absent. */
+  readonly loadPg?: LoadPg;
 }
 
 /** A money-releasing route's declaration and what the request stated for it. */
@@ -498,7 +510,11 @@ export class Gateway {
     private readonly routes: RouteTable,
     audit: AuditRecorder,
     gate: DecionisGate,
-    verifier: EffectAwareGrantVerifier,
+    /** What makes the first decision: the gate, or the edge authority in front of it. */
+    decider: DecisionAuthority,
+    verifier: AuthorizationVerifier,
+    /** The edge module's runtime, for `EDGE`; stopped when the gateway closes. */
+    private readonly edge: EdgeRuntime | null,
     private readonly metrics: GatewayMetrics,
     private readonly emitLine: LineWriter,
     private readonly io: GatewayIo,
@@ -555,7 +571,7 @@ export class Gateway {
     );
     // Every first decision, observed or enforced, passes the action-space
     // check before it is used; the check only reports.
-    const decides = this.actionSpace.observing(gate);
+    const decides = this.actionSpace.observing(decider);
     this.admitted = config.tenantKeys;
     // The loader allows an intent over five minutes only for a hold the
     // policy routes; the capture takes the window it was given.
@@ -922,6 +938,48 @@ export class Gateway {
       register: effects,
       observer: { id: config.evidence.observer ?? boundary.boundaryId, version },
     });
+    const edge = Gateway.edgeRuntime(config, dependencies, {
+      secrets,
+      apiKey,
+      fetch: egress.fetch,
+      security,
+      evidence,
+      emitLine,
+      clock,
+    });
+    // At the edge, an intent is decided by the module first and handed to
+    // the gate only for an escalation, or when the module cannot decide it
+    // (`AGENTSAFE_EDGE_ON_UNAVAILABLE`). A local ALLOW is a single-use grant
+    // this process holds and consumes once; a hosted one goes through the
+    // hosted verifier, its effects included; either way the intent runs once.
+    const decider: DecisionAuthority =
+      edge === null
+        ? gate
+        : new EdgeDecisionAuthority({
+            module: edge.module,
+            bundles: edge.bundles,
+            hosted: gate,
+            grants: edge.grants,
+            replay: edge.replay,
+            mode: config.authority.mode,
+            onUnavailable: edge.onUnavailable,
+            clock: edge.clock,
+            // FEDERATION SEAM: edge decisions are linked on this gateway's
+            // evidence chain and counted for the signed usage report. Sending
+            // each record to Decionis, to be kept as a mode=EDGE dossier, is
+            // added here (infrastructure plan, P1: the local decision log).
+            record: (record) => edge.record(record),
+          });
+    const authorizer: AuthorizationVerifier =
+      edge === null
+        ? verifier
+        : new LocalAuthorizationVerifier({
+            grants: edge.grants,
+            replay: edge.replay,
+            delegate: verifier,
+            clock: edge.clock,
+            record: (record) => edge.record(record),
+          });
     const proof = Gateway.upstreamProof(config, dependencies, security, clock, continues !== null);
     const jwks = await Gateway.subjectKeys(config, dependencies, security);
     const sessions =
@@ -994,13 +1052,23 @@ export class Gateway {
         },
       };
     }
+    // Started last, once nothing else can refuse the gateway: the replay
+    // store is checked, the first bundle fetched, and the hourly round begins.
+    try {
+      await edge?.start();
+    } catch (error) {
+      edge?.stop();
+      throw error;
+    }
     const gateway = new Gateway(
       config,
       upstream,
       routes,
       audit,
       gate,
-      verifier,
+      decider,
+      authorizer,
+      edge,
       metrics,
       emitLine,
       io,
@@ -1031,6 +1099,53 @@ export class Gateway {
     // a gateway built to replace another takes the proof over at the swap.
     if (proof !== null && !proof.takesOver) proof.monitor.start();
     return gateway;
+  }
+
+  /**
+   * The edge module's runtime, for `EDGE`, or null. It links its records on
+   * the gateway's evidence chain and writes them through the same writer.
+   * A module that cannot be loaded, or a key that cannot be read, is a
+   * refusal to start that names the variable.
+   */
+  private static edgeRuntime(
+    config: GatewayConfig,
+    dependencies: GatewayDependencies,
+    parts: {
+      readonly secrets: SecretStore | null;
+      readonly apiKey: string | (() => string);
+      readonly fetch: FetchLike;
+      readonly security: SecurityEvents;
+      readonly evidence: HashChain;
+      readonly emitLine: LineWriter;
+      readonly clock: () => number;
+    },
+  ): EdgeRuntime | null {
+    const edge = config.authority.edge;
+    if (config.authority.kind !== "EDGE" || edge === null) return null;
+    if (parts.secrets === null) throw new SecretError("CONFIG_SECRET_MISSING", "DECIONIS_API_KEY");
+    const { apiKey } = parts;
+    return EdgeRuntime.create({
+      config: {
+        edge,
+        authority: {
+          baseUrl: config.authority.endpoint,
+          allowInsecureLoopback: config.authority.allowInsecureLoopback,
+        },
+        evidence: { journalDir: config.evidence.journalDir, checkpointLines: 100 },
+      },
+      prefix: "AGENTSAFE_EDGE",
+      secrets: parts.secrets,
+      apiKey: typeof apiKey === "string" ? () => apiKey : apiKey,
+      fetch: parts.fetch,
+      events: parts.security,
+      chain: parts.evidence,
+      write: parts.emitLine,
+      clock: parts.clock,
+      ...(dependencies.loadEdgeModule === undefined
+        ? {}
+        : { loadModule: dependencies.loadEdgeModule }),
+      ...(dependencies.loadPg === undefined ? {} : { loadPg: dependencies.loadPg }),
+    });
   }
 
   /** The guardrail the configuration names, or none. */
@@ -1152,8 +1267,9 @@ export class Gateway {
   }
 
   public get authorityLabel(): string {
-    return this.demo !== null
-      ? "local/demo (synthetic policy on loopback; not Decionis)"
+    if (this.demo !== null) return "local/demo (synthetic policy on loopback; not Decionis)";
+    return this.edge !== null
+      ? `edge (decides here; escalations to decionis ${this.config.authority.endpoint})`
       : `decionis ${this.config.authority.endpoint}`;
   }
 
@@ -1762,6 +1878,7 @@ export class Gateway {
     this.holds.close();
     this.attempts.close();
     if (this.demo !== null) await this.demo.stop();
+    this.edge?.stop();
     this.secrets?.close();
     this.upstream.close();
   }
@@ -1965,6 +2082,12 @@ export class Gateway {
       evidence: { ...config.evidence, enabled: false, journalDir: null },
       output: { format: "JSON", verbose: false },
       acceptance: null,
+      // The outage case is the hosted authority's: an edge gateway's run
+      // checks that the gate it falls back to fails as configured.
+      authority:
+        config.authority.kind === "EDGE"
+          ? { ...config.authority, kind: "DECIONIS", edge: null }
+          : config.authority,
     };
   }
 
@@ -2824,7 +2947,7 @@ export class Gateway {
     this.count("authority_errors");
     // The refusal is evidence in the executor's own shape, fail-open or not.
     await this.executor.run(captured, decision);
-    if (this.config.authority.failurePolicy === "FAIL_OPEN") {
+    if (this.failurePolicyOf(request) === "FAIL_OPEN") {
       this.metrics.ungoverned.inc();
       this.count("ungoverned");
       this.link({
@@ -3061,6 +3184,18 @@ export class Gateway {
       dossier_id: decision.dossierId,
       finalization,
     });
+  }
+
+  /**
+   * What a request does when the authority cannot be asked: its route's own
+   * failure policy, else the gateway's. A route that releases money always
+   * fails closed, whatever either says; the loader refuses a route that
+   * says otherwise, and this holds even for one built without the loader.
+   */
+  private failurePolicyOf(request: InterceptedRequest): FailurePolicy {
+    const plan = this.plan(request.method, request.path, request.search);
+    const route = plan.kind === "GOVERN" ? plan.route : null;
+    return routeFailurePolicy(route) ?? this.config.authority.failurePolicy;
   }
 
   /**

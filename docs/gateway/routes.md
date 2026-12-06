@@ -103,6 +103,10 @@ interception:
 A route without `exposure` is governed exactly as before. See
 [cumulative limits](./exposure.md) for every setting, the answers, shadow and the evidence.
 
+A route that releases money always fails closed when the authority cannot be asked, whatever the
+gateway's `failurePolicy` says. Any other route may set its own `failurePolicy`
+([per route](./failure-policy.md#per-route)).
+
 ## By an API profile
 
 A platform's API can be governed by its API intent profile

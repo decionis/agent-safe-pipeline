@@ -48,7 +48,7 @@ export interface ActivationReport {
 /** What the funnel needs to know at start: the mode, the authority, the environment. */
 export interface ActivationContext {
   readonly mode: "SHADOW" | "ENFORCEMENT";
-  readonly authority: "LOCAL" | "DECIONIS";
+  readonly authority: "LOCAL" | "DECIONIS" | "EDGE";
   readonly production: boolean;
 }
 
@@ -64,7 +64,7 @@ export class ActivationFunnel {
   public started(context: ActivationContext): void {
     this.reach("gateway_started");
     this.reach(context.mode === "SHADOW" ? "shadow_enabled" : "enforcement_enabled");
-    if (context.authority === "DECIONIS") this.reach("decionis_connected");
+    if (context.authority !== "LOCAL") this.reach("decionis_connected");
     if (context.production) this.reach("production_deployment");
   }
 

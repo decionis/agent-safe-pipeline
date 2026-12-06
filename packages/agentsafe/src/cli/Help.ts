@@ -60,7 +60,7 @@ export function usage(version: string): string {
     "Options shared by proxy, run, status, doctor and config:",
     "  --config <file>  --upstream <url>  --port <n>  --listen <host:port>",
     "  --mode <shadow|enforcement>  --failure-policy <failClosed|failOpen>",
-    "  --authority <local|decionis>  --verbose  --json",
+    "  --authority <local|decionis|edge>  --verbose  --json",
     "",
     "Precedence: flags, then environment, then the file, then defaults.",
     "",

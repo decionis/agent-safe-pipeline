@@ -375,13 +375,13 @@
       "containsCustomerData": false
     },
     {
-      "path": "examples/basic-agent/src/Index.ts",
+      "path": "examples/acceptance-demo/src/Index.ts",
       "family": "Runnable example",
       "source": "synthetic",
       "containsCustomerData": false
     },
     {
-      "path": "examples/acceptance-demo/src/Index.ts",
+      "path": "examples/basic-agent/src/Index.ts",
       "family": "Runnable example",
       "source": "synthetic",
       "containsCustomerData": false
@@ -508,6 +508,36 @@
     },
     {
       "path": "packages/agentsafe/test/TrustedExecutorPrincipals.test.ts",
+      "family": "Unit-test fixture",
+      "source": "synthetic",
+      "containsCustomerData": false
+    },
+    {
+      "path": "packages/agentsafe/test/acceptance/AcceptanceReport.test.ts",
+      "family": "Unit-test fixture",
+      "source": "synthetic",
+      "containsCustomerData": false
+    },
+    {
+      "path": "packages/agentsafe/test/acceptance/AcceptanceRun.test.ts",
+      "family": "Unit-test fixture",
+      "source": "synthetic",
+      "containsCustomerData": false
+    },
+    {
+      "path": "packages/agentsafe/test/acceptance/Coverage.test.ts",
+      "family": "Unit-test fixture",
+      "source": "synthetic",
+      "containsCustomerData": false
+    },
+    {
+      "path": "packages/agentsafe/test/acceptance/GatewayAcceptance.test.ts",
+      "family": "Unit-test fixture",
+      "source": "synthetic",
+      "containsCustomerData": false
+    },
+    {
+      "path": "packages/agentsafe/test/acceptance/ZoneProbes.test.ts",
       "family": "Unit-test fixture",
       "source": "synthetic",
       "containsCustomerData": false
@@ -651,6 +681,12 @@
       "containsCustomerData": false
     },
     {
+      "path": "packages/agentsafe/test/adapters/http/HttpForwardExecutor.test.ts",
+      "family": "Unit-test fixture",
+      "source": "synthetic",
+      "containsCustomerData": false
+    },
+    {
       "path": "packages/agentsafe/test/adapters/mcp/McpConformance.test.ts",
       "family": "Unit-test fixture",
       "source": "synthetic",
@@ -676,12 +712,6 @@
     },
     {
       "path": "packages/agentsafe/test/adapters/mcp/McpToolProfile.test.ts",
-      "family": "Unit-test fixture",
-      "source": "synthetic",
-      "containsCustomerData": false
-    },
-    {
-      "path": "packages/agentsafe/test/adapters/http/HttpForwardExecutor.test.ts",
       "family": "Unit-test fixture",
       "source": "synthetic",
       "containsCustomerData": false
@@ -1011,6 +1041,30 @@
       "containsCustomerData": false
     },
     {
+      "path": "packages/agentsafe/test/egress/ZoneHttpClient.test.ts",
+      "family": "Unit-test fixture",
+      "source": "synthetic",
+      "containsCustomerData": false
+    },
+    {
+      "path": "packages/agentsafe/test/exposure/DecionisExposureLedger.test.ts",
+      "family": "Unit-test fixture",
+      "source": "synthetic",
+      "containsCustomerData": false
+    },
+    {
+      "path": "packages/agentsafe/test/exposure/ExposureFacts.test.ts",
+      "family": "Unit-test fixture",
+      "source": "synthetic",
+      "containsCustomerData": false
+    },
+    {
+      "path": "packages/agentsafe/test/exposure/ExposureGate.test.ts",
+      "family": "Unit-test fixture",
+      "source": "synthetic",
+      "containsCustomerData": false
+    },
+    {
       "path": "packages/agentsafe/test/gateway/Activation.test.ts",
       "family": "Unit-test fixture",
       "source": "synthetic",
@@ -1018,6 +1072,12 @@
     },
     {
       "path": "packages/agentsafe/test/gateway/ApiProfileGateway.test.ts",
+      "family": "Unit-test fixture",
+      "source": "synthetic",
+      "containsCustomerData": false
+    },
+    {
+      "path": "packages/agentsafe/test/gateway/AttemptStore.test.ts",
       "family": "Unit-test fixture",
       "source": "synthetic",
       "containsCustomerData": false
@@ -1041,6 +1101,24 @@
       "containsCustomerData": false
     },
     {
+      "path": "packages/agentsafe/test/gateway/EdgeGateway.test.ts",
+      "family": "Unit-test fixture",
+      "source": "synthetic",
+      "containsCustomerData": false
+    },
+    {
+      "path": "packages/agentsafe/test/gateway/EdgeGatewayConformance.test.ts",
+      "family": "Unit-test fixture",
+      "source": "synthetic",
+      "containsCustomerData": false
+    },
+    {
+      "path": "packages/agentsafe/test/gateway/ExposureGateway.test.ts",
+      "family": "Unit-test fixture",
+      "source": "synthetic",
+      "containsCustomerData": false
+    },
+    {
       "path": "packages/agentsafe/test/gateway/FactsOnlyGateway.test.ts",
       "family": "Unit-test fixture",
       "source": "synthetic",
@@ -1054,18 +1132,6 @@
     },
     {
       "path": "packages/agentsafe/test/gateway/Gateway.test.ts",
-      "family": "Unit-test fixture",
-      "source": "synthetic",
-      "containsCustomerData": false
-    },
-    {
-      "path": "packages/agentsafe/test/gateway/AttemptStore.test.ts",
-      "family": "Unit-test fixture",
-      "source": "synthetic",
-      "containsCustomerData": false
-    },
-    {
-      "path": "packages/agentsafe/test/gateway/HoldStore.test.ts",
       "family": "Unit-test fixture",
       "source": "synthetic",
       "containsCustomerData": false
@@ -1107,6 +1173,18 @@
       "containsCustomerData": false
     },
     {
+      "path": "packages/agentsafe/test/gateway/GuardrailGateway.test.ts",
+      "family": "Unit-test fixture",
+      "source": "synthetic",
+      "containsCustomerData": false
+    },
+    {
+      "path": "packages/agentsafe/test/gateway/HoldStore.test.ts",
+      "family": "Unit-test fixture",
+      "source": "synthetic",
+      "containsCustomerData": false
+    },
+    {
       "path": "packages/agentsafe/test/gateway/HostedBoundaryTest.test.ts",
       "family": "Unit-test fixture",
       "source": "synthetic",
@@ -1138,6 +1216,12 @@
     },
     {
       "path": "packages/agentsafe/test/gateway/RefusalSampler.test.ts",
+      "family": "Unit-test fixture",
+      "source": "synthetic",
+      "containsCustomerData": false
+    },
+    {
+      "path": "packages/agentsafe/test/gateway/RouteFailurePolicy.test.ts",
       "family": "Unit-test fixture",
       "source": "synthetic",
       "containsCustomerData": false
@@ -1192,6 +1276,12 @@
     },
     {
       "path": "packages/agentsafe/test/gateway/UpstreamProof.test.ts",
+      "family": "Unit-test fixture",
+      "source": "synthetic",
+      "containsCustomerData": false
+    },
+    {
+      "path": "packages/agentsafe/test/guardrail/Guardrail.test.ts",
       "family": "Unit-test fixture",
       "source": "synthetic",
       "containsCustomerData": false
@@ -1467,12 +1557,6 @@
       "containsCustomerData": false
     },
     {
-      "path": "packages/agentsafe/test/posture/HostPosture.test.ts",
-      "family": "Unit-test fixture",
-      "source": "synthetic",
-      "containsCustomerData": false
-    },
-    {
       "path": "packages/agentsafe/test/posture/ActionSpaceDrift.test.ts",
       "family": "Unit-test fixture",
       "source": "synthetic",
@@ -1480,6 +1564,12 @@
     },
     {
       "path": "packages/agentsafe/test/posture/DeploymentFingerprint.test.ts",
+      "family": "Unit-test fixture",
+      "source": "synthetic",
+      "containsCustomerData": false
+    },
+    {
+      "path": "packages/agentsafe/test/posture/HostPosture.test.ts",
       "family": "Unit-test fixture",
       "source": "synthetic",
       "containsCustomerData": false
@@ -1557,6 +1647,12 @@
       "containsCustomerData": false
     },
     {
+      "path": "packages/agentsafe/test/service/GuardrailExecutor.test.ts",
+      "family": "Unit-test fixture",
+      "source": "synthetic",
+      "containsCustomerData": false
+    },
+    {
       "path": "packages/agentsafe/test/service/Incident.test.ts",
       "family": "Unit-test fixture",
       "source": "synthetic",
@@ -1611,6 +1707,12 @@
       "containsCustomerData": false
     },
     {
+      "path": "packages/agentsafe/test/support/EdgeTestBundle.ts",
+      "family": "Unit-test fixture",
+      "source": "synthetic",
+      "containsCustomerData": false
+    },
+    {
       "path": "packages/agentsafe/test/support/Environment.test.ts",
       "family": "Unit-test fixture",
       "source": "synthetic",
@@ -1630,6 +1732,12 @@
     },
     {
       "path": "packages/agentsafe/test/support/EvidenceLog.ts",
+      "family": "Unit-test fixture",
+      "source": "synthetic",
+      "containsCustomerData": false
+    },
+    {
+      "path": "packages/agentsafe/test/support/ExposureLedgerDouble.ts",
       "family": "Unit-test fixture",
       "source": "synthetic",
       "containsCustomerData": false
@@ -1732,42 +1840,6 @@
     },
     {
       "path": "packages/agentsafe/test/verify/VerifyingProvider.test.ts",
-      "family": "Unit-test fixture",
-      "source": "synthetic",
-      "containsCustomerData": false
-    },
-    {
-      "path": "packages/agentsafe/test/acceptance/AcceptanceReport.test.ts",
-      "family": "Unit-test fixture",
-      "source": "synthetic",
-      "containsCustomerData": false
-    },
-    {
-      "path": "packages/agentsafe/test/acceptance/AcceptanceRun.test.ts",
-      "family": "Unit-test fixture",
-      "source": "synthetic",
-      "containsCustomerData": false
-    },
-    {
-      "path": "packages/agentsafe/test/acceptance/Coverage.test.ts",
-      "family": "Unit-test fixture",
-      "source": "synthetic",
-      "containsCustomerData": false
-    },
-    {
-      "path": "packages/agentsafe/test/acceptance/GatewayAcceptance.test.ts",
-      "family": "Unit-test fixture",
-      "source": "synthetic",
-      "containsCustomerData": false
-    },
-    {
-      "path": "packages/agentsafe/test/acceptance/ZoneProbes.test.ts",
-      "family": "Unit-test fixture",
-      "source": "synthetic",
-      "containsCustomerData": false
-    },
-    {
-      "path": "packages/agentsafe/test/egress/ZoneHttpClient.test.ts",
       "family": "Unit-test fixture",
       "source": "synthetic",
       "containsCustomerData": false
@@ -2025,6 +2097,12 @@
       "containsCustomerData": false
     },
     {
+      "path": "packages/pipeline/test/intent/GuardrailSignal.test.ts",
+      "family": "Unit-test fixture",
+      "source": "synthetic",
+      "containsCustomerData": false
+    },
+    {
       "path": "packages/pipeline/test/intent/IntentBindingSchema.test.ts",
       "family": "Unit-test fixture",
       "source": "synthetic",
@@ -2127,6 +2205,18 @@
       "containsCustomerData": false
     },
     {
+      "path": "packages/pipeline/test/testing/LocalAllowances.test.ts",
+      "family": "Unit-test fixture",
+      "source": "synthetic",
+      "containsCustomerData": false
+    },
+    {
+      "path": "packages/pipeline/test/testing/LocalAssumptionBreach.test.ts",
+      "family": "Unit-test fixture",
+      "source": "synthetic",
+      "containsCustomerData": false
+    },
+    {
       "path": "packages/pipeline/test/testing/LocalClaimAttestation.test.ts",
       "family": "Unit-test fixture",
       "source": "synthetic",
@@ -2145,25 +2235,7 @@
       "containsCustomerData": false
     },
     {
-      "path": "packages/pipeline/test/testing/LocalAssumptionBreach.test.ts",
-      "family": "Unit-test fixture",
-      "source": "synthetic",
-      "containsCustomerData": false
-    },
-    {
-      "path": "packages/pipeline/test/testing/LocalSignedSignalClaim.test.ts",
-      "family": "Unit-test fixture",
-      "source": "synthetic",
-      "containsCustomerData": false
-    },
-    {
       "path": "packages/pipeline/test/testing/LocalEffectReceipt.test.ts",
-      "family": "Unit-test fixture",
-      "source": "synthetic",
-      "containsCustomerData": false
-    },
-    {
-      "path": "packages/pipeline/test/testing/LocalAllowances.test.ts",
       "family": "Unit-test fixture",
       "source": "synthetic",
       "containsCustomerData": false
@@ -2176,6 +2248,12 @@
     },
     {
       "path": "packages/pipeline/test/testing/LocalPolicyProjection.test.ts",
+      "family": "Unit-test fixture",
+      "source": "synthetic",
+      "containsCustomerData": false
+    },
+    {
+      "path": "packages/pipeline/test/testing/LocalSignedSignalClaim.test.ts",
       "family": "Unit-test fixture",
       "source": "synthetic",
       "containsCustomerData": false
@@ -2213,60 +2291,6 @@
     {
       "path": "tests/integration/npm-pack/consumer.mjs",
       "family": "Integration harness",
-      "source": "synthetic",
-      "containsCustomerData": false
-    },
-    {
-      "path": "packages/agentsafe/test/exposure/DecionisExposureLedger.test.ts",
-      "family": "Unit-test fixture",
-      "source": "synthetic",
-      "containsCustomerData": false
-    },
-    {
-      "path": "packages/agentsafe/test/exposure/ExposureFacts.test.ts",
-      "family": "Unit-test fixture",
-      "source": "synthetic",
-      "containsCustomerData": false
-    },
-    {
-      "path": "packages/agentsafe/test/exposure/ExposureGate.test.ts",
-      "family": "Unit-test fixture",
-      "source": "synthetic",
-      "containsCustomerData": false
-    },
-    {
-      "path": "packages/agentsafe/test/gateway/ExposureGateway.test.ts",
-      "family": "Unit-test fixture",
-      "source": "synthetic",
-      "containsCustomerData": false
-    },
-    {
-      "path": "packages/agentsafe/test/support/ExposureLedgerDouble.ts",
-      "family": "Unit-test fixture",
-      "source": "synthetic",
-      "containsCustomerData": false
-    },
-    {
-      "path": "packages/agentsafe/test/gateway/GuardrailGateway.test.ts",
-      "family": "Unit-test fixture",
-      "source": "synthetic",
-      "containsCustomerData": false
-    },
-    {
-      "path": "packages/agentsafe/test/guardrail/Guardrail.test.ts",
-      "family": "Unit-test fixture",
-      "source": "synthetic",
-      "containsCustomerData": false
-    },
-    {
-      "path": "packages/pipeline/test/intent/GuardrailSignal.test.ts",
-      "family": "Unit-test fixture",
-      "source": "synthetic",
-      "containsCustomerData": false
-    },
-    {
-      "path": "packages/agentsafe/test/service/GuardrailExecutor.test.ts",
-      "family": "Unit-test fixture",
       "source": "synthetic",
       "containsCustomerData": false
     }

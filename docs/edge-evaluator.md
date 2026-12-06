@@ -7,6 +7,9 @@ the same `ALLOW`, `ESCALATE` or `BLOCK` the hosted route gives, with no network 
 Escalations still go to Decionis, so Presence and presence attestations work exactly as they do
 hosted.
 
+The HTTP gateway hosts the same module with `authority.kind: edge`; see
+[the gateway at the edge](./gateway/edge-authority.md).
+
 Since 21 October 2026 that policy core is the only engine hosted Decionis decides with. The hosted
 service and the edge module are two builds of one Rust crate, sharing its policy-graph evaluation and
 held to one conformance corpus, so a binding the edge decides is decided by the engine the hosted

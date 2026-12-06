@@ -26,6 +26,30 @@ register them once with `agentsafe edge record-key --register`, and give the run
 `native:records` for the installation
 ([decisions as dossiers](docs/edge-evaluator.md#decisions-as-dossiers)).
 
+### Runtime: the gateway decides at the edge
+
+`authority.kind: edge` (`AGENTSAFE_AUTHORITY=edge`, `--authority edge`) makes the gateway decide
+inside your deployment with the Decionis edge module and signed bundles, as the trusted executor
+already can. An `ALLOW` is a single-use grant held in the process and consumed once, against a replay
+store (`memory` with `AGENTSAFE_EDGE_SINGLE_REPLICA=true`, or `postgres`). A `BLOCK` is refused
+locally. An `ESCALATE`, and an intent the module cannot decide, go to Decionis as before
+(`AGENTSAFE_EDGE_ON_UNAVAILABLE=hosted`, the default) or fail closed (`block`). Settings are the
+executor's under `AGENTSAFE_EDGE_*`, read by the same loader. The bundles must be issued to
+`DECIONIS_TENANT_ID`, and a hosted gateway refuses `edge`. Edge decisions are on the gateway's
+evidence chain and, with `AGENTSAFE_EDGE_RECORDS=federate`, sent to Decionis as signed native records
+exactly like the executor's. **Nothing to do** unless you want it
+([the gateway at the edge](docs/gateway/edge-authority.md)).
+
+### Runtime: a failure policy per route; money out always fails closed
+
+An `interception.routes` entry may set `failurePolicy: failClosed | failOpen` over the gateway's
+`authority.failurePolicy`. A route with `exposure` always fails closed when the authority cannot be
+asked, even under a gateway-wide `failOpen`, and `failurePolicy: failOpen` on one is refused at
+start. A hosted gateway that enforces refuses a route that says `failOpen`. The deployment
+fingerprint reports each governed row's own policy. **Check one thing:** a gateway that ran with
+`failOpen` used to forward a money route ungoverned during an outage. It now answers `503
+AUTHORITY_UNAVAILABLE` ([per route](docs/gateway/failure-policy.md#per-route)).
+
 ## Library 0.6.1, runtime 0.9.0 — 2026-11-20
 
 This release packages one runtime feature. The runtime, container and Helm chart share version

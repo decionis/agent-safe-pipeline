@@ -2,6 +2,7 @@ import { ApiProfile, ApiProfiles } from "@decionis/agent-safe-pipeline";
 import {
   CONSEQUENTIAL_METHODS,
   type ConsequentialMethod,
+  type FailurePolicy,
   type GatewayConfig,
   type PrivacyMode,
   type RouteConfig,
@@ -52,6 +53,19 @@ export interface RouteRow {
   readonly path: string;
   readonly action: string | null;
   readonly disposition: "GOVERN" | "PASSTHROUGH" | "REFUSE";
+  /** An explicit route's own failure policy; absent, the gateway's applies. */
+  readonly failurePolicy?: FailurePolicy;
+}
+
+/**
+ * A governed route's own failure policy, or null when it states none and the
+ * gateway's applies. A route that releases money always fails closed: money
+ * out is never forwarded ungoverned, whatever any setting says.
+ */
+export function routeFailurePolicy(route: RouteConfig | null): FailurePolicy | null {
+  if (route === null) return null;
+  if (route.exposure !== undefined) return "FAIL_CLOSED";
+  return route.failurePolicy ?? null;
 }
 
 /** A request's query, as the gateway reads it for planning: each name to one value or a list. */
@@ -193,11 +207,13 @@ export class RouteTable {
     }
     const rows: RouteRow[] = [];
     for (const route of this.privacy === "FACTS" ? [] : this.routes) {
+      const failurePolicy = routeFailurePolicy(route.config);
       rows.push({
         methods: route.config.methods,
         path: route.config.path,
         action: route.config.action,
         disposition: "GOVERN",
+        ...(failurePolicy === null ? {} : { failurePolicy }),
       });
     }
     for (const operation of this.profile?.definition.operations ?? []) {
