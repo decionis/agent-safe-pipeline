@@ -3,6 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import {
+  EDGE_MODULE_ABI,
   EDGE_MODULE_ABI_VERSION,
   EdgeModule,
   EdgeModuleError,
@@ -31,8 +32,16 @@ const load = {
 };
 
 describe("EdgeModule: what it refuses to start on", () => {
-  it("speaks ABI 3", () => {
+  it("speaks ABIs 3 to 12, and keeps the deprecated constant at the lowest", () => {
+    expect(EDGE_MODULE_ABI).toEqual({ minimum: 3, maximum: 12 });
+    expect(Object.isFrozen(EDGE_MODULE_ABI)).toBe(true);
     expect(EDGE_MODULE_ABI_VERSION).toBe(3);
+  });
+
+  it("starts on every ABI from 3 to 12 and reports the module's own", () => {
+    for (let abi = 3; abi <= 12; abi += 1) {
+      expect(EdgeModule.fromExports(edgeModuleDouble({ abi }).exports).abiVersion).toBe(abi);
+    }
   });
 
   it("refuses a path it cannot read", () => {
@@ -80,8 +89,9 @@ describe("EdgeModule: what it refuses to start on", () => {
     ).toBe("EDGE_MODULE_ABI_UNSUPPORTED");
   });
 
-  it("refuses a module declaring any ABI but 3", () => {
-    for (const abi of [1, 2, 4]) {
+  it("refuses a module declaring an ABI below 3, above 12 or not an integer", () => {
+    // 13 is the regression case: a newer module this host was never checked against.
+    for (const abi of [0, 1, 2, 13, 99, 3.5, Number.NaN, -3]) {
       expect(refusal(() => EdgeModule.fromExports(edgeModuleDouble({ abi }).exports))).toBe(
         "EDGE_MODULE_ABI_UNSUPPORTED",
       );
