@@ -8,6 +8,7 @@ import { RateLimiter, type LockoutRule, type RateLimitRule } from "../identity/R
 import { HardLimits, type HardLimitSettings } from "../limits/HardLimits.js";
 import type { PostureMode } from "../posture/HostPosture.js";
 import { SecretError, type SecretName } from "../secrets/SecretStore.js";
+import { EdgeConfigLoader, type EdgeConfig } from "./EdgeConfigLoader.js";
 
 export type ExecutorMode = "SHADOW" | "ENFORCEMENT";
 export type EscalationMode = "NONE" | "DIRECT" | "MANAGED";
@@ -255,61 +256,7 @@ export type CardOutcomesConfig =
  */
 export type DecisionAuthorityKind = "hosted" | "edge";
 
-/** Edge decisions federated to Decionis as native records, or not at all. */
-export type EdgeRecordsConfig =
-  | { readonly mode: "off" }
-  | {
-      readonly mode: "federate";
-      /** The native installation the records are registered under: one chain per company. */
-      readonly installationId: string;
-      readonly tenant: string;
-      readonly company: string;
-      /** The record key's kid; derived from the key when null. */
-      readonly keyId: string | null;
-      readonly intervalSeconds: number;
-    };
-
-/** The edge evaluator's settings; present exactly when the authority is `edge`. */
-export interface EdgeConfig {
-  /** The module file (ABI 3 to 12); the executor refuses to start without a valid one. */
-  readonly wasmPath: string;
-  /** The Decionis organisation the bundles are issued to (their audience). */
-  readonly orgId: string;
-  /** `url`: fetched from Decionis with the API key. `file`: placed by an operator, re-read on change. */
-  readonly bundle: { readonly source: "url" } | { readonly source: "file"; readonly file: string };
-  readonly refreshSeconds: number;
-  /** No usable bundle, or a module fault: ask Decionis (`hosted`), or refuse (`block`). */
-  readonly onUnavailable: "hosted" | "block";
-  /**
-   * Where single use is held. `memory` holds within this process and is
-   * accepted only when the deployment says it runs one replica; `postgres`
-   * is shared by every replica (connection string from the secret store).
-   */
-  readonly replay:
-    | { readonly store: "memory"; readonly singleReplica: true }
-    | { readonly store: "postgres"; readonly table: string };
-  /** Monthly usage reports. Without a signing key nothing is reported, and the licence check warns. */
-  readonly usage: {
-    /** The installation (one evidence chain); generated and kept with the tally when null. */
-    readonly installationId: string | null;
-    readonly signing: boolean;
-    readonly keyId: string | null;
-    /** `file` source only: where a signed report is written for an operator to upload. */
-    readonly reportDir: string | null;
-  };
-  /**
-   * Each decision as a Decionis native record (`decionis.native-record/1`),
-   * signed with the installation's Ed25519 key, queued in the journal and
-   * sent to Decionis, which seals each into a Decision Dossier. Off unless
-   * the deployment asks for it by name.
-   */
-  readonly records: EdgeRecordsConfig;
-  /** `file` source only: the entitlement an operator placed, and the pinned Decionis JWKS. */
-  readonly entitlement: {
-    readonly file: string | null;
-    readonly jwksFile: string | null;
-  };
-}
+export type { EdgeConfig, EdgeRecordsConfig } from "./EdgeConfigLoader.js";
 
 /**
  * The executor's configuration: every setting, and the names of the secrets
@@ -363,55 +310,6 @@ const pinList = z
   .trim()
   .regex(/^sha256\/[\w+/]{43}=(?:,sha256\/[\w+/]{43}=)*$/);
 const MAX_RESPONSE_BYTES = 16 * 1024 * 1024;
-const EDGE_KEYS = [
-  "EXECUTOR_EDGE_WASM_PATH",
-  "EXECUTOR_EDGE_ORG_ID",
-  "EXECUTOR_EDGE_BUNDLE_SOURCE",
-  "EXECUTOR_EDGE_BUNDLE_FILE",
-  "EXECUTOR_EDGE_REFRESH_SECONDS",
-  "EXECUTOR_EDGE_ON_UNAVAILABLE",
-  "EXECUTOR_EDGE_REPLAY_STORE",
-  "EXECUTOR_EDGE_SINGLE_REPLICA",
-  "EXECUTOR_EDGE_REPLAY_DATABASE_URL",
-  "EXECUTOR_EDGE_REPLAY_DATABASE_URL_FILE",
-  "EXECUTOR_EDGE_REPLAY_TABLE",
-  "EXECUTOR_EDGE_INSTALLATION_ID",
-  "EXECUTOR_EDGE_USAGE_SIGNING_KEY",
-  "EXECUTOR_EDGE_USAGE_SIGNING_KEY_FILE",
-  "EXECUTOR_EDGE_USAGE_KEY_ID",
-  "EXECUTOR_EDGE_USAGE_REPORT_DIR",
-  "EXECUTOR_EDGE_RECORDS",
-  "EXECUTOR_EDGE_RECORDS_TENANT",
-  "EXECUTOR_EDGE_RECORDS_COMPANY",
-  "EXECUTOR_EDGE_RECORDS_SIGNING_KEY",
-  "EXECUTOR_EDGE_RECORDS_SIGNING_KEY_FILE",
-  "EXECUTOR_EDGE_RECORDS_KEY_ID",
-  "EXECUTOR_EDGE_RECORDS_INTERVAL_SECONDS",
-  "EXECUTOR_EDGE_ENTITLEMENT_FILE",
-  "EXECUTOR_EDGE_JWKS_FILE",
-] as const;
-/** Every setting of native-record federation but the switch itself. */
-const EDGE_RECORDS_KEYS = [
-  "EXECUTOR_EDGE_RECORDS_TENANT",
-  "EXECUTOR_EDGE_RECORDS_COMPANY",
-  "EXECUTOR_EDGE_RECORDS_SIGNING_KEY",
-  "EXECUTOR_EDGE_RECORDS_SIGNING_KEY_FILE",
-  "EXECUTOR_EDGE_RECORDS_KEY_ID",
-  "EXECUTOR_EDGE_RECORDS_INTERVAL_SECONDS",
-] as const;
-/** A tenant or company as Decionis records it: no surrounding space, no control character. */
-const nativeLabel = z
-  .string()
-  .min(1)
-  .max(200)
-  .refine(
-    (value) =>
-      value === value.trim() &&
-      [...value].every((character) => {
-        const unit = character.charCodeAt(0);
-        return unit > 0x1f && unit !== 0x7f;
-      }),
-  );
 const CARD_HOLDS_POSTGRES_KEYS = [
   "EXECUTOR_CARD_HOLDS_TABLE",
   "EXECUTOR_CARD_HOLDS_NAMESPACE",
@@ -535,34 +433,6 @@ const EnvironmentSchema = z.object({
   BANKING_ADAPTER_ID: identifier.optional(),
   BANKING_ADAPTER_VERSION: z.string().trim().min(1).max(100).optional(),
   EXECUTOR_DECISION_AUTHORITY: z.enum(["hosted", "edge"]).optional(),
-  EXECUTOR_EDGE_WASM_PATH: absolutePath.optional(),
-  EXECUTOR_EDGE_ORG_ID: identifier.optional(),
-  EXECUTOR_EDGE_BUNDLE_SOURCE: z.enum(["url", "file"]).optional(),
-  EXECUTOR_EDGE_BUNDLE_FILE: absolutePath.optional(),
-  EXECUTOR_EDGE_REFRESH_SECONDS: z.coerce.number().int().min(60).max(86_400).optional(),
-  EXECUTOR_EDGE_ON_UNAVAILABLE: z.enum(["hosted", "block"]).optional(),
-  EXECUTOR_EDGE_REPLAY_STORE: z.enum(["memory", "postgres"]).optional(),
-  EXECUTOR_EDGE_SINGLE_REPLICA: booleanFlag.optional(),
-  EXECUTOR_EDGE_REPLAY_TABLE: z
-    .string()
-    .regex(/^[a-z_][a-z0-9_]{0,62}(?:\.[a-z_][a-z0-9_]{0,62})?$/)
-    .optional(),
-  EXECUTOR_EDGE_INSTALLATION_ID: z
-    .string()
-    .regex(/^[\w.:-]{1,200}$/)
-    .optional(),
-  EXECUTOR_EDGE_USAGE_KEY_ID: identifier.optional(),
-  EXECUTOR_EDGE_USAGE_REPORT_DIR: absolutePath.optional(),
-  EXECUTOR_EDGE_RECORDS: z.enum(["off", "federate"]).optional(),
-  EXECUTOR_EDGE_RECORDS_TENANT: nativeLabel.optional(),
-  EXECUTOR_EDGE_RECORDS_COMPANY: nativeLabel.optional(),
-  EXECUTOR_EDGE_RECORDS_KEY_ID: z
-    .string()
-    .regex(/^[A-Z0-9][\w.:-]{0,127}$/i)
-    .optional(),
-  EXECUTOR_EDGE_RECORDS_INTERVAL_SECONDS: z.coerce.number().int().min(10).max(3_600).optional(),
-  EXECUTOR_EDGE_ENTITLEMENT_FILE: absolutePath.optional(),
-  EXECUTOR_EDGE_JWKS_FILE: absolutePath.optional(),
   EXECUTOR_CARD_HOLDS_STORE: z.enum(["memory", "postgres"]).optional(),
   EXECUTOR_CARD_HOLDS_TABLE: z
     .string()
@@ -1076,156 +946,25 @@ export class ExecutorConfigLoader {
   }
 
   /**
-   * The edge evaluator, when the deployment asks for it by name. Its settings
-   * without it are a contradiction and are refused rather than ignored, and
-   * with it the module and the organisation are required: there is no
-   * default for either. The bundle comes from Decionis unless a file is named.
+   * The edge evaluator, when the deployment asks for it by name
+   * (`EXECUTOR_EDGE_*`, read by the loader the gateway shares).
    */
   private static edge(values: Environment, env: EnvironmentMap): EdgeConfig | null {
-    if ((values.EXECUTOR_DECISION_AUTHORITY ?? "hosted") === "hosted") {
-      const given = EDGE_KEYS.filter((key) => env[key] !== undefined);
-      if (given.length > 0) {
-        throw new Error(
-          `CONFIG_INVALID: EXECUTOR_DECISION_AUTHORITY (hosted with ${given.join(", ")})`,
-        );
-      }
-      return null;
-    }
-    const missing = (["EXECUTOR_EDGE_WASM_PATH", "EXECUTOR_EDGE_ORG_ID"] as const).filter(
-      (key) => values[key] === undefined,
-    );
-    if (missing.length > 0) throw new Error(`CONFIG_INVALID: ${missing.join(", ")}`);
-    const source = values.EXECUTOR_EDGE_BUNDLE_SOURCE ?? "url";
-    const file = values.EXECUTOR_EDGE_BUNDLE_FILE;
-    if (source === "file" && file === undefined) {
-      throw new Error("CONFIG_INVALID: EXECUTOR_EDGE_BUNDLE_FILE (required with the file source)");
-    }
-    if (source === "url" && file !== undefined) {
-      throw new Error("CONFIG_INVALID: EXECUTOR_EDGE_BUNDLE_FILE (only with the file source)");
-    }
-    const given = (key: string): boolean => env[key] !== undefined;
-    // Single use across replicas needs a store they share; one in memory is
-    // accepted only when the deployment says, by name, that it runs one.
-    const store = values.EXECUTOR_EDGE_REPLAY_STORE ?? "memory";
-    if (store === "memory" && values.EXECUTOR_EDGE_SINGLE_REPLICA !== "true") {
-      throw new Error(
-        "CONFIG_INVALID: EXECUTOR_EDGE_REPLAY_STORE (memory holds single use in one process: set EXECUTOR_EDGE_SINGLE_REPLICA=true, or use postgres for several replicas)",
-      );
-    }
-    const postgresOnly = ["EXECUTOR_EDGE_REPLAY_TABLE"].filter(given);
-    if (store === "memory" && postgresOnly.length > 0) {
-      throw new Error(`CONFIG_INVALID: ${postgresOnly.join(", ")} (only with the postgres store)`);
-    }
-    const signing =
-      given("EXECUTOR_EDGE_USAGE_SIGNING_KEY") || given("EXECUTOR_EDGE_USAGE_SIGNING_KEY_FILE");
-    if (!signing && given("EXECUTOR_EDGE_USAGE_KEY_ID")) {
-      throw new Error("CONFIG_INVALID: EXECUTOR_EDGE_USAGE_KEY_ID (without a usage signing key)");
-    }
-    const reportDir = values.EXECUTOR_EDGE_USAGE_REPORT_DIR ?? null;
-    if (source === "url" && reportDir !== null) {
-      throw new Error("CONFIG_INVALID: EXECUTOR_EDGE_USAGE_REPORT_DIR (only with the file source)");
-    }
-    if (source === "file" && signing && reportDir === null) {
-      throw new Error(
-        "CONFIG_INVALID: EXECUTOR_EDGE_USAGE_REPORT_DIR (required to report usage with the file source)",
-      );
-    }
-    const fileOnly = ["EXECUTOR_EDGE_ENTITLEMENT_FILE", "EXECUTOR_EDGE_JWKS_FILE"].filter(given);
-    if (source === "url" && fileOnly.length > 0) {
-      throw new Error(`CONFIG_INVALID: ${fileOnly.join(", ")} (only with the file source)`);
-    }
-    if (
-      (values.EXECUTOR_EDGE_ENTITLEMENT_FILE === undefined) !==
-      (values.EXECUTOR_EDGE_JWKS_FILE === undefined)
-    ) {
-      throw new Error(
-        "CONFIG_INVALID: EXECUTOR_EDGE_ENTITLEMENT_FILE, EXECUTOR_EDGE_JWKS_FILE (given together or not at all)",
-      );
-    }
-    const records = ExecutorConfigLoader.edgeRecords(values, env, source);
-    return {
-      wasmPath: values.EXECUTOR_EDGE_WASM_PATH ?? "",
-      orgId: values.EXECUTOR_EDGE_ORG_ID ?? "",
-      bundle: file === undefined ? { source: "url" } : { source: "file", file },
-      refreshSeconds: values.EXECUTOR_EDGE_REFRESH_SECONDS ?? 3_600,
-      onUnavailable: values.EXECUTOR_EDGE_ON_UNAVAILABLE ?? "hosted",
-      replay:
-        store === "memory"
-          ? { store, singleReplica: true }
-          : { store, table: values.EXECUTOR_EDGE_REPLAY_TABLE ?? "agentsafe_edge_replay" },
-      usage: {
-        installationId: values.EXECUTOR_EDGE_INSTALLATION_ID ?? null,
-        signing,
-        keyId: values.EXECUTOR_EDGE_USAGE_KEY_ID ?? null,
-        reportDir,
+    const selected = values.EXECUTOR_DECISION_AUTHORITY ?? "hosted";
+    return EdgeConfigLoader.load({
+      prefix: "EXECUTOR_EDGE",
+      env,
+      enabled: selected === "edge",
+      selector: "EXECUTOR_DECISION_AUTHORITY",
+      selected,
+      journal: {
+        setting: "EXECUTOR_JOURNAL_DIR",
+        given: values.EXECUTOR_JOURNAL_DIR !== undefined,
       },
-      records,
-      entitlement: {
-        file: values.EXECUTOR_EDGE_ENTITLEMENT_FILE ?? null,
-        jwksFile: values.EXECUTOR_EDGE_JWKS_FILE ?? null,
+      fail: (setting, detail) => {
+        throw new Error(`CONFIG_INVALID: ${setting}${detail === null ? "" : ` (${detail})`}`);
       },
-    };
-  }
-
-  /**
-   * Native-record federation. Off by default, and its settings without it
-   * are refused rather than ignored. On, everything a record needs is
-   * required: an installation id Decionis accepts, the tenant and company
-   * the installation is registered with, a signing key (Decionis refuses an
-   * unsigned edge record), a journal to queue in, and Decionis to send to.
-   */
-  private static edgeRecords(
-    values: Environment,
-    env: EnvironmentMap,
-    source: "url" | "file",
-  ): EdgeRecordsConfig {
-    if ((values.EXECUTOR_EDGE_RECORDS ?? "off") === "off") {
-      const given = EDGE_RECORDS_KEYS.filter((key) => env[key] !== undefined);
-      if (given.length > 0) {
-        throw new Error(
-          `CONFIG_INVALID: ${given.join(", ")} (only with EXECUTOR_EDGE_RECORDS=federate)`,
-        );
-      }
-      return { mode: "off" };
-    }
-    if (source === "file") {
-      throw new Error(
-        "CONFIG_INVALID: EXECUTOR_EDGE_RECORDS (federate sends to Decionis: the url source only)",
-      );
-    }
-    const missing: string[] = [];
-    if (values.EXECUTOR_EDGE_INSTALLATION_ID === undefined)
-      missing.push("EXECUTOR_EDGE_INSTALLATION_ID");
-    if (values.EXECUTOR_EDGE_RECORDS_TENANT === undefined)
-      missing.push("EXECUTOR_EDGE_RECORDS_TENANT");
-    if (values.EXECUTOR_EDGE_RECORDS_COMPANY === undefined)
-      missing.push("EXECUTOR_EDGE_RECORDS_COMPANY");
-    if (
-      env["EXECUTOR_EDGE_RECORDS_SIGNING_KEY"] === undefined &&
-      env["EXECUTOR_EDGE_RECORDS_SIGNING_KEY_FILE"] === undefined
-    ) {
-      missing.push("EXECUTOR_EDGE_RECORDS_SIGNING_KEY");
-    }
-    if (values.EXECUTOR_JOURNAL_DIR === undefined) missing.push("EXECUTOR_JOURNAL_DIR");
-    if (missing.length > 0) {
-      throw new Error(
-        `CONFIG_INVALID: ${missing.join(", ")} (required with EXECUTOR_EDGE_RECORDS=federate)`,
-      );
-    }
-    const installationId = values.EXECUTOR_EDGE_INSTALLATION_ID ?? "";
-    if (!/^[A-Z0-9][\w.-]{0,99}$/i.test(installationId)) {
-      throw new Error(
-        "CONFIG_INVALID: EXECUTOR_EDGE_INSTALLATION_ID (a native installation id: letters, digits, '.', '_' and '-', at most 100)",
-      );
-    }
-    return {
-      mode: "federate",
-      installationId,
-      tenant: values.EXECUTOR_EDGE_RECORDS_TENANT ?? "",
-      company: values.EXECUTOR_EDGE_RECORDS_COMPANY ?? "",
-      keyId: values.EXECUTOR_EDGE_RECORDS_KEY_ID ?? null,
-      intervalSeconds: values.EXECUTOR_EDGE_RECORDS_INTERVAL_SECONDS ?? 60,
-    };
+    });
   }
 
   /**

@@ -15,7 +15,7 @@ import {
 } from "@decionis/agent-safe-pipeline";
 import type { HashChain } from "../audit/HashChain.js";
 import type { LineWriter } from "../audit/LineAuditSink.js";
-import type { ExecutorConfig } from "../config/ExecutorConfig.js";
+import type { EdgeConfig, EdgeVariablePrefix } from "../config/EdgeConfigLoader.js";
 import { EdgeLicence } from "../edge/EdgeLicence.js";
 import { memoryReplay, postgresReplay, type EdgeReplay, type LoadPg } from "../edge/EdgeReplay.js";
 import { FileEntitlementSource, UrlEntitlementSource } from "../edge/Entitlement.js";
@@ -39,8 +39,23 @@ import { RequestContext } from "../http/RequestContext.js";
 import type { SecurityEvents } from "../incident/SecurityEvents.js";
 import type { SecretStore } from "../secrets/SecretStore.js";
 
+/**
+ * What the runtime reads of its host's configuration: the executor's and the
+ * gateway's both carry it. The prefix names the variables a refusal and the
+ * secret store use (`EXECUTOR_EDGE_*` or `AGENTSAFE_EDGE_*`).
+ */
+export interface EdgeRuntimeConfig {
+  readonly edge: EdgeConfig | null;
+  readonly authority: { readonly baseUrl: string; readonly allowInsecureLoopback: boolean };
+  readonly evidence: { readonly journalDir: string | null; readonly checkpointLines: number };
+}
+
 export interface EdgeRuntimeOptions {
-  readonly config: ExecutorConfig;
+  readonly config: EdgeRuntimeConfig;
+  /** The variables the settings came from; `EXECUTOR_EDGE` when absent. */
+  readonly prefix?: EdgeVariablePrefix;
+  /** The setting that names the journal directory; `EXECUTOR_JOURNAL_DIR` when absent. */
+  readonly journalSetting?: string;
   /** Where the replay store's connection string and the usage-report and record keys are read from. */
   readonly secrets: SecretStore;
   /** The organisation's Decionis key, read at the moment of each bundle fetch. */
@@ -57,6 +72,9 @@ export interface EdgeRuntimeOptions {
   readonly loadPg?: LoadPg;
   readonly clock?: () => number;
 }
+
+const prefix = (options: EdgeRuntimeOptions): EdgeVariablePrefix =>
+  options.prefix ?? "EXECUTOR_EDGE";
 
 /** How often usage reports are attempted, the entitlement re-read and lapsed claims removed. */
 const TICK_MS = 3_600_000;
@@ -109,7 +127,7 @@ export class EdgeRuntime {
         : postgresReplay({
             databaseUrl: () =>
               options.secrets
-                .get("EXECUTOR_EDGE_REPLAY_DATABASE_URL")
+                .get(`${prefix(options)}_REPLAY_DATABASE_URL`)
                 .use((value) => value.toString("utf8").trim()),
             namespace: edge.orgId,
             table: edge.replay.table,
@@ -173,7 +191,9 @@ export class EdgeRuntime {
         );
       } catch (error) {
         const code = error instanceof OutboxError ? error.code : "EDGE_RECORDS_OUTBOX_UNREADABLE";
-        throw new Error(`CONFIG_INVALID: EXECUTOR_JOURNAL_DIR (${code})`);
+        throw new Error(
+          `CONFIG_INVALID: ${options.journalSetting ?? "EXECUTOR_JOURNAL_DIR"} (${code})`,
+        );
       }
       this.records = {
         outbox,
@@ -224,7 +244,7 @@ export class EdgeRuntime {
       module = (options.loadModule ?? EdgeModule.fromFile)(edge.wasmPath);
     } catch (error) {
       const code = error instanceof EdgeModuleError ? error.code : "EDGE_MODULE_INVALID";
-      throw new Error(`CONFIG_INVALID: EXECUTOR_EDGE_WASM_PATH (${code})`);
+      throw new Error(`CONFIG_INVALID: ${prefix(options)}_WASM_PATH (${code})`);
     }
     let key: (() => UsageSigningKey) | null = null;
     if (edge.usage.signing) {
@@ -232,14 +252,16 @@ export class EdgeRuntime {
       key = (): UsageSigningKey =>
         usageSigningKey(
           options.secrets
-            .get("EXECUTOR_EDGE_USAGE_SIGNING_KEY")
+            .get(`${prefix(options)}_USAGE_SIGNING_KEY`)
             .use((value) => value.toString("utf8")),
           edge.usage.keyId,
         );
       try {
         key();
       } catch {
-        throw new Error("CONFIG_INVALID: EXECUTOR_EDGE_USAGE_SIGNING_KEY (not an Ed25519 key)");
+        throw new Error(
+          `CONFIG_INVALID: ${prefix(options)}_USAGE_SIGNING_KEY (not an Ed25519 key)`,
+        );
       }
     }
     let recordKey: (() => NativeRecordKey) | null = null;
@@ -249,14 +271,16 @@ export class EdgeRuntime {
       recordKey = (): NativeRecordKey =>
         nativeRecordKey(
           options.secrets
-            .get("EXECUTOR_EDGE_RECORDS_SIGNING_KEY")
+            .get(`${prefix(options)}_RECORDS_SIGNING_KEY`)
             .use((value) => value.toString("utf8")),
           keyId,
         );
       try {
         recordKey();
       } catch {
-        throw new Error("CONFIG_INVALID: EXECUTOR_EDGE_RECORDS_SIGNING_KEY (not an Ed25519 key)");
+        throw new Error(
+          `CONFIG_INVALID: ${prefix(options)}_RECORDS_SIGNING_KEY (not an Ed25519 key)`,
+        );
       }
     }
     const source: EdgeBundleSource =
@@ -361,7 +385,7 @@ export class EdgeRuntime {
         error instanceof Error && error.message === "REPLAY_DRIVER_MISSING"
           ? "REPLAY_DRIVER_MISSING"
           : "REPLAY_STORE_UNAVAILABLE";
-      throw new Error(`CONFIG_INVALID: EXECUTOR_EDGE_REPLAY_DATABASE_URL (${code})`);
+      throw new Error(`CONFIG_INVALID: ${prefix(this.options)}_REPLAY_DATABASE_URL (${code})`);
     }
     await this.bundles.start();
     await this.tick();
