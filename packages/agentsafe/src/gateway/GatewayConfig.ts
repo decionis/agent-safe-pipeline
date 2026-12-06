@@ -1111,6 +1111,13 @@ export class GatewayConfigLoader {
       selected: kind.toLowerCase(),
       // The bundles are issued to the organization the key belongs to.
       defaultOrgId: tenantId,
+      // Native records are queued on disk beside the evidence chain.
+      journal: {
+        setting: ENVIRONMENT.evidenceDir,
+        given:
+          (env[ENVIRONMENT.evidenceDir]?.trim() ?? "") !== "" ||
+          file?.evidence?.journalDir !== undefined,
+      },
       fail: (setting, detail) => {
         throw new GatewayConfigError("CONFIG_INVALID", setting, detail);
       },
@@ -1426,6 +1433,7 @@ export class GatewayConfigLoader {
     if (kind !== "LOCAL") required.push("DECIONIS_API_KEY");
     if (edge?.replay.store === "postgres") required.push("AGENTSAFE_EDGE_REPLAY_DATABASE_URL");
     if (edge?.usage.signing === true) required.push("AGENTSAFE_EDGE_USAGE_SIGNING_KEY");
+    if (edge?.records.mode === "federate") required.push("AGENTSAFE_EDGE_RECORDS_SIGNING_KEY");
     if (credential !== null) required.push("DOWNSTREAM_CREDENTIAL");
     if (gatewayToken !== null) required.push(GATEWAY_TOKEN_SECRET);
     if (acceptance !== null) required.push(ACCEPTANCE_KEY_SECRET, ACCEPTANCE_TOKEN_SECRET);

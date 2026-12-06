@@ -15,6 +15,8 @@ export interface EdgeDoubleClaims {
   readonly aud: string;
   readonly nbf: string;
   readonly exp: string;
+  /** The digest claim Decionis puts on a bundle, which native records name. */
+  readonly bundle_digest?: string;
 }
 
 export function edgeBundle(overrides: Partial<EdgeDoubleClaims> = {}): string {

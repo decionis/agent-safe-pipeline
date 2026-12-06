@@ -829,6 +829,7 @@ export class Gateway {
       },
     });
     const metrics = gatewayMetrics();
+    security.subscribe((event) => metrics.observeSecurity(event));
     // The ledger is asked only for a route that releases money, through the
     // same egress and with the same key as the authority itself.
     const exposureLedger = !config.interception.routes.some((route) => route.exposure !== undefined)
@@ -964,10 +965,10 @@ export class Gateway {
             mode: config.authority.mode,
             onUnavailable: edge.onUnavailable,
             clock: edge.clock,
-            // FEDERATION SEAM: edge decisions are linked on this gateway's
-            // evidence chain and counted for the signed usage report. Sending
-            // each record to Decionis, to be kept as a mode=EDGE dossier, is
-            // added here (infrastructure plan, P1: the local decision log).
+            // Edge decisions are linked on this gateway's evidence chain,
+            // counted for the signed usage report and, with
+            // `AGENTSAFE_EDGE_RECORDS=federate`, queued as signed native
+            // records that Decionis seals into Decision Dossiers.
             record: (record) => edge.record(record),
           });
     const authorizer: AuthorizationVerifier =
@@ -1134,6 +1135,7 @@ export class Gateway {
         evidence: { journalDir: config.evidence.journalDir, checkpointLines: 100 },
       },
       prefix: "AGENTSAFE_EDGE",
+      journalSetting: "AGENTSAFE_EVIDENCE_DIR",
       secrets: parts.secrets,
       apiKey: typeof apiKey === "string" ? () => apiKey : apiKey,
       fetch: parts.fetch,

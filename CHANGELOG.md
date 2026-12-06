@@ -37,7 +37,8 @@ locally. An `ESCALATE`, and an intent the module cannot decide, go to Decionis a
 executor's under `AGENTSAFE_EDGE_*`, read by the same loader. The bundles must be issued to
 `DECIONIS_TENANT_ID`, and a hosted gateway refuses `edge`. Edge decisions are on the gateway's
 evidence chain and, with `AGENTSAFE_EDGE_RECORDS=federate`, sent to Decionis as signed native records
-exactly like the executor's. **Nothing to do** unless you want it
+exactly like the executor's (`agentsafe edge record-key` reads the gateway's variables too).
+**Nothing to do** unless you want it
 ([the gateway at the edge](docs/gateway/edge-authority.md)).
 
 ### Runtime: a failure policy per route; money out always fails closed

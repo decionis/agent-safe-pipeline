@@ -109,10 +109,15 @@ are the executor's `EXECUTOR_EDGE_*` settings under the gateway's prefix; see
 | `AGENTSAFE_EDGE_SINGLE_REPLICA`               | —        | `true`: required with `memory`                                                             |
 | `AGENTSAFE_EDGE_REPLAY_DATABASE_URL`, `_FILE` | —        | `postgres` only: the connection string; secret                                             |
 | `AGENTSAFE_EDGE_REPLAY_TABLE`                 | —        | `postgres` only: the claims table, `agentsafe_edge_replay` by default                      |
-| `AGENTSAFE_EDGE_INSTALLATION_ID`              | —        | the installation a usage report names                                                      |
+| `AGENTSAFE_EDGE_INSTALLATION_ID`              | —        | the installation a usage report and the native records name; required with `federate`      |
 | `AGENTSAFE_EDGE_USAGE_SIGNING_KEY`, `_FILE`   | —        | Ed25519 PKCS#8 key usage reports are signed with; secret                                   |
 | `AGENTSAFE_EDGE_USAGE_KEY_ID`                 | —        | the `kid` that key is registered under                                                     |
 | `AGENTSAFE_EDGE_USAGE_REPORT_DIR`             | —        | `file` only: where signed usage reports are written                                        |
+| `AGENTSAFE_EDGE_RECORDS`                      | —        | `off` (default) or `federate`: each decision as a signed native record sent to Decionis    |
+| `AGENTSAFE_EDGE_RECORDS_TENANT`, `_COMPANY`   | —        | `federate` only: the tenant and company the installation is registered with                |
+| `AGENTSAFE_EDGE_RECORDS_SIGNING_KEY`, `_FILE` | —        | `federate` only: Ed25519 PKCS#8 key records are signed with; secret                        |
+| `AGENTSAFE_EDGE_RECORDS_KEY_ID`               | —        | `federate` only: the `kid` that key is registered under; derived from the key when absent  |
+| `AGENTSAFE_EDGE_RECORDS_INTERVAL_SECONDS`     | —        | `federate` only: how often the queue is sent, 10 to 3600, 60 by default                    |
 | `AGENTSAFE_EDGE_ENTITLEMENT_FILE`             | —        | `file` only: the signed entitlement; with the key set                                      |
 | `AGENTSAFE_EDGE_JWKS_FILE`                    | —        | `file` only: the pinned Decionis key set; with the entitlement                             |
 

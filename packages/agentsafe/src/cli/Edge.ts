@@ -233,16 +233,24 @@ async function usageKey(io: CliProcess, parsed: ParsedArguments): Promise<number
   return outcome.result === "REGISTERED" ? 0 : 1;
 }
 
-/** The native-record key: `--key`, or the executor's own variable (or its `_FILE`). */
+/**
+ * An edge setting as the executor names it (`EXECUTOR_EDGE_*`) or, failing
+ * that, as the gateway does (`AGENTSAFE_EDGE_*`).
+ */
+function edgeSetting(io: CliProcess, suffix: string): string | undefined {
+  return io.env[`EXECUTOR_EDGE_${suffix}`] ?? io.env[`AGENTSAFE_EDGE_${suffix}`];
+}
+
+/** The native-record key: `--key`, or the executor's or gateway's own variable (or its `_FILE`). */
 function recordKey(io: CliProcess, parsed: ParsedArguments): NativeRecordKey {
-  const file = optionValue(parsed, "key") ?? io.env["EXECUTOR_EDGE_RECORDS_SIGNING_KEY_FILE"];
+  const file = optionValue(parsed, "key") ?? edgeSetting(io, "RECORDS_SIGNING_KEY_FILE");
   const pem =
-    file === undefined ? io.env["EXECUTOR_EDGE_RECORDS_SIGNING_KEY"] : required(io, file, "key");
+    file === undefined ? edgeSetting(io, "RECORDS_SIGNING_KEY") : required(io, file, "key");
   if (pem === undefined) throw new UsageError("KEY_REQUIRED");
   try {
     return nativeRecordKey(
       pem,
-      optionValue(parsed, "key-id") ?? io.env["EXECUTOR_EDGE_RECORDS_KEY_ID"] ?? null,
+      optionValue(parsed, "key-id") ?? edgeSetting(io, "RECORDS_KEY_ID") ?? null,
     );
   } catch {
     throw new UsageError("KEY_INVALID");
@@ -257,10 +265,9 @@ function recordKey(io: CliProcess, parsed: ParsedArguments): NativeRecordKey {
 async function recordKeyCommand(io: CliProcess, parsed: ParsedArguments): Promise<number> {
   const key = recordKey(io, parsed);
   const register = parsed.options.get("register") === true;
-  const installationId =
-    optionValue(parsed, "installation") ?? io.env["EXECUTOR_EDGE_INSTALLATION_ID"];
-  const tenant = optionValue(parsed, "tenant") ?? io.env["EXECUTOR_EDGE_RECORDS_TENANT"];
-  const company = optionValue(parsed, "company") ?? io.env["EXECUTOR_EDGE_RECORDS_COMPANY"];
+  const installationId = optionValue(parsed, "installation") ?? edgeSetting(io, "INSTALLATION_ID");
+  const tenant = optionValue(parsed, "tenant") ?? edgeSetting(io, "RECORDS_TENANT");
+  const company = optionValue(parsed, "company") ?? edgeSetting(io, "RECORDS_COMPANY");
   if (!register) {
     const claim = {
       platform: EDGE_PLATFORM,

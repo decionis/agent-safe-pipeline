@@ -146,7 +146,9 @@ the signed bundle's own `bundle_digest` claim, or null for a bundle that carries
 
 With `EXECUTOR_EDGE_RECORDS=federate`, each local decision also becomes a Decionis native record
 (`decionis.native-record/1`, platform `edge`), which Decionis seals into a Decision Dossier like
-any hosted decision. Off by default; nothing about a decision changes when it is on.
+any hosted decision. Off by default; nothing about a decision changes when it is on. The gateway
+deciding at the edge federates the same way under `AGENTSAFE_EDGE_RECORDS*`
+([the gateway at the edge](gateway/edge-authority.md#decisions-as-dossiers)).
 
 - **The record.** `record_id` (a UUID), `tenant` and `company` (from
   `EXECUTOR_EDGE_RECORDS_TENANT` and `EXECUTOR_EDGE_RECORDS_COMPANY`), `action_type`,

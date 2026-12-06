@@ -609,6 +609,29 @@ describe("agentsafe edge record-key", () => {
     });
   });
 
+  it("reads a gateway's variables when the executor's are absent", async () => {
+    const io = fakeProcess({
+      files: recordFiles(),
+      env: {
+        AGENTSAFE_EDGE_RECORDS_SIGNING_KEY_FILE: "/work/records.pem",
+        AGENTSAFE_EDGE_RECORDS_KEY_ID: "gateway-records-1",
+        AGENTSAFE_EDGE_INSTALLATION_ID: "branch-7.gateway-0",
+        AGENTSAFE_EDGE_RECORDS_TENANT: "tenant-2",
+        AGENTSAFE_EDGE_RECORDS_COMPANY: "company-2",
+      },
+    });
+    await runEdge(io, ["record-key"]);
+    expect(io.exits).toEqual([0]);
+    expect(lastJson(io.out)).toMatchObject({
+      kid: "gateway-records-1",
+      public_jwk: { ...key.publicJwk, kid: "gateway-records-1" },
+      installation: "branch-7.gateway-0",
+      registration: {
+        installation: { platform: "edge", tenant: "tenant-2", company: "company-2" },
+      },
+    });
+  });
+
   it("registers the installation as an edge installation, then its key, with the operator's key", async () => {
     const calls: { method: string; url: string; body: unknown; authorization: string }[] = [];
 

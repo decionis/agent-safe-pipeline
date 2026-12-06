@@ -1,3 +1,4 @@
+import { EdgeRecordMetrics } from "./EdgeRecordMetrics.js";
 import type { SecurityEvent } from "./SecurityEvents.js";
 
 export type LabelValues = Readonly<Record<string, string>>;
@@ -228,18 +229,12 @@ export function executorMetrics(registry: Metrics = new Metrics()): ExecutorMetr
       "Monthly edge usage reports, by result: DELIVERED or the failure code.",
       ["result"],
     ),
-    edgeRecords: registry.counter(
-      "agentsafe_edge_records",
-      "Edge decision records federated to Decionis, by result: SEALED, DUPLICATE, DEAD_LETTERED or a batch failure code.",
-      ["result"],
-    ),
-    edgeRecordsBacklog: registry.gauge(
-      "agentsafe_edge_records_backlog",
-      "Edge decision records queued for Decionis, as of the last federation attempt.",
-    ),
   };
+  const edgeRecords = new EdgeRecordMetrics(registry);
   return {
     ...metrics,
+    edgeRecords: edgeRecords.records,
+    edgeRecordsBacklog: edgeRecords.backlog,
     observe: (event) => {
       switch (event.event) {
         case "AUTH_FAILED":
@@ -279,13 +274,8 @@ export function executorMetrics(registry: Metrics = new Metrics()): ExecutorMetr
         case "EDGE_USAGE_REPORT_FAILED":
           return metrics.edgeUsageReports.inc({ result: event.code });
         case "EDGE_RECORDS_FEDERATED":
-          metrics.edgeRecords.inc({ result: "SEALED" }, event.sealed);
-          metrics.edgeRecords.inc({ result: "DUPLICATE" }, event.duplicates);
-          metrics.edgeRecords.inc({ result: "DEAD_LETTERED" }, event.dead_lettered);
-          return metrics.edgeRecordsBacklog.set(event.backlog);
         case "EDGE_RECORDS_FEDERATION_FAILED":
-          metrics.edgeRecords.inc({ result: event.code });
-          return metrics.edgeRecordsBacklog.set(event.backlog);
+          return edgeRecords.observe(event);
         default:
           return undefined;
       }

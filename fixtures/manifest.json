@@ -1107,6 +1107,12 @@
       "containsCustomerData": false
     },
     {
+      "path": "packages/agentsafe/test/gateway/EdgeGatewayRecords.test.ts",
+      "family": "Unit-test fixture",
+      "source": "synthetic",
+      "containsCustomerData": false
+    },
+    {
       "path": "packages/agentsafe/test/gateway/EdgeGatewayConformance.test.ts",
       "family": "Unit-test fixture",
       "source": "synthetic",

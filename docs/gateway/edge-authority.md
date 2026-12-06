@@ -60,10 +60,35 @@ its fallback. A decision that cannot be recorded is not made (`EDGE_RECORD_UNAVA
 
 The effect evidence the gateway reads back of a write rides on a hosted grant's finalization. A
 local grant has no Decionis grant to finalize, so it stays in the gateway's evidence, as it does for
-the executor. These records do not reach Decionis yet. Hosted keeps a signed monthly usage count
-(`AGENTSAFE_EDGE_USAGE_SIGNING_KEY`). Uploading each record, to be kept as a `mode=EDGE` dossier, is
-the next step of the infrastructure plan, and its seam is marked where the gateway builds the edge
-authority (`Gateway.create`).
+the executor. Hosted keeps a signed monthly usage count (`AGENTSAFE_EDGE_USAGE_SIGNING_KEY`).
+
+## Decisions as dossiers
+
+With `AGENTSAFE_EDGE_RECORDS=federate`, each local decision also becomes a signed Decionis native
+record (`decionis.native-record/1`, platform `edge`), which Decionis seals into a Decision Dossier.
+It is the executor's federation, the same record, chain, queue, refusal handling and metrics
+(`agentsafe_edge_records{result}`, `agentsafe_edge_records_backlog`), under the gateway's names;
+see [decisions as dossiers](../edge-evaluator.md#decisions-as-dossiers) for the record and how it
+is sent. Off by default.
+
+- The queue is `<AGENTSAFE_EVIDENCE_DIR>/edge/native-records.jsonl`, so federation needs
+  `AGENTSAFE_EVIDENCE_DIR` (or `evidence.journalDir`), the `url` bundle source, an
+  `AGENTSAFE_EDGE_INSTALLATION_ID` Decionis accepts, the tenant and company, and the signing key.
+  Any of them missing refuses the start, as do the record settings without `federate`.
+- A decision whose record cannot be made or kept is not made (`EDGE_RECORD_UNAVAILABLE`).
+- An `ESCALATE` is an edge record and, once Decionis holds it, a hosted dossier as well.
+
+Register the installation and its key once, with an operator's key that holds `native:register`.
+`agentsafe edge record-key` reads the gateway's variables when the executor's are absent:
+
+```bash
+AGENTSAFE_EDGE_RECORDS_SIGNING_KEY_FILE=/var/run/agent-safe/records.pem \
+AGENTSAFE_EDGE_INSTALLATION_ID=branch-7.gateway-0 \
+AGENTSAFE_EDGE_RECORDS_TENANT="Contoso Bank" AGENTSAFE_EDGE_RECORDS_COMPANY=payments-eu \
+  agentsafe edge record-key --register
+```
+
+The gateway's runtime key (`DECIONIS_API_KEY`) needs `native:records` for the installation.
 
 ## Configuration
 
@@ -83,9 +108,13 @@ at start, because the module would refuse every decision about it.
 | `AGENTSAFE_EDGE_REPLAY_STORE`                   | `memory` (default) or `postgres`                                                      |
 | `AGENTSAFE_EDGE_SINGLE_REPLICA`                 | `true`: required with `memory`                                                        |
 | `AGENTSAFE_EDGE_REPLAY_DATABASE_URL`, `_TABLE`  | `postgres` only: the connection string (secret) and the claims table                  |
-| `AGENTSAFE_EDGE_INSTALLATION_ID`                | the installation a usage report names; generated and kept when absent                 |
+| `AGENTSAFE_EDGE_INSTALLATION_ID`                | the installation usage reports and records name; generated and kept when absent       |
 | `AGENTSAFE_EDGE_USAGE_SIGNING_KEY`, `_KEY_ID`   | Ed25519 PKCS#8 key usage reports are signed with (secret), and its registered `kid`   |
 | `AGENTSAFE_EDGE_USAGE_REPORT_DIR`               | `file` only: where signed usage reports are written for upload                        |
+| `AGENTSAFE_EDGE_RECORDS`                        | `off` (default) or `federate`: each decision as a signed native record                |
+| `AGENTSAFE_EDGE_RECORDS_TENANT`, `_COMPANY`     | `federate` only: the tenant and company the installation is registered with           |
+| `AGENTSAFE_EDGE_RECORDS_SIGNING_KEY`, `_KEY_ID` | `federate` only: Ed25519 PKCS#8 key records are signed with (secret), and its `kid`   |
+| `AGENTSAFE_EDGE_RECORDS_INTERVAL_SECONDS`       | `federate` only: how often the queue is sent, 10 to 3600, 60 by default               |
 | `AGENTSAFE_EDGE_ENTITLEMENT_FILE`, `_JWKS_FILE` | `file` only: the signed entitlement and the pinned Decionis key set, both or neither  |
 
 These are the executor's `EXECUTOR_EDGE_*` settings under the gateway's prefix, read by the same

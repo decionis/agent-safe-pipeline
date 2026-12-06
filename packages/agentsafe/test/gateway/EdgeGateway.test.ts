@@ -121,6 +121,7 @@ describe("the edge authority's configuration", () => {
       onUnavailable: "hosted",
       replay: { store: "memory", singleReplica: true },
       usage: { installationId: null, signing: false, keyId: null, reportDir: null },
+      records: { mode: "off" },
       entitlement: { file: null, jwksFile: null },
     });
     expect(byFile.secrets.required).toEqual(["DECIONIS_API_KEY"]);
