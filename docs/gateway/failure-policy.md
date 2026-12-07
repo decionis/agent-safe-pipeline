@@ -64,7 +64,7 @@ The route's setting wins for requests it governs. Every other request, a profile
 derived `http.*` action included, uses the gateway's. The deployment fingerprint reports each
 governed row's policy.
 
-Two rules hold whatever a route says:
+Three rules hold whatever a route says:
 
 - **Money out always fails closed.** A route with `exposure` releases money, and is never forwarded
   ungoverned, even under a gateway-wide `failOpen`. `failurePolicy: failOpen` on such a route is
@@ -73,6 +73,15 @@ Two rules hold whatever a route says:
   ([cumulative limits](./exposure.md)).
 - **A hosted gateway that enforces fails closed on every route.** A tenant entry whose route says
   `failOpen` is refused.
+- **Fail open never overrides a verdict.** It applies only when the gateway reached no verdict at
+  all: no usable bundle, no module, or an authority that could not be asked with nothing decided
+  here. A verdict that cannot be carried out is refused on every route, `503` and
+  `NOT_FORWARDED`, and never counted as ungoverned:
+  - a local `ESCALATE`, or an intent the [edge](./edge-authority.md) module says only Decionis
+    can decide (`*_requires_hosted`), when Decionis cannot be asked
+    (`EDGE_ESCALATION_UNAVAILABLE`, then the client's own code);
+  - an intent already claimed (`INTENT_ALREADY_CONSUMED`);
+  - an edge decision that could not be recorded (`EDGE_RECORD_UNAVAILABLE`).
 
 ## What is not a failure
 

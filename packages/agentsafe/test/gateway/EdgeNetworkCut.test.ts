@@ -22,9 +22,8 @@ import {
  * altogether (the listener closes: every call is refused). From then on:
  *
  * - an ALLOW and a BLOCK are decided here, and only an ALLOW is forwarded;
- * - an ESCALATE needs Decionis: a fail-closed route forwards nothing; a
- *   route left on the gateway's failOpen forwards it ungoverned, and says so
- *   in its evidence (EXECUTION_UNGOVERNED);
+ * - an ESCALATE needs Decionis, so it is refused on every route, even one
+ *   left on the gateway's failOpen: failOpen never overrides a verdict;
  * - a route that releases money fails closed, even under a gateway-wide
  *   failOpen, because its exposure ledger is Decionis;
  * - each local decision is queued on disk as a signed native record, and sent
@@ -164,15 +163,21 @@ describe("the gateway at the edge with the network to Decionis cut", () => {
       delegated: true,
     });
     expect(answer).toMatchObject({ status: 503, execution: "NOT_FORWARDED", forwarded: 0 });
+    expect(answer.body).toMatchObject({
+      reason_codes: ["EDGE_ESCALATION_UNAVAILABLE", "AUTHORITY_UNAVAILABLE"],
+    });
   });
 
-  it("forwards an ESCALATE ungoverned on a route left on failOpen, and records that", async () => {
+  it("refuses an ESCALATE on a route left on failOpen: failOpen never overrides a verdict", async () => {
+    const ungoverned = lines(io, "EXECUTION_UNGOVERNED").length;
     const answer = await send("/notes", 50_000, "notes.create");
     expect(lines(io, "EDGE_DECISION").at(-1)).toMatchObject({ verdict: "ESCALATE" });
-    expect(answer).toMatchObject({ execution: "FORWARDED_UNGOVERNED", forwarded: 1 });
-    expect(lines(io, "EXECUTION_UNGOVERNED").at(-1)).toMatchObject({
-      failure_policy: "FAIL_OPEN",
+    expect(answer).toMatchObject({ status: 503, execution: "NOT_FORWARDED", forwarded: 0 });
+    expect(answer.body).toMatchObject({
+      verdict: null,
+      reason_codes: ["EDGE_ESCALATION_UNAVAILABLE", "AUTHORITY_UNAVAILABLE"],
     });
+    expect(lines(io, "EXECUTION_UNGOVERNED")).toHaveLength(ungoverned);
   });
 
   it("fails a route that releases money closed, even under a gateway-wide failOpen", async () => {

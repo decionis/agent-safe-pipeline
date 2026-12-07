@@ -32,8 +32,11 @@ request -> intent -> EdgeDecisionAuthority --ALLOW--> local single-use grant -> 
   failure policy applies ([cumulative limits](./exposure.md)).
 
 An `ALLOW` and a `BLOCK` never leave the process. With the network to Decionis cut, the gateway
-still forwards what the bundle allows and refuses what it blocks. Only escalations, and what the
-module cannot decide, fail as the route's [failure policy](./failure-policy.md) says.
+still forwards what the bundle allows and refuses what it blocks. An `ESCALATE`, and an intent the
+module says only Decionis can decide (`*_requires_hosted`), is refused on every route when
+Decionis cannot be asked (`503`, `EDGE_ESCALATION_UNAVAILABLE`): **failOpen never overrides a
+verdict**. Only when nothing was decided here (no usable bundle, a module fault) does the route's
+[failure policy](./failure-policy.md) apply.
 
 ## With the network cut
 

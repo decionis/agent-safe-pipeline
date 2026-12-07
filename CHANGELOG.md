@@ -5,6 +5,20 @@ Each entry names what an adopter can rely on and what they must do, if anything.
 
 ## Unreleased
 
+### Runtime and library: fail open never overrides a verdict
+
+A gateway's `failOpen`, gateway-wide or on a route, now applies only when no verdict was reached
+at all. At the edge, a local `ESCALATE`, or an intent the module says only Decionis can decide,
+that cannot be handed to Decionis is refused on every route: `503`, `NOT_FORWARDED`, reason codes
+`EDGE_ESCALATION_UNAVAILABLE` then the client's own, and no `EXECUTION_UNGOVERNED` line. Before,
+a route on `failOpen` forwarded it ungoverned. An intent already claimed
+(`INTENT_ALREADY_CONSUMED`) and an edge decision that could not be recorded
+(`EDGE_RECORD_UNAVAILABLE`) are refused the same way. No bundle, a module fault, or an
+unreachable authority with nothing decided here still follow the failure policy. The library's
+`DecisionGate` gains `verdictReached` and `FailClosedDecision.afterVerdict`. **Nothing to do**,
+unless a deployment relied on `failOpen` forwarding escalations
+([failure policy](docs/gateway/failure-policy.md#per-route)).
+
 ### Runtime and library: edge modules of ABI 3 to 12, and bundles they can read
 
 The executor starts on an edge module of any ABI from 3 to 12, not ABI 3 only, and asks Decionis

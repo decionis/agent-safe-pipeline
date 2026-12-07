@@ -159,6 +159,14 @@ export interface DecisionGate {
     readonly expiresAt: string;
   } | null;
   readonly failClosed: boolean;
+  /**
+   * True on a fail-closed gate that follows a verdict: a local `ESCALATE`, or
+   * an intent the edge says only Decionis can decide, that could not be handed
+   * to Decionis; an intent already claimed; a local decision that could not be
+   * recorded. A fail-open policy never forwards it: fail-open applies only
+   * when no verdict was reached at all. Absent otherwise.
+   */
+  readonly verdictReached?: true;
   /** The public page that verifies the dossier, when the authority attached one. */
   readonly verificationUrl?: string;
   /** Evidence the authority evaluated with; a claim must present the same evidence. */
@@ -194,6 +202,15 @@ export interface DecisionAuthority {
 }
 
 export class FailClosedDecision {
+  /** A refusal after a verdict was reached: never forwarded, whatever the failure policy. */
+  public static afterVerdict(intentHash: string, reasonCodes: readonly string[]): DecisionGate {
+    return immutableDecisionGate({
+      ...FailClosedDecision.create(intentHash, reasonCodes[0] ?? "AUTHORITY_UNAVAILABLE"),
+      reasonCodes: [...new Set(reasonCodes)],
+      verdictReached: true,
+    });
+  }
+
   public static create(intentHash: string, reasonCode: string): DecisionGate {
     return immutableDecisionGate({
       verdict: "BLOCK",

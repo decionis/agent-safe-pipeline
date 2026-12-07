@@ -1,6 +1,10 @@
 import { z } from "zod";
 import { describe, expect, it, vi } from "vitest";
-import type { DecisionAuthority, DecisionGate } from "../../../src/decision/DecisionAuthority.js";
+import {
+  FailClosedDecision,
+  type DecisionAuthority,
+  type DecisionGate,
+} from "../../../src/decision/DecisionAuthority.js";
 import { DecionisGate } from "../../../src/decision/DecionisGate.js";
 import { EdgeBundleManager } from "../../../src/decision/edge/EdgeBundleManager.js";
 import type { BundleRead, EdgeBundleSource } from "../../../src/decision/edge/EdgeBundleSource.js";
@@ -420,6 +424,85 @@ describe("EdgeDecisionAuthority", () => {
         expect(records[0]).toMatchObject({ event: "EDGE_UNAVAILABLE", fallback: "BLOCK" });
       });
     }
+  });
+
+  describe("a verdict Decionis cannot be asked about", () => {
+    /** Decionis unreachable: what DecionisGate answers with the network gone. */
+    const unreachable: DecisionAuthority = {
+      evaluationMode: "ENFORCEMENT",
+      evaluate: async (captured) =>
+        FailClosedDecision.create(captured.intentHash, "AUTHORITY_UNAVAILABLE"),
+    };
+    const requiresHosted = {
+      decide: () => ({ ok: false, error: { code: "evidence_requires_hosted" } }),
+    };
+
+    it("refuses a local ESCALATE after its verdict, so no failure policy opens it", async () => {
+      const { authority } = await setup({ hosted: unreachable });
+      expect(await authority.evaluate(intent("payment.escalate"))).toMatchObject({
+        verdict: "BLOCK",
+        failClosed: true,
+        verdictReached: true,
+        reasonCodes: ["EDGE_ESCALATION_UNAVAILABLE", "AUTHORITY_UNAVAILABLE"],
+        authorization: null,
+      });
+    });
+
+    it("refuses an intent the module says only Decionis can decide, either way", async () => {
+      const hosted = await setup({ behaviour: requiresHosted, hosted: unreachable });
+      expect(await hosted.authority.evaluate(intent("payment.allow"))).toMatchObject({
+        verdictReached: true,
+        reasonCodes: ["EDGE_ESCALATION_UNAVAILABLE", "AUTHORITY_UNAVAILABLE"],
+      });
+      const block = await setup({ behaviour: requiresHosted, onUnavailable: "block" });
+      expect(await block.authority.evaluate(intent("payment.allow"))).toMatchObject({
+        verdictReached: true,
+        reasonCodes: ["EDGE_MODULE_REFUSED"],
+      });
+    });
+
+    it("leaves a refusal with no verdict to the failure policy", async () => {
+      const noBundle = await setup({
+        read: { ok: false, code: "BUNDLE_HTTP_503" },
+        hosted: unreachable,
+      });
+      const decision = await noBundle.authority.evaluate(intent("payment.allow"));
+      expect(decision).toMatchObject({ failClosed: true, reasonCodes: ["AUTHORITY_UNAVAILABLE"] });
+      expect(decision.verdictReached).toBeUndefined();
+      const expired = await setup({
+        behaviour: { decide: () => ({ ok: false, error: { code: "bundle_expired" } }) },
+        onUnavailable: "block",
+      });
+      expect(
+        (await expired.authority.evaluate(intent("payment.allow"))).verdictReached,
+      ).toBeUndefined();
+    });
+
+    it("passes Decionis's own answer through unchanged", async () => {
+      const { authority } = await setup();
+      const decision = await authority.evaluate(intent("payment.escalate"));
+      expect(decision).toMatchObject({ decisionId: "hosted-escalate", failClosed: false });
+      expect(decision.verdictReached).toBeUndefined();
+    });
+
+    it("refuses a claimed intent and an unrecorded decision after their verdicts", async () => {
+      const claimed = await setup({ shareReplay: true });
+      const captured = intent("payment.allow");
+      await claimed.executor.run(captured, await claimed.authority.evaluate(captured));
+      expect(await claimed.authority.evaluate(captured)).toMatchObject({
+        verdictReached: true,
+        reasonCodes: ["INTENT_ALREADY_CONSUMED"],
+      });
+      const unrecorded = await setup({
+        record: () => {
+          throw new Error("evidence stream down");
+        },
+      });
+      expect(await unrecorded.authority.evaluate(intent("payment.allow"))).toMatchObject({
+        verdictReached: true,
+        reasonCodes: ["EDGE_RECORD_UNAVAILABLE"],
+      });
+    });
   });
 
   it("follows onUnavailable both ways once the bundle expires, and never allows on it", async () => {

@@ -2949,7 +2949,8 @@ export class Gateway {
     this.count("authority_errors");
     // The refusal is evidence in the executor's own shape, fail-open or not.
     await this.executor.run(captured, decision);
-    if (this.failurePolicyOf(request) === "FAIL_OPEN") {
+    // Fail-open applies only when no verdict was reached: it never overrides one.
+    if (this.failurePolicyOf(request) === "FAIL_OPEN" && decision.verdictReached !== true) {
       this.metrics.ungoverned.inc();
       this.count("ungoverned");
       this.link({

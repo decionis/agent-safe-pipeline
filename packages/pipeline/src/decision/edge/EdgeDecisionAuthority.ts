@@ -20,6 +20,9 @@ import type { EdgeModule } from "./EdgeModule.js";
 /** What happens when no local decision can be made: ask Decionis, or refuse. */
 export type EdgeUnavailablePolicy = "hosted" | "block";
 
+/** The module's refusals that mean "only Decionis can decide this intent". */
+const REQUIRES_HOSTED = /_requires?_hosted$/;
+
 /**
  * One line of local evidence. A decision line names the bundle it was made
  * on and the digest of the evaluation; it carries the identifiers and the
@@ -150,7 +153,12 @@ export class EdgeDecisionAuthority implements DecisionAuthority {
     if (evidence !== undefined)
       return await this.options.hosted.evaluate(captured, evidence, options);
     const replayed = await this.replayed(captured);
-    if (replayed !== null) return FailClosedDecision.create(captured.intentHash, replayed);
+    if (replayed !== null) {
+      // An intent already claimed was decided before; only a store that cannot be asked is not.
+      return replayed === "INTENT_ALREADY_CONSUMED"
+        ? FailClosedDecision.afterVerdict(captured.intentHash, [replayed])
+        : FailClosedDecision.create(captured.intentHash, replayed);
+    }
     const now = this.clock();
     const bundle = this.options.bundles.current(now);
     if (bundle === null) {
@@ -195,9 +203,14 @@ export class EdgeDecisionAuthority implements DecisionAuthority {
         delegated,
       });
     } catch {
-      return FailClosedDecision.create(captured.intentHash, "EDGE_RECORD_UNAVAILABLE");
+      return FailClosedDecision.afterVerdict(captured.intentHash, ["EDGE_RECORD_UNAVAILABLE"]);
     }
-    if (delegated) return await this.options.hosted.evaluate(captured, undefined, options);
+    if (delegated) {
+      return EdgeDecisionAuthority.handedOver(
+        captured,
+        await this.options.hosted.evaluate(captured, undefined, options),
+      );
+    }
     return this.local(captured, result, decisionId, bundle, now);
   }
 
@@ -244,6 +257,8 @@ export class EdgeDecisionAuthority implements DecisionAuthority {
     options: DecisionEvaluationOptions,
   ): Promise<DecisionGate> {
     const fallback = this.onUnavailable === "hosted" ? "HOSTED" : "BLOCK";
+    // The module answered that only Decionis can decide this intent: that is a verdict.
+    const needsDecionis = moduleCode !== null && REQUIRES_HOSTED.test(moduleCode);
     try {
       this.options.record?.({
         event: "EDGE_UNAVAILABLE",
@@ -258,9 +273,26 @@ export class EdgeDecisionAuthority implements DecisionAuthority {
     } catch {
       return FailClosedDecision.create(captured.intentHash, "EDGE_RECORD_UNAVAILABLE");
     }
-    if (fallback === "HOSTED")
-      return await this.options.hosted.evaluate(captured, undefined, options);
-    return FailClosedDecision.create(captured.intentHash, reason);
+    if (fallback === "HOSTED") {
+      const hosted = await this.options.hosted.evaluate(captured, undefined, options);
+      return needsDecionis ? EdgeDecisionAuthority.handedOver(captured, hosted) : hosted;
+    }
+    return needsDecionis
+      ? FailClosedDecision.afterVerdict(captured.intentHash, [reason])
+      : FailClosedDecision.create(captured.intentHash, reason);
+  }
+
+  /**
+   * Decionis's answer to an intent the edge handed it. When Decionis cannot
+   * answer, the intent is refused after its verdict
+   * (`EDGE_ESCALATION_UNAVAILABLE`): a fail-open policy never forwards it.
+   */
+  private static handedOver(captured: CapturedIntent, gate: DecisionGate): DecisionGate {
+    if (!gate.failClosed) return gate;
+    return FailClosedDecision.afterVerdict(captured.intentHash, [
+      "EDGE_ESCALATION_UNAVAILABLE",
+      ...gate.reasonCodes,
+    ]);
   }
 
   /**
