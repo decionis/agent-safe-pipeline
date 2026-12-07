@@ -263,6 +263,7 @@ function nonSecretConfiguration(config: ExecutorConfig): JsonObject {
               replay_store: config.edge.replay.store,
               usage_reports: config.edge.usage.signing,
               installation_id: config.edge.usage.installationId,
+              records: config.edge.records.mode,
             },
     },
   };
@@ -461,8 +462,8 @@ export class TrustedExecutorService {
       observe: (skew) => metrics.clockSkew.set(skew),
       onExceeded: (skew) => halt.halt("CLOCK_SKEW", `${skew}ms from the authority`),
     });
-    // The edge evaluator, built once: a module that is not a valid ABI 3
-    // module refuses the start here, before anything listens.
+    // The edge evaluator, built once: a module that is not a valid module of
+    // ABI 3 to 12 refuses the start here, before anything listens.
     const edge = EdgeRuntime.create({
       config,
       secrets,

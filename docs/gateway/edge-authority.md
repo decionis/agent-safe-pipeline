@@ -1,0 +1,129 @@
+# The gateway at the edge
+
+`authority.kind: edge` (`AGENTSAFE_AUTHORITY=edge`, `--authority edge`) makes the gateway decide
+inside your deployment, with the same Decionis edge module and signed policy bundles the trusted
+executor uses ([the edge evaluator](../edge-evaluator.md)). Nothing is decided by AgentSafe itself:
+the module gives the verdict Decionis would give for the same binding and bundle, and the gateway
+enforces it.
+
+```text
+request -> intent -> EdgeDecisionAuthority --ALLOW--> local single-use grant -> forwarded once
+                          |  (module + signed bundle, in this process)
+                          +--BLOCK--> refused, nothing forwarded
+                          +--ESCALATE--> Decionis (enforce-and-bind), held as today
+                          +--cannot decide--> AGENTSAFE_EDGE_ON_UNAVAILABLE: Decionis, or refused
+```
+
+## What goes to Decionis
+
+- **An `ESCALATE`.** The same intent is handed to Decionis, so a hold, managed Presence approval
+  and resumption work exactly as they do with `authority.kind: decionis`.
+- **An intent the module refuses to decide.** These are the `*_requires_hosted` refusals
+  (`evidence_requires_hosted`, `presence_claim_requires_hosted`, `material_signals_require_hosted`,
+  `commerce_preflight_requires_hosted`), a missing or expired bundle, and a module fault. Each one
+  follows `AGENTSAFE_EDGE_ON_UNAVAILABLE`. With `hosted`, the default, it goes to Decionis. With
+  `block`, it fails closed: nothing is forwarded and the reason is the edge's own
+  (`EDGE_BUNDLE_UNAVAILABLE`, `EDGE_MODULE_REFUSED`, `EDGE_MODULE_FAULTED`).
+- **The bundle itself**, fetched with the organization's key (`url`, the default). With
+  `AGENTSAFE_EDGE_BUNDLE_SOURCE=file` the gateway reads a bundle an operator placed and fetches
+  nothing.
+- **A route that releases money.** That route still reserves against the cumulative limits in the
+  Decionis exposure ledger before forwarding. With the ledger unreachable, the route's `exposure`
+  failure policy applies ([cumulative limits](./exposure.md)).
+
+An `ALLOW` and a `BLOCK` never leave the process. With the network to Decionis cut, the gateway
+still forwards what the bundle allows and refuses what it blocks. Only escalations, and what the
+module cannot decide, fail as the route's [failure policy](./failure-policy.md) says.
+
+## Single use
+
+An edge `ALLOW` is a local grant: a 256-bit token this process holds. The gateway's verifier
+takes it once, checks that it names the same intent, hash, decision and expiry, and claims the
+intent in the replay store before anything is forwarded. A grant Decionis issued, after an
+escalation, goes through the hosted verifier as before, and is claimed in the same replay store. An
+intent already claimed is refused before the module is asked again (`INTENT_ALREADY_CONSUMED`). If
+the replay store cannot be asked, nothing is decided (`EDGE_REPLAY_STORE_UNAVAILABLE`). A shared
+store that cannot be reached at start is a refusal to start.
+
+- `memory`, the default, holds single use in one process. The gateway accepts it only with
+  `AGENTSAFE_EDGE_SINGLE_REPLICA=true`: your statement that one replica runs.
+- `postgres` is shared by every replica. The connection string is the secret
+  `AGENTSAFE_EDGE_REPLAY_DATABASE_URL` (`_FILE` in production).
+
+## Evidence
+
+Each edge decision is an `EDGE_DECISION` line on the gateway's evidence chain
+(`agent-safe.executor-evidence/1`). The chain is the one that already holds `EXECUTION_COMPLETED`
+and `EXECUTION_BLOCKED`, written through the same writer. A local grant's outcome is an
+`EDGE_EXECUTION_FINALIZED` line, and an edge that could not decide records `EDGE_UNAVAILABLE` with
+its fallback. A decision that cannot be recorded is not made (`EDGE_RECORD_UNAVAILABLE`).
+
+The effect evidence the gateway reads back of a write rides on a hosted grant's finalization. A
+local grant has no Decionis grant to finalize, so it stays in the gateway's evidence, as it does for
+the executor. Hosted keeps a signed monthly usage count (`AGENTSAFE_EDGE_USAGE_SIGNING_KEY`).
+
+## Decisions as dossiers
+
+With `AGENTSAFE_EDGE_RECORDS=federate`, each local decision also becomes a signed Decionis native
+record (`decionis.native-record/1`, platform `edge`), which Decionis seals into a Decision Dossier.
+It is the executor's federation, the same record, chain, queue, refusal handling and metrics
+(`agentsafe_edge_records{result}`, `agentsafe_edge_records_backlog`), under the gateway's names;
+see [decisions as dossiers](../edge-evaluator.md#decisions-as-dossiers) for the record and how it
+is sent. Off by default.
+
+- The queue is `<AGENTSAFE_EVIDENCE_DIR>/edge/native-records.jsonl`, so federation needs
+  `AGENTSAFE_EVIDENCE_DIR` (or `evidence.journalDir`), the `url` bundle source, an
+  `AGENTSAFE_EDGE_INSTALLATION_ID` Decionis accepts, the tenant and company, and the signing key.
+  Any of them missing refuses the start, as do the record settings without `federate`.
+- A decision whose record cannot be made or kept is not made (`EDGE_RECORD_UNAVAILABLE`).
+- An `ESCALATE` is an edge record and, once Decionis holds it, a hosted dossier as well.
+
+Register the installation and its key once, with an operator's key that holds `native:register`.
+`agentsafe edge record-key` reads the gateway's variables when the executor's are absent:
+
+```bash
+AGENTSAFE_EDGE_RECORDS_SIGNING_KEY_FILE=/var/run/agent-safe/records.pem \
+AGENTSAFE_EDGE_INSTALLATION_ID=branch-7.gateway-0 \
+AGENTSAFE_EDGE_RECORDS_TENANT="Contoso Bank" AGENTSAFE_EDGE_RECORDS_COMPANY=payments-eu \
+  agentsafe edge record-key --register
+```
+
+The gateway's runtime key (`DECIONIS_API_KEY`) needs `native:records` for the installation.
+
+## Configuration
+
+`authority.kind: edge` needs the same Decionis key and organization as `decionis`. The bundles are
+issued to that organization, and every intent the gateway captures names it, so
+`AGENTSAFE_EDGE_ORG_ID` defaults to `DECIONIS_TENANT_ID`. Naming any other organization is refused
+at start, because the module would refuse every decision about it.
+
+| Variable                                        | Meaning                                                                               |
+| ----------------------------------------------- | ------------------------------------------------------------------------------------- |
+| `AGENTSAFE_EDGE_WASM_PATH`                      | the module, an absolute path; required, and the gateway refuses to start on a bad one |
+| `AGENTSAFE_EDGE_ORG_ID`                         | the organization the bundles are issued to; `DECIONIS_TENANT_ID`, and only that       |
+| `AGENTSAFE_EDGE_BUNDLE_SOURCE`                  | `url` (default) or `file`                                                             |
+| `AGENTSAFE_EDGE_BUNDLE_FILE`                    | `file` only: where an operator places the signed bundle                               |
+| `AGENTSAFE_EDGE_REFRESH_SECONDS`                | routine refresh, 60 to 86400, 3600 by default                                         |
+| `AGENTSAFE_EDGE_ON_UNAVAILABLE`                 | `hosted` (default) or `block`: what an intent the module cannot decide does           |
+| `AGENTSAFE_EDGE_REPLAY_STORE`                   | `memory` (default) or `postgres`                                                      |
+| `AGENTSAFE_EDGE_SINGLE_REPLICA`                 | `true`: required with `memory`                                                        |
+| `AGENTSAFE_EDGE_REPLAY_DATABASE_URL`, `_TABLE`  | `postgres` only: the connection string (secret) and the claims table                  |
+| `AGENTSAFE_EDGE_INSTALLATION_ID`                | the installation usage reports and records name; generated and kept when absent       |
+| `AGENTSAFE_EDGE_USAGE_SIGNING_KEY`, `_KEY_ID`   | Ed25519 PKCS#8 key usage reports are signed with (secret), and its registered `kid`   |
+| `AGENTSAFE_EDGE_USAGE_REPORT_DIR`               | `file` only: where signed usage reports are written for upload                        |
+| `AGENTSAFE_EDGE_RECORDS`                        | `off` (default) or `federate`: each decision as a signed native record                |
+| `AGENTSAFE_EDGE_RECORDS_TENANT`, `_COMPANY`     | `federate` only: the tenant and company the installation is registered with           |
+| `AGENTSAFE_EDGE_RECORDS_SIGNING_KEY`, `_KEY_ID` | `federate` only: Ed25519 PKCS#8 key records are signed with (secret), and its `kid`   |
+| `AGENTSAFE_EDGE_RECORDS_INTERVAL_SECONDS`       | `federate` only: how often the queue is sent, 10 to 3600, 60 by default               |
+| `AGENTSAFE_EDGE_ENTITLEMENT_FILE`, `_JWKS_FILE` | `file` only: the signed entitlement and the pinned Decionis key set, both or neither  |
+
+These are the executor's `EXECUTOR_EDGE_*` settings under the gateway's prefix, read by the same
+loader with the same rules. Any `AGENTSAFE_EDGE_*` variable without `authority.kind: edge` is
+refused rather than ignored. Edge is accepted under `NODE_ENV=production`.
+
+A hosted gateway refuses `edge`, in shadow and in enforcement. It runs on Decionis's side, and the
+edge module decides in yours. `agentsafe host` passes no authority or edge variable to a tenant.
+
+In shadow the module decides and records the verdict (`mode: SHADOW`), and every request is
+forwarded, as in any shadow gateway. An acceptance run's outage case still runs against the hosted
+authority, as it does for `decionis`.

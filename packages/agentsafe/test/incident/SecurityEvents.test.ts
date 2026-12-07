@@ -77,4 +77,49 @@ describe("SecurityEvents", () => {
     expect(lines).toEqual([]);
     expect(events.dropped).toBe(3);
   });
+
+  it("states the ABI Decionis asked for on a refused bundle, and leaves the field out otherwise", () => {
+    const lines: string[] = [];
+    const events = new SecurityEvents((line) => lines.push(line));
+    const refused = { event: "EDGE_BUNDLE_REFRESH_FAILED", failures: 1, retry_ms: 30_000 } as const;
+    events.emit({ ...refused, code: "EDGE_BUNDLE_ABI_UNSUPPORTED", required_abi: 12 });
+    events.emit({ ...refused, code: "BUNDLE_HTTP_503" });
+    events.emit({ ...refused, code: "BUNDLE_HTTP_503", required_abi: undefined });
+    const parsed = lines.map((line) => JSON.parse(line) as Record<string, unknown>);
+    expect(events.dropped).toBe(0);
+    expect(parsed[0]).toMatchObject({ code: "EDGE_BUNDLE_ABI_UNSUPPORTED", required_abi: 12 });
+    expect(parsed[1]).not.toHaveProperty("required_abi");
+    expect(parsed[2]).not.toHaveProperty("required_abi");
+    expect(verifyAuditChain(lines).ok).toBe(true);
+    events.emit({ ...refused, code: "EDGE_BUNDLE_ABI_UNSUPPORTED", required_abi: 0 });
+    expect(events.dropped).toBe(1);
+  });
+
+  it("carries a federation round's counts and a refused record's id and code, and nothing more", () => {
+    const lines: string[] = [];
+    const events = new SecurityEvents((line) => lines.push(line));
+    events.emit({
+      event: "EDGE_RECORDS_FEDERATED",
+      sealed: 3,
+      duplicates: 1,
+      dead_lettered: 1,
+      backlog: 0,
+    });
+    events.emit({
+      event: "EDGE_RECORD_DEAD_LETTERED",
+      record_id: "6f1d1c3e-5b4a-4c1e-9a7b-2f3d4e5f6a7b",
+      code: "SIGNATURE_INVALID",
+    });
+    events.emit({ event: "EDGE_RECORDS_FEDERATION_FAILED", code: "FORBIDDEN", backlog: 4 });
+    events.emit({ event: "EDGE_RECORD_UNAVAILABLE", code: "EDGE_RECORD_NOT_QUEUED" });
+    events.emit({ event: "EDGE_RECORDS_KEY_LOADED", kid: "edge-1", installation_id: "branch-7" });
+    expect(lines).toHaveLength(5);
+    events.emit({
+      event: "EDGE_RECORD_DEAD_LETTERED",
+      record_id: "r",
+      code: "SIGNATURE_INVALID",
+      message: "a sentence from Decionis",
+    } as unknown as SecurityEvent);
+    expect(events.dropped).toBe(1);
+  });
 });

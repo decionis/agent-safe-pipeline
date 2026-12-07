@@ -7,6 +7,9 @@ the same `ALLOW`, `ESCALATE` or `BLOCK` the hosted route gives, with no network 
 Escalations still go to Decionis, so Presence and presence attestations work exactly as they do
 hosted.
 
+The HTTP gateway hosts the same module with `authority.kind: edge`; see
+[the gateway at the edge](./gateway/edge-authority.md).
+
 Since 21 October 2026 that policy core is the only engine hosted Decionis decides with. The hosted
 service and the edge module are two builds of one Rust crate, sharing its policy-graph evaluation and
 held to one conformance corpus, so a binding the edge decides is decided by the engine the hosted
@@ -88,8 +91,12 @@ valid for a window (`nbf` to `exp`, seven days by default). The module verifies 
 against keys pinned in its release, the audience against `EXECUTOR_EDGE_ORG_ID`, the window against
 the time the host supplies, and the bundle against its digest.
 
-- **`url`**: `GET /v1/edge/policy-bundles/current` on `DECIONIS_API_URL`, through the guarded
-  fetch, with the organisation's key. Fetched every `EXECUTOR_EDGE_REFRESH_SECONDS`, and earlier
+- **`url`**: `GET /v1/edge/policy-bundles/current?abi=<module ABI>` on `DECIONIS_API_URL`,
+  through the guarded fetch, with the organisation's key. The `abi` is the loaded module's, so
+  Decionis never signs a bundle in a format this module cannot read: it answers `409`
+  `POLICY_BUNDLE_ABI_UNSUPPORTED` with the `required_abi` instead. That refusal is a failed refresh
+  like any other: the current bundle stays, and the line is `EDGE_BUNDLE_REFRESH_FAILED` with the
+  code `EDGE_BUNDLE_ABI_UNSUPPORTED` and `required_abi`, the ABI of the module to deploy. Fetched every `EXECUTOR_EDGE_REFRESH_SECONDS`, and earlier
   whenever less than a quarter of the loaded bundle's window remains, but never more often than
   every 30 seconds while that bundle is current.
 - **`file`**: for a deployment with no route to Decionis. An operator places the bundle (the JWS on
@@ -123,15 +130,97 @@ it was decided on.
 Every local decision is a line on the executor's hash-chained evidence stream
 (`agent-safe.executor-evidence/1`), beside the lifecycle lines `SafeExecutor` writes:
 
-| Event                      | Fields                                                                                                                                                      |
-| -------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `EDGE_DECISION`            | `mode`, `intent_id`, `intent_hash`, `decision_id`, `verdict`, `reason_codes`, `policy_version`, `bundle_id`, `kid`, `jti`, `evaluation_digest`, `delegated` |
-| `EDGE_UNAVAILABLE`         | `mode`, `intent_id`, `intent_hash`, `reason`, `module_code`, `fallback` (`HOSTED` or `BLOCK`)                                                               |
-| `EDGE_EXECUTION_FINALIZED` | `intent_id`, `intent_hash`, `decision_id`, `outcome`: a local attempt's commit outcome, which has no hosted dossier to join                                 |
+| Event                      | Fields                                                                                                                                                                                      |
+| -------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `EDGE_DECISION`            | `mode`, `intent_id`, `intent_hash`, `action_type`, `decision_id`, `verdict`, `reason_codes`, `policy_version`, `bundle_id`, `bundle_digest`, `kid`, `jti`, `evaluation_digest`, `delegated` |
+| `EDGE_UNAVAILABLE`         | `mode`, `intent_id`, `intent_hash`, `reason`, `module_code`, `fallback` (`HOSTED` or `BLOCK`)                                                                                               |
+| `EDGE_EXECUTION_FINALIZED` | `intent_id`, `intent_hash`, `decision_id`, `outcome`: a local attempt's commit outcome, which has no hosted dossier to join                                                                 |
 
 No line carries a parameter, an amount, an account or any other value from the intent: the same
 identifiers and digests the hosted record carries, and nothing more. A decision that cannot be
 recorded is not made (`EDGE_RECORD_UNAVAILABLE`). These lines are what edge usage is counted from.
+`action_type` is the intent's action (an identifier such as `payment.create`), and `bundle_digest`
+the signed bundle's own `bundle_digest` claim, or null for a bundle that carries none.
+
+## Decisions as dossiers
+
+With `EXECUTOR_EDGE_RECORDS=federate`, each local decision also becomes a Decionis native record
+(`decionis.native-record/1`, platform `edge`), which Decionis seals into a Decision Dossier like
+any hosted decision. Off by default; nothing about a decision changes when it is on. The gateway
+deciding at the edge federates the same way under `AGENTSAFE_EDGE_RECORDS*`
+([the gateway at the edge](gateway/edge-authority.md#decisions-as-dossiers)).
+
+- **The record.** `record_id` (a UUID), `tenant` and `company` (from
+  `EXECUTOR_EDGE_RECORDS_TENANT` and `EXECUTOR_EDGE_RECORDS_COMPANY`), `action_type`,
+  `subject_digest` and `facts_digest`, `kernel_output`, `bundle` (`id`, `version` the policy
+  version, `digest`), `decided_at` (the decision line's time), `mode` (`enforce` or `shadow`),
+  `prev_record_digest` and `signature`. The two digests are SHA-256 over the RFC 8785 (JCS) form of
+  identifiers only: `subject_digest` over `{intent_id, intent_hash}`, `facts_digest` over
+  `{intent_hash, evaluation_digest}`. No parameter, amount or party leaves the executor this way;
+  only commitments to them do.
+- **`kernel_output`.** `{decision, checks: [], profile: "decide", verdict, reason_codes,
+evaluation_digest}`. `decision` is the verdict in the policy kernel's words, one fixed table:
+  `ALLOW` → `PROCEED`, `ESCALATE` → `ESCALATE`, `BLOCK` → `BLOCK`. Decionis refuses a record whose
+  two disagree. No `decision_domain` is sent, as the binding carries none, so Decionis files the
+  dossier under `AUTHORITY`.
+- **The chain and the signature.** Records form one chain per installation and company:
+  `prev_record_digest` is the digest of the record before it (null for the first), and a record's
+  digest is SHA-256 over the JCS form of the record without its `signature`. The signature is
+  Ed25519 (`alg` EdDSA) over those same bytes, with `EXECUTOR_EDGE_RECORDS_SIGNING_KEY` and the
+  `kid` the key is registered under. Decionis refuses an unsigned edge record.
+- **The queue.** A record is made before its `EDGE_DECISION` line and synced to
+  `<EXECUTOR_JOURNAL_DIR>/edge/native-records.jsonl` after it, before the decision is answered. A
+  record that cannot be made (for instance a bundle without its digest claim) or kept is a decision
+  that is not made: the authority refuses it (`EDGE_RECORD_UNAVAILABLE`, with the code), as it
+  does when the evidence line cannot be written. `EDGE_UNAVAILABLE` lines are not records: no
+  decision was made.
+- **Federation.** Every `EXECUTOR_EDGE_RECORDS_INTERVAL_SECONDS` (a minute by default), and at
+  start, the queue is sent front first to `POST /v1/native/records` in batches of at most 100
+  (`{installation_id, records}`), with the organisation's key, through the guarded fetch. Each
+  answer is read record by record, in order:
+  - `sealed`, or `duplicate` (Decionis already holds it), leaves the queue;
+  - a record refused for good (`SIGNATURE_INVALID`, `INSTALLATION_MISMATCH`, `SCHEMA_INVALID` and
+    the like) goes to `native-records.dead.jsonl` with its code and is never sent again
+    (`EDGE_RECORD_DEAD_LETTERED`); the records after it go on in order, and Decionis notes the gap
+    in the chain;
+  - `SEAL_UNAVAILABLE` stops the round at that record, which is first in the next round.
+
+  A batch with no usable answer (a network failure, a `401`, `403` or `404`, a `503`) stays
+  whole and is sent again next round (`EDGE_RECORDS_FEDERATION_FAILED` with the code). Each round
+  that moved records is an `EDGE_RECORDS_FEDERATED` line with the counts and the backlog;
+  `agentsafe_edge_records{result}` counts them and `agentsafe_edge_records_backlog` gauges the
+  queue. The monthly usage report is unchanged.
+
+- **Restarts.** The queue's position and the chain head persist beside it
+  (`native-records.json`), so the chain continues across a restart. A queue file without its
+  state is sent again from the start; Decionis answers what it holds as duplicates. A queue that
+  still holds another installation's or company's records refuses the start
+  (`EDGE_RECORDS_OUTBOX_OTHER_INSTALLATION`): send them under the old settings first.
+
+Federation needs the `url` bundle source, a journal (`EXECUTOR_JOURNAL_DIR`), an
+`EXECUTOR_EDGE_INSTALLATION_ID` Decionis accepts (letters, digits, `.`, `_`, `-`, at most 100), the
+tenant and company, and the signing key; any of them missing refuses the start, as do the
+federation settings without `EXECUTOR_EDGE_RECORDS=federate`. Register the installation and its
+key once, with an operator's key that holds `native:register` for the installation:
+
+```bash
+EXECUTOR_EDGE_RECORDS_SIGNING_KEY_FILE=/var/run/agent-safe/records.pem \
+EXECUTOR_EDGE_INSTALLATION_ID=branch-7.executor-0 \
+EXECUTOR_EDGE_RECORDS_TENANT="Contoso Bank" EXECUTOR_EDGE_RECORDS_COMPANY=payments-eu \
+  agentsafe edge record-key --register
+```
+
+This is `PUT /v1/native/installations/{id}` (platform `edge`) and then
+`POST /v1/native/installations/{id}/keys` with the public JWK; without `--register` the command
+prints the `kid` and both bodies. The executor logs `EDGE_RECORDS_KEY_LOADED` with the `kid` at
+start; without `EXECUTOR_EDGE_RECORDS_KEY_ID` it is `edge-` and 32 hex digits of the key's RFC
+7638 thumbprint. The executor's runtime key needs `native:records` for the installation, and never
+`native:register`. Each replica is its own installation, as for usage reports.
+
+To rotate the record key, register the new key first (`agentsafe edge record-key --register` with
+the new key file), then replace the key file the executor reads. A record signed with a key Decionis
+does not yet hold is refused `SIGNATURE_KEY_UNKNOWN` and dead-lettered. The previous key keeps
+verifying until Decionis retires it, 30 days after the rotation by default.
 
 ## Replicas and the shared replay store
 
@@ -344,6 +433,9 @@ would cross the network crosses it by hand:
 | Monthly usage report      | executor → Decionis | Collect `usage-<YYYY-MM>-<installation>.jws` from `EXECUTOR_EDGE_USAGE_REPORT_DIR` and upload |
 | Usage-report key (public) | executor → Decionis | `agentsafe edge usage-key --register`, once per installation (each replica is one)            |
 
+Decision records are not federated from an air-gapped deployment: `EXECUTOR_EDGE_RECORDS=federate`
+needs the `url` source, and its decisions stay on the evidence chain.
+
 The entitlement's `exp` (about 35 days) and the report's due days set the rhythm: one transfer a
 month in each direction keeps every warning clear. Escalations still need Decionis: an `ESCALATE` is handed to the hosted authority, and in a
 deployment that cannot reach it the hosted call fails closed, so an air-gapped policy should not
@@ -367,10 +459,12 @@ escalate.
   runs with `EXECUTOR_DECISION_AUTHORITY=hosted`; on 1.1.0 it can return to `edge`.
 - A rule that compares two facts (`EQ_FACT`, `NEQ_FACT`, such as the
   [subject-bound session](./gateway/subject-sessions.md#writes) rule) is not decided at the edge:
-  modules 1.0.0 and 1.1.0 are ABI 3, which predates those operators. Decionis signs a bundle that uses
-  one in a format an ABI 3 module refuses (`bundle_abi_unsupported`), so an executor on such a
-  module keeps any bundle it already holds, an older policy, until that bundle expires, and then
-  follows `EXECUTOR_EDGE_ON_UNAVAILABLE`. This host also starts on a module of ABI 7 or later (up to
+  modules 1.0.0 and 1.1.0 are ABI 3, which predates those operators. An executor on such a module
+  asks for bundles of ABI 3; Decionis refuses a policy that needs a later format
+  (`EDGE_BUNDLE_ABI_UNSUPPORTED`, with the `required_abi`), so the executor keeps any bundle it
+  already holds, an older policy, until that bundle expires, and then follows
+  `EXECUTOR_EDGE_ON_UNAVAILABLE`. With a `file` source, or a Decionis without ABI-aware delivery,
+  the bundle comes in a format the module refuses (`bundle_abi_unsupported`), to the same effect. This host also starts on a module of ABI 7 or later (up to
   12), which reads them. Until such a module is released to you, an organisation whose policy uses
   these operators runs with `EXECUTOR_DECISION_AUTHORITY=hosted`.
 - The usage tally and the licence comparison are per installation; the organisation's total is

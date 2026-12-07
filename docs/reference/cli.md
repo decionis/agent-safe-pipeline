@@ -26,17 +26,17 @@ The gateway as a process. The three names run the same command; `run` reads as "
 file says", `proxy` as "put this in front of that". The configuration comes from the flags, the
 environment, the file and the stored login, in [that precedence](../gateway/configuration.md).
 
-| Option                          | Meaning                                                        |
-| ------------------------------- | -------------------------------------------------------------- |
-| `--upstream <url>`              | `gateway.upstream`                                             |
-| `--port <n>`                    | the port, on `127.0.0.1`                                       |
-| `--listen <host:port>`          | `gateway.listen`; `:8080` binds every interface                |
-| `--mode <shadow\|enforcement>`  | `authority.mode`                                               |
-| `--failure-policy <p>`          | `failClosed` or `failOpen`                                     |
-| `--authority <local\|decionis>` | which authority, when both are possible                        |
-| `--config <file>`               | the file, instead of `$AGENTSAFE_CONFIG` or `./agentsafe.yaml` |
-| `--verbose`                     | evidence lines and protocol detail on the terminal             |
-| `--json`                        | one JSON object per line instead of the human rendering        |
+| Option                                | Meaning                                                                   |
+| ------------------------------------- | ------------------------------------------------------------------------- |
+| `--upstream <url>`                    | `gateway.upstream`                                                        |
+| `--port <n>`                          | the port, on `127.0.0.1`                                                  |
+| `--listen <host:port>`                | `gateway.listen`; `:8080` binds every interface                           |
+| `--mode <shadow\|enforcement>`        | `authority.mode`                                                          |
+| `--failure-policy <p>`                | `failClosed` or `failOpen`                                                |
+| `--authority <local\|decionis\|edge>` | which authority; `edge` decides with the edge module (`AGENTSAFE_EDGE_*`) |
+| `--config <file>`                     | the file, instead of `$AGENTSAFE_CONFIG` or `./agentsafe.yaml`            |
+| `--verbose`                           | evidence lines and protocol detail on the terminal                        |
+| `--json`                              | one JSON object per line instead of the human rendering                   |
 
 The process prints the banner once it listens, one report per intercepted request, and stops on
 `SIGTERM` or `SIGINT`: the listener closes, requests in flight get ten seconds, the gateway closes,

@@ -731,6 +731,7 @@ describe("ExecutorConfigLoader", () => {
       onUnavailable: "hosted",
       replay: { store: "memory", singleReplica: true },
       usage: { installationId: null, signing: false, keyId: null, reportDir: null },
+      records: { mode: "off" },
       entitlement: { file: null, jwksFile: null },
     });
     expect(
@@ -749,6 +750,7 @@ describe("ExecutorConfigLoader", () => {
       onUnavailable: "block",
       replay: { store: "memory", singleReplica: true },
       usage: { installationId: null, signing: false, keyId: null, reportDir: null },
+      records: { mode: "off" },
       entitlement: { file: null, jwksFile: null },
     });
     const bare: Record<string, string> = { ...edge };
@@ -899,6 +901,77 @@ describe("ExecutorConfigLoader", () => {
       "CONFIG_INVALID: EXECUTOR_EDGE_ENTITLEMENT_FILE, EXECUTOR_EDGE_JWKS_FILE (given together or not at all)";
     expect(refusal({ ...file, EXECUTOR_EDGE_ENTITLEMENT_FILE: "/etc/e.jws" })).toBe(together);
     expect(refusal({ ...file, EXECUTOR_EDGE_JWKS_FILE: "/etc/jwks.json" })).toBe(together);
+  });
+
+  it("federates edge decisions as native records only when asked, with everything a record needs", () => {
+    const edge: Record<string, string> = {
+      ...offlineEnvironment(),
+      EXECUTOR_DECISION_AUTHORITY: "edge",
+      EXECUTOR_EDGE_WASM_PATH: "/opt/edge/core.wasm",
+      EXECUTOR_EDGE_ORG_ID: "org-synthetic",
+      EXECUTOR_EDGE_SINGLE_REPLICA: "true",
+    };
+    expect(ExecutorConfigLoader.load(edge).edge?.records).toEqual({ mode: "off" });
+    const federate = {
+      ...edge,
+      EXECUTOR_JOURNAL_DIR: "/var/lib/agent-safe/journal",
+      EXECUTOR_EDGE_RECORDS: "federate",
+      EXECUTOR_EDGE_INSTALLATION_ID: "branch-7.executor-0",
+      EXECUTOR_EDGE_RECORDS_TENANT: "Contoso Bank",
+      EXECUTOR_EDGE_RECORDS_COMPANY: "payments-eu",
+      EXECUTOR_EDGE_RECORDS_SIGNING_KEY: "pem",
+    };
+    const loaded = ExecutorConfigLoader.load(federate);
+    expect(loaded.edge?.records).toEqual({
+      mode: "federate",
+      installationId: "branch-7.executor-0",
+      tenant: "Contoso Bank",
+      company: "payments-eu",
+      keyId: null,
+      intervalSeconds: 60,
+    });
+    expect(loaded.secrets.required).toContain("EXECUTOR_EDGE_RECORDS_SIGNING_KEY");
+    expect(
+      ExecutorConfigLoader.load({
+        ...federate,
+        EXECUTOR_EDGE_RECORDS_SIGNING_KEY: undefined,
+        EXECUTOR_EDGE_RECORDS_SIGNING_KEY_FILE: "/run/records.pem",
+        EXECUTOR_EDGE_RECORDS_KEY_ID: "records-key-1",
+        EXECUTOR_EDGE_RECORDS_INTERVAL_SECONDS: "30",
+      }).edge?.records,
+    ).toMatchObject({ keyId: "records-key-1", intervalSeconds: 30 });
+
+    // Off, its settings are a contradiction; on, nothing a record needs has a default.
+    expect(refusal({ ...edge, EXECUTOR_EDGE_RECORDS_TENANT: "Contoso Bank" })).toBe(
+      "CONFIG_INVALID: EXECUTOR_EDGE_RECORDS_TENANT (only with EXECUTOR_EDGE_RECORDS=federate)",
+    );
+    expect(refusal({ ...edge, EXECUTOR_EDGE_RECORDS: "federate" })).toBe(
+      "CONFIG_INVALID: EXECUTOR_EDGE_INSTALLATION_ID, EXECUTOR_EDGE_RECORDS_TENANT, EXECUTOR_EDGE_RECORDS_COMPANY, EXECUTOR_EDGE_RECORDS_SIGNING_KEY, EXECUTOR_JOURNAL_DIR (required with EXECUTOR_EDGE_RECORDS=federate)",
+    );
+    expect(refusal({ ...federate, EXECUTOR_EDGE_INSTALLATION_ID: "inst:with-colon" })).toBe(
+      "CONFIG_INVALID: EXECUTOR_EDGE_INSTALLATION_ID (a native installation id: letters, digits, '.', '_' and '-', at most 100)",
+    );
+    expect(refusal({ ...federate, EXECUTOR_EDGE_RECORDS_COMPANY: " padded" })).toBe(
+      "CONFIG_INVALID: EXECUTOR_EDGE_RECORDS_COMPANY",
+    );
+    expect(refusal({ ...federate, EXECUTOR_EDGE_RECORDS_KEY_ID: "_key" })).toBe(
+      "CONFIG_INVALID: EXECUTOR_EDGE_RECORDS_KEY_ID",
+    );
+    expect(refusal({ ...federate, EXECUTOR_EDGE_RECORDS_INTERVAL_SECONDS: "5" })).toBe(
+      "CONFIG_INVALID: EXECUTOR_EDGE_RECORDS_INTERVAL_SECONDS",
+    );
+    expect(
+      refusal({
+        ...federate,
+        EXECUTOR_EDGE_BUNDLE_SOURCE: "file",
+        EXECUTOR_EDGE_BUNDLE_FILE: "/var/run/agent-safe/bundle.jws",
+      }),
+    ).toBe(
+      "CONFIG_INVALID: EXECUTOR_EDGE_RECORDS (federate sends to Decionis: the url source only)",
+    );
+    expect(refusal({ ...offlineEnvironment(), EXECUTOR_EDGE_RECORDS: "federate" })).toBe(
+      "CONFIG_INVALID: EXECUTOR_DECISION_AUTHORITY (hosted with EXECUTOR_EDGE_RECORDS)",
+    );
   });
 
   it("lists every schema key and every secret in CONFIG_KEYS", () => {
