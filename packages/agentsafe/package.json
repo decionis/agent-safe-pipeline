@@ -57,6 +57,7 @@
     "build": "node ../../scripts/CleanBuildOutput.mjs && tsc -p tsconfig.build.json",
     "lint": "eslint .",
     "test": "vitest run --coverage",
+    "demo:edge-offline": "pnpm --filter @decionis/agent-safe-pipeline build && vitest run test/gateway/EdgeNetworkCut.test.ts test/gateway/EdgeGatewayConformance.test.ts --reporter=verbose",
     "test:mutation": "pnpm --filter @decionis/agent-safe-pipeline build && stryker run",
     "typecheck": "tsc -p tsconfig.json --noEmit"
   },

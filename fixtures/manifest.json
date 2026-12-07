@@ -1113,6 +1113,12 @@
       "containsCustomerData": false
     },
     {
+      "path": "packages/agentsafe/test/gateway/EdgeNetworkCut.test.ts",
+      "family": "Unit-test fixture",
+      "source": "synthetic",
+      "containsCustomerData": false
+    },
+    {
       "path": "packages/agentsafe/test/gateway/EdgeGatewayConformance.test.ts",
       "family": "Unit-test fixture",
       "source": "synthetic",
@@ -1732,6 +1738,12 @@
     },
     {
       "path": "packages/agentsafe/test/support/EdgeRecords.ts",
+      "family": "Unit-test fixture",
+      "source": "synthetic",
+      "containsCustomerData": false
+    },
+    {
+      "path": "packages/agentsafe/test/support/DecionisEdgeDouble.ts",
       "family": "Unit-test fixture",
       "source": "synthetic",
       "containsCustomerData": false

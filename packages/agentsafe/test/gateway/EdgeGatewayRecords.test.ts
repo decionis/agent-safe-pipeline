@@ -1,6 +1,5 @@
 import { createPublicKey, verify } from "node:crypto";
 import { existsSync, mkdtempSync, readFileSync } from "node:fs";
-import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
@@ -17,81 +16,15 @@ import {
   type GatewayConfigInput,
 } from "../../src/gateway/GatewayConfig.js";
 import type { InterceptedRequest } from "../../src/gateway/InterceptedRequest.js";
-import { edgeBundle, edgeModuleDouble } from "../support/EdgeModuleDouble.js";
+import { DecionisEdgeDouble } from "../support/DecionisEdgeDouble.js";
+import { edgeModuleDouble } from "../support/EdgeModuleDouble.js";
 import { RECORD_KEY_PEM } from "../support/EdgeRecords.js";
-import {
-  collectedIo,
-  LOOPBACK_ORIGIN,
-  testConfig,
-  UpstreamDouble,
-} from "../support/GatewayHarness.js";
+import { collectedIo, testConfig, UpstreamDouble } from "../support/GatewayHarness.js";
 
 const TENANT_ID = "00000000-0000-4000-8000-000000000009";
 const WASM = "/opt/decionis/policy_core_edge.wasm";
 const INSTALLATION = "branch-7.gateway-0";
 const BUNDLE_DIGEST = `sha256:${"d".repeat(64)}`;
-
-interface Batch {
-  readonly installation_id: string;
-  readonly records: Record<string, unknown>[];
-}
-
-/**
- * The Decionis routes a federating edge gateway calls: the current bundle
- * (with its digest claim) and the native records it seals. Everything else
- * is 404, so the licence check warns and nothing else is asked.
- */
-class DecionisDouble {
-  public readonly batches: Batch[] = [];
-  private server: Server | null = null;
-  private port = 0;
-
-  public get baseUrl(): string {
-    return `${LOOPBACK_ORIGIN}:${this.port}`;
-  }
-
-  public async start(): Promise<void> {
-    const server = createServer((request, response) => void this.handle(request, response));
-    await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", () => resolve()));
-    const address = server.address();
-    this.port = typeof address === "object" && address !== null ? address.port : 0;
-    this.server = server;
-  }
-
-  public async stop(): Promise<void> {
-    const server = this.server;
-    if (server === null) return;
-    server.closeAllConnections();
-    await new Promise<void>((resolve) => server.close(() => resolve()));
-    this.server = null;
-  }
-
-  private async handle(request: IncomingMessage, response: ServerResponse): Promise<void> {
-    const chunks: Buffer[] = [];
-    for await (const chunk of request) chunks.push(chunk as Buffer);
-    const path = new URL(request.url ?? "/", this.baseUrl).pathname;
-    const reply = (status: number, body: unknown): void => {
-      response.writeHead(status, { "content-type": "application/json" });
-      response.end(JSON.stringify(body));
-    };
-    if (request.method === "GET" && path === "/v1/edge/policy-bundles/current") {
-      return reply(200, {
-        signed_bundle: edgeBundle({ aud: TENANT_ID, bundle_digest: BUNDLE_DIGEST }),
-      });
-    }
-    if (request.method === "POST" && path === "/v1/native/records") {
-      const batch = JSON.parse(Buffer.concat(chunks).toString("utf8")) as Batch;
-      this.batches.push(batch);
-      return reply(200, {
-        results: batch.records.map((record) => ({
-          record_id: record["record_id"],
-          status: "sealed",
-        })),
-      });
-    }
-    return reply(404, { error: "not_found" });
-  }
-}
 
 /** An edge gateway federating its decisions, its evidence and queue under `journal`. */
 function federating(
@@ -239,7 +172,7 @@ describe("the edge gateway's native-record settings", () => {
 
 describe("the edge gateway federating its decisions", () => {
   const upstream = new UpstreamDouble();
-  const decionis = new DecionisDouble();
+  const decionis = new DecionisEdgeDouble(TENANT_ID, BUNDLE_DIGEST);
   const dir = journal();
 
   beforeAll(async () => {

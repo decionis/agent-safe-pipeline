@@ -35,6 +35,38 @@ An `ALLOW` and a `BLOCK` never leave the process. With the network to Decionis c
 still forwards what the bundle allows and refuses what it blocks. Only escalations, and what the
 module cannot decide, fail as the route's [failure policy](./failure-policy.md) says.
 
+## With the network cut
+
+`pnpm --filter @decionis/agentsafe demo:edge-offline` runs the gateway at the edge, lets it take
+its signed bundle, and then closes Decionis's listener, so every call to Decionis is refused, as
+it would be with the network gone. Then it sends requests and checks what happened
+(`test/gateway/EdgeNetworkCut.test.ts`):
+
+| Request                                         | What the gateway does with Decionis unreachable                                                    |
+| ----------------------------------------------- | -------------------------------------------------------------------------------------------------- |
+| Allowed by the bundle                           | Decides `ALLOW` here and forwards it once; the local grant is finalized `COMMITTED`.               |
+| Blocked by the bundle                           | Decides `BLOCK` here and forwards nothing.                                                         |
+| `ESCALATE`, on a fail-closed route              | `503`, nothing forwarded: only Decionis can resolve an escalation.                                 |
+| `ESCALATE`, on a route left on `failOpen`       | Forwarded ungoverned (`FORWARDED_UNGOVERNED`), with an `EXECUTION_UNGOVERNED` line as evidence.    |
+| A route that releases money, gateway `failOpen` | `503`, nothing forwarded, even after a local `ALLOW` (`EXPOSURE_UNAVAILABLE`): money fails closed. |
+
+Each of those local decisions is queued on disk as a signed native record while Decionis is gone.
+When the listener comes back at the same address, the next federation round sends them in order,
+each chained on the one before, and the backlog returns to 0.
+
+What it does not show:
+
+- The module in that run is the JavaScript double of the edge evaluator, which decides by amount.
+  The real module runs the same path in `test/gateway/EdgeGatewayConformance.test.ts`, also with
+  Decionis unreachable, when you give it an edge build with the public test keys and the corpus:
+  `AGENTSAFE_EDGE_WASM=<policy_core_edge.wasm> AGENTSAFE_EDGE_CONFORMANCE=<core>/conformance/policy-core`.
+  The demo script runs that suite too, and it is skipped without them.
+- A gateway that starts with Decionis already unreachable has no bundle to decide with, unless
+  `AGENTSAFE_EDGE_BUNDLE_SOURCE=file` points at one an operator placed. With `url`, start it
+  connected once.
+- The records are sent by the gateway's own federation round (every
+  `AGENTSAFE_EDGE_RECORDS_INTERVAL_SECONDS`, 60 by default), not the moment the network returns.
+
 ## Single use
 
 An edge `ALLOW` is a local grant: a 256-bit token this process holds. The gateway's verifier
