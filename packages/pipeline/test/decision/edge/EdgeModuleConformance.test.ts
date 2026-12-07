@@ -11,7 +11,7 @@ import {
   EdgeDecisionAuthority,
   type EdgeDecisionRecord,
 } from "../../../src/decision/edge/EdgeDecisionAuthority.js";
-import { EDGE_MODULE_ABI_VERSION, EdgeModule } from "../../../src/decision/edge/EdgeModule.js";
+import { EDGE_MODULE_ABI, EdgeModule } from "../../../src/decision/edge/EdgeModule.js";
 import { ActionRegistry } from "../../../src/execution/ActionRegistry.js";
 import {
   LocalAuthorizationVerifier,
@@ -200,10 +200,11 @@ describe.skipIf(!available)(
       vi.useRealTimers();
     });
 
-    it("is an ABI 3 module the host starts on", () => {
+    it("is a module the host starts on, at an ABI it speaks", () => {
       const module = EdgeModule.fromFile(WASM);
       expect(module.isFaulted).toBe(false);
-      expect(EDGE_MODULE_ABI_VERSION).toBe(3);
+      expect(module.abiVersion).toBeGreaterThanOrEqual(EDGE_MODULE_ABI.minimum);
+      expect(module.abiVersion).toBeLessThanOrEqual(EDGE_MODULE_ABI.maximum);
     });
 
     it("loads every bundle the Decionis issuer signed (test key decionis-policy-bundle-test-v1)", () => {

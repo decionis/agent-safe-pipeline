@@ -53,6 +53,7 @@ const EXPECTED_RUNTIME = [
   "DecionisGrantVerifier",
   "DossierFetchError",
   "DownstreamTargetSchema",
+  "EDGE_MODULE_ABI",
   "EDGE_MODULE_ABI_VERSION",
   "EXECUTOR_EVIDENCE_VERSION",
   "EdgeBundleManager",

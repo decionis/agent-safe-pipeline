@@ -1,7 +1,24 @@
 import { readFileSync } from "node:fs";
 
-/** The module ABI this host speaks: ABI 2's bundle exports plus `decide`. */
-export const EDGE_MODULE_ABI_VERSION = 3;
+/**
+ * The module ABIs this host speaks. ABI 3 added `decide` to ABI 2's bundle
+ * exports. Every later ABI up to 12 only added operators, bundle formats and
+ * exports this host does not call (`evaluate_native` at 10), and left every
+ * export the host calls, and its envelope, unchanged. A module reads only the
+ * bundle formats its ABI knows and refuses a newer one itself
+ * (`bundle_abi_unsupported`), so running a newer module never widens what a
+ * bundle can do. An ABI above `maximum` is refused: this host has not been
+ * checked against it.
+ */
+export const EDGE_MODULE_ABI = Object.freeze({ minimum: 3, maximum: 12 });
+
+/**
+ * The lowest module ABI this host speaks.
+ *
+ * @deprecated Use {@link EDGE_MODULE_ABI}; the host accepts a range, and a
+ * module's own ABI is {@link EdgeModule.abiVersion}.
+ */
+export const EDGE_MODULE_ABI_VERSION = EDGE_MODULE_ABI.minimum;
 
 /** Why a module was refused, or why a call into it failed. Never a message from the module. */
 export type EdgeModuleErrorCode =
@@ -25,7 +42,7 @@ export class EdgeModuleError extends Error {
 export type EdgeEnvelope =
   { readonly ok: true; readonly result: unknown } | { readonly ok: false; readonly code: string };
 
-/** The exports ABI 3 requires, as this host calls them. */
+/** The exports every ABI in {@link EDGE_MODULE_ABI} has, as this host calls them. */
 interface EdgeExports {
   readonly memory: WebAssembly.Memory;
   alloc(len: number): number;
@@ -52,9 +69,9 @@ const FUNCTIONS = [
  * no imports. This class knows the module's calling convention and nothing of
  * its policy semantics.
  *
- * A module that does not export ABI 3 is refused at construction, so a
- * process configured for the edge never starts on an older or a foreign
- * module. A call that traps marks the instance faulted: its memory can no
+ * A module outside {@link EDGE_MODULE_ABI} is refused at construction, so a
+ * process configured for the edge never starts on an older, an unchecked
+ * newer or a foreign module. A call that traps marks the instance faulted: its memory can no
  * longer be trusted, so every later call refuses rather than answering from
  * it.
  */
@@ -62,6 +79,8 @@ export class EdgeModule {
   private faulted = false;
   private readonly encoder = new TextEncoder();
   private readonly decoder = new TextDecoder("utf-8", { fatal: true });
+
+  private abi = 0;
 
   private constructor(private readonly exports: EdgeExports) {}
 
@@ -90,7 +109,7 @@ export class EdgeModule {
     return EdgeModule.fromExports(instance.exports);
   }
 
-  /** Checks an instance's exports against ABI 3. */
+  /** Checks an instance's exports against {@link EDGE_MODULE_ABI}. */
   public static fromExports(exports: WebAssembly.Exports): EdgeModule {
     if (!(exports["memory"] instanceof WebAssembly.Memory)) {
       throw new EdgeModuleError("EDGE_MODULE_INVALID");
@@ -110,10 +129,24 @@ export class EdgeModule {
     } catch {
       throw new EdgeModuleError("EDGE_MODULE_INVALID");
     }
-    if (version !== EDGE_MODULE_ABI_VERSION) {
+    if (
+      typeof version !== "number" ||
+      !Number.isInteger(version) ||
+      version < EDGE_MODULE_ABI.minimum ||
+      version > EDGE_MODULE_ABI.maximum
+    ) {
       throw new EdgeModuleError("EDGE_MODULE_ABI_UNSUPPORTED");
     }
+    module.abi = version;
     return module;
+  }
+
+  /**
+   * The ABI the module declared. A bundle source sends it when fetching, so
+   * Decionis issues a bundle this module can read, or says why it cannot.
+   */
+  public get abiVersion(): number {
+    return this.abi;
   }
 
   /** True once a call trapped; the instance answers nothing after that. */

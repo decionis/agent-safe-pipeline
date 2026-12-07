@@ -257,7 +257,7 @@ export type DecisionAuthorityKind = "hosted" | "edge";
 
 /** The edge evaluator's settings; present exactly when the authority is `edge`. */
 export interface EdgeConfig {
-  /** The module file (ABI 3); the executor refuses to start without a valid one. */
+  /** The module file (ABI 3 to 12); the executor refuses to start without a valid one. */
   readonly wasmPath: string;
   /** The Decionis organisation the bundles are issued to (their audience). */
   readonly orgId: string;

@@ -83,7 +83,7 @@ export interface EdgeDecisionAuthorityOptions {
 const sha256 = z.string().regex(/^sha256:[0-9a-f]{64}$/);
 const identifier = z.string().min(1).max(200);
 
-/** The `decide` result (module ABI 3). Fields beyond these are not read. */
+/** The `decide` result (unchanged since module ABI 3). Fields beyond these are not read. */
 const DecideResultSchema = z.object({
   verdict: z.enum(["ALLOW", "ESCALATE", "BLOCK"]),
   reason_codes: z.array(identifier).max(50),

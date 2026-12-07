@@ -34,8 +34,9 @@ one ([Entitlement warnings](#entitlement-warnings)). See [OPEN-CORE.md](../OPEN-
 ## How a bank runs it
 
 1. Obtain the module from Decionis under the edge licence and mount it read-only into the executor
-   (for example `/opt/decionis/policy_core_edge.wasm`). The host requires module ABI 3 and refuses
-   to start on anything else: a file it cannot read, bytes that are not WebAssembly, an older ABI.
+   (for example `/opt/decionis/policy_core_edge.wasm`). The host speaks module ABIs 3 to 12
+   (`EDGE_MODULE_ABI`) and refuses to start on anything else: a file it cannot read, bytes that are
+   not WebAssembly, an ABI below 3 or one above 12.
 2. Give the executor an organisation API key with `policy:read` (the bundle route) beside the
    scopes it already needs. It is the existing `DECIONIS_API_KEY`; no new secret exists.
 3. Configure:
@@ -366,10 +367,11 @@ escalate.
   runs with `EXECUTOR_DECISION_AUTHORITY=hosted`; on 1.1.0 it can return to `edge`.
 - A rule that compares two facts (`EQ_FACT`, `NEQ_FACT`, such as the
   [subject-bound session](./gateway/subject-sessions.md#writes) rule) is not decided at the edge:
-  every released module, 1.1.0 included, is ABI 3, which is the ABI this host requires and which
-  predates those operators. Decionis signs a bundle that uses one in a format an ABI 3 module refuses
-  (`bundle_abi_unsupported`), so the executor keeps any bundle it already holds, an older policy,
-  until that bundle expires, and then follows `EXECUTOR_EDGE_ON_UNAVAILABLE`. An organisation whose
-  policy uses these operators runs with `EXECUTOR_DECISION_AUTHORITY=hosted`.
+  modules 1.0.0 and 1.1.0 are ABI 3, which predates those operators. Decionis signs a bundle that uses
+  one in a format an ABI 3 module refuses (`bundle_abi_unsupported`), so an executor on such a
+  module keeps any bundle it already holds, an older policy, until that bundle expires, and then
+  follows `EXECUTOR_EDGE_ON_UNAVAILABLE`. This host also starts on a module of ABI 7 or later (up to
+  12), which reads them. Until such a module is released to you, an organisation whose policy uses
+  these operators runs with `EXECUTOR_DECISION_AUTHORITY=hosted`.
 - The usage tally and the licence comparison are per installation; the organisation's total is
   Decionis's, from every installation's reports.

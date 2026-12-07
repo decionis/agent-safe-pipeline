@@ -104,8 +104,9 @@ interface AuthorizationVerifier {
 Decionis-specific code path. A third-party or self-built authority that returns a bound
 `DecisionGate` and consumes its own grants atomically is a first-class citizen of the executor.
 
-**Module ABI** (edge evaluator, ABI 3): `load_bundle`, `decide`, `unload_bundle` over JSON in
-linear memory, documented with the module. `EdgeModule` refuses any other ABI.
+**Module ABI** (edge evaluator, ABIs 3 to 12): `load_bundle`, `decide`, `unload_bundle` over JSON
+in linear memory, documented with the module. Later ABIs only add operators, bundle formats and
+exports the host does not call. `EdgeModule` refuses an ABI outside `EDGE_MODULE_ABI`.
 
 **Wire operations** (schemas in the Decionis OpenAPI specification):
 
@@ -134,7 +135,7 @@ service, or your own implementation of the interfaces above.
 
 **Is the library feature-gated?** No. Nothing in the pipeline package checks a license key, plan,
 seat count, or entitlement, and there are no hidden network calls. The edge host loads a module only
-when the deployment names one, and checks only that it speaks ABI 3. In edge mode the executor
+when the deployment names one, and checks only that it speaks an ABI from 3 to 12. In edge mode the executor
 (`@decionis/agentsafe`) reads the organisation's signed entitlement and reports its edge usage
 monthly, both documented operations above; a licence condition is a warning (a security event and
 a metric) and never stops, delays or changes a decision. Every export is fully functional
