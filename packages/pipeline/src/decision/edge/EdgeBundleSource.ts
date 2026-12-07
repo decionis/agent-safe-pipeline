@@ -8,10 +8,17 @@ import { credentialReader, type Credential } from "../../http/Credential.js";
  * What a source produced: a signed bundle as a compact JWS, or a code saying
  * why not. A code is an identifier chosen here; no status text, header,
  * body or credential from the attempt is carried, so it is safe to log.
+ * `requiredAbi` comes only with `EDGE_BUNDLE_ABI_UNSUPPORTED`: the oldest
+ * module ABI that reads the organisation's active bundle.
  */
 export type BundleRead =
   | { readonly ok: true; readonly signedBundle: string }
-  | { readonly ok: false; readonly code: string };
+  | { readonly ok: false; readonly code: string; readonly requiredAbi?: number };
+
+/** Decionis refused to sign a bundle this module could not read. */
+export const BUNDLE_ABI_UNSUPPORTED = "EDGE_BUNDLE_ABI_UNSUPPORTED";
+/** The refusal's body is a few hundred bytes; anything longer is not one. */
+const MAX_REFUSAL_BYTES = 4 * 1024;
 
 /** Where signed policy bundles come from. */
 export interface EdgeBundleSource {
@@ -54,9 +61,18 @@ export interface UrlBundleSourceOptions {
   readonly fetch?: typeof fetch;
   readonly allowInsecureLoopback?: boolean;
   readonly source?: ClientSource;
+  /**
+   * The ABI of the module that will load the bundle (`EdgeModule.abiVersion`).
+   * Sent as `abi`, so Decionis refuses a bundle the module cannot read
+   * instead of signing it; without it, every bundle is signed.
+   */
+  readonly abi?: number;
 }
 
-/** `GET /v1/edge/policy-bundles/current`, authenticated with the organisation's API key. */
+/**
+ * `GET /v1/edge/policy-bundles/current`, authenticated with the organisation's
+ * API key, naming the module's ABI when it is known.
+ */
 export class UrlBundleSource implements EdgeBundleSource {
   public readonly kind = "url";
   private readonly url: string;
@@ -70,7 +86,11 @@ export class UrlBundleSource implements EdgeBundleSource {
       options.baseUrl,
       options.allowInsecureLoopback === true,
     );
-    this.url = `${base}/v1/edge/policy-bundles/current`;
+    const abi = options.abi;
+    if (abi !== undefined && !(Number.isInteger(abi) && abi >= 1 && abi <= 1000)) {
+      throw new Error("EDGE_MODULE_ABI_INVALID");
+    }
+    this.url = `${base}/v1/edge/policy-bundles/current${abi === undefined ? "" : `?abi=${abi}`}`;
     this.apiKey = credentialReader(options.apiKey);
     this.timeoutMs = Math.min(Math.max(options.timeoutMs ?? 10_000, 1), 30_000);
     this.fetchImpl = options.fetch ?? fetch;
@@ -90,6 +110,7 @@ export class UrlBundleSource implements EdgeBundleSource {
         },
         signal: controller.signal,
       });
+      if (response.status === 409) return await UrlBundleSource.conflict(response);
       if (!response.ok) {
         await response.body?.cancel().catch(() => undefined);
         return { ok: false, code: `BUNDLE_HTTP_${response.status}` };
@@ -101,6 +122,34 @@ export class UrlBundleSource implements EdgeBundleSource {
     } finally {
       clearTimeout(timeout);
     }
+  }
+
+  /**
+   * A 409: `POLICY_BUNDLE_ABI_UNSUPPORTED` becomes a code and the ABI the
+   * bundle needs, read as an integer and nothing else; any other 409 is its
+   * status. The message is never carried: it is Decionis's prose, not a code.
+   */
+  private static async conflict(response: Response): Promise<BundleRead> {
+    const fallback: BundleRead = { ok: false, code: "BUNDLE_HTTP_409" };
+    const text = await BoundedResponseBody.read(response, MAX_REFUSAL_BYTES);
+    if (text === null) return fallback;
+    let body: { readonly error?: unknown; readonly required_abi?: unknown };
+    try {
+      body = JSON.parse(text) as typeof body;
+    } catch {
+      return fallback;
+    }
+    const required = body?.required_abi;
+    if (
+      body?.error !== "POLICY_BUNDLE_ABI_UNSUPPORTED" ||
+      typeof required !== "number" ||
+      !Number.isInteger(required) ||
+      required < 1 ||
+      required > 1000
+    ) {
+      return fallback;
+    }
+    return { ok: false, code: BUNDLE_ABI_UNSUPPORTED, requiredAbi: required };
   }
 }
 

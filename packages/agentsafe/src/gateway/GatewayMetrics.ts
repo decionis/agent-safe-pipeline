@@ -1,4 +1,6 @@
+import { EdgeRecordMetrics } from "../incident/EdgeRecordMetrics.js";
 import { Metrics, type Counter, type Gauge } from "../incident/Metrics.js";
+import type { SecurityEvent } from "../incident/SecurityEvents.js";
 
 /**
  * The gateway's families. Label values are verdicts, states, codes, and the
@@ -28,6 +30,11 @@ export interface GatewayMetrics {
   readonly fingerprint: Gauge;
   /** 1 while the last decision that named one came from a release checked against another action space. */
   readonly actionSpaceDrift: Gauge;
+  /** Edge decision records federated to Decionis, and those still queued. */
+  readonly edgeRecords: Counter;
+  readonly edgeRecordsBacklog: Gauge;
+  /** Counts what the gateway's security events report, edge record federation among them. */
+  observeSecurity(event: SecurityEvent): void;
   observeAuthorityLatency(ms: number): void;
   observeForwardLatency(ms: number): void;
 }
@@ -42,7 +49,7 @@ function latency(registry: Metrics, name: string, help: string): (ms: number) =>
 }
 
 export function gatewayMetrics(registry: Metrics = new Metrics()): GatewayMetrics {
-  return {
+  const families = {
     registry,
     requests: registry.counter("agentsafe_requests", "Requests received, by kind.", ["kind"]),
     interceptions: registry.counter(
@@ -111,5 +118,13 @@ export function gatewayMetrics(registry: Metrics = new Metrics()): GatewayMetric
       "agentsafe_forward_latency_ms",
       "Milliseconds spent waiting for the upstream",
     ),
+  };
+  // Registered last, so the families before it keep their order on the page.
+  const edgeRecords = new EdgeRecordMetrics(registry);
+  return {
+    ...families,
+    edgeRecords: edgeRecords.records,
+    edgeRecordsBacklog: edgeRecords.backlog,
+    observeSecurity: (event) => edgeRecords.observe(event),
   };
 }

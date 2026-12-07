@@ -1,10 +1,13 @@
 /**
  * `agentsafe edge <command>`: the edge evaluator's operator commands, all
- * offline except `usage-report --send` and `usage-key --register`.
+ * offline except `usage-report --send`, `usage-key --register` and
+ * `record-key --register`.
  *
  *   usage-report         Count a month's edge decisions from a collected log and sign the report
  *   verify-usage-report  Check a report's signature and recount it from the log
  *   usage-key            Print the usage-report key's kid and public JWK; `--register` registers it
+ *   record-key           Print the native-record key's kid and public JWK; `--register` registers
+ *                        the installation and the key with Decionis
  *   replay-schema        Print the DDL for the shared Postgres replay store
  *
  * Exit 0 when the command did its job, 1 when a count or a check failed,
@@ -24,6 +27,13 @@ import {
   type UsageSigningKey,
 } from "../edge/UsageReport.js";
 import { registerUsageKey } from "../edge/UsageKeyRegistration.js";
+import {
+  EDGE_PLATFORM,
+  NATIVE_INSTALLATION_PATTERN,
+  nativeRecordKey,
+  type NativeRecordKey,
+} from "../edge/NativeRecord.js";
+import { registerNativeRecordKey } from "../edge/NativeRecordRegistration.js";
 import { UrlUsageDelivery } from "../edge/UsageMeter.js";
 import { ArgumentError, optionValue, parseArguments, type ParsedArguments } from "./Arguments.js";
 import type { CliProcess } from "./CliProcess.js";
@@ -32,6 +42,7 @@ export const EDGE_COMMANDS = [
   "usage-report",
   "verify-usage-report",
   "usage-key",
+  "record-key",
   "replay-schema",
 ] as const;
 
@@ -42,6 +53,10 @@ const SPECS = {
   },
   "verify-usage-report": { valued: ["log", "public-jwk", "key"], flags: [] },
   "usage-key": { valued: ["key", "key-id", "installation"], flags: ["register"] },
+  "record-key": {
+    valued: ["key", "key-id", "installation", "tenant", "company"],
+    flags: ["register"],
+  },
   "replay-schema": { valued: ["table"], flags: [] },
 } as const;
 
@@ -218,6 +233,82 @@ async function usageKey(io: CliProcess, parsed: ParsedArguments): Promise<number
   return outcome.result === "REGISTERED" ? 0 : 1;
 }
 
+/**
+ * An edge setting as the executor names it (`EXECUTOR_EDGE_*`) or, failing
+ * that, as the gateway does (`AGENTSAFE_EDGE_*`).
+ */
+function edgeSetting(io: CliProcess, suffix: string): string | undefined {
+  return io.env[`EXECUTOR_EDGE_${suffix}`] ?? io.env[`AGENTSAFE_EDGE_${suffix}`];
+}
+
+/** The native-record key: `--key`, or the executor's or gateway's own variable (or its `_FILE`). */
+function recordKey(io: CliProcess, parsed: ParsedArguments): NativeRecordKey {
+  const file = optionValue(parsed, "key") ?? edgeSetting(io, "RECORDS_SIGNING_KEY_FILE");
+  const pem =
+    file === undefined ? edgeSetting(io, "RECORDS_SIGNING_KEY") : required(io, file, "key");
+  if (pem === undefined) throw new UsageError("KEY_REQUIRED");
+  try {
+    return nativeRecordKey(
+      pem,
+      optionValue(parsed, "key-id") ?? edgeSetting(io, "RECORDS_KEY_ID") ?? null,
+    );
+  } catch {
+    throw new UsageError("KEY_INVALID");
+  }
+}
+
+/**
+ * Prints the record key's kid, its public JWK and the two registration
+ * bodies; with `--register`, registers the installation (platform `edge`)
+ * and then the key, with an operator's key that holds `native:register`.
+ */
+async function recordKeyCommand(io: CliProcess, parsed: ParsedArguments): Promise<number> {
+  const key = recordKey(io, parsed);
+  const register = parsed.options.get("register") === true;
+  const installationId = optionValue(parsed, "installation") ?? edgeSetting(io, "INSTALLATION_ID");
+  const tenant = optionValue(parsed, "tenant") ?? edgeSetting(io, "RECORDS_TENANT");
+  const company = optionValue(parsed, "company") ?? edgeSetting(io, "RECORDS_COMPANY");
+  if (!register) {
+    const claim = {
+      platform: EDGE_PLATFORM,
+      tenant: tenant ?? "<tenant>",
+      company: company ?? "<company>",
+    };
+    io.stdout(
+      `${JSON.stringify({
+        kid: key.kid,
+        public_jwk: key.publicJwk,
+        installation: installationId ?? "<installation id>",
+        registration: {
+          installation: claim,
+          key: { ...claim, public_jwk: key.publicJwk },
+        },
+      })}\n`,
+    );
+    return 0;
+  }
+  if (installationId === undefined) throw new UsageError("INSTALLATION_REQUIRED");
+  if (!NATIVE_INSTALLATION_PATTERN.test(installationId)) {
+    throw new UsageError("INSTALLATION_INVALID");
+  }
+  if (tenant === undefined) throw new UsageError("TENANT_REQUIRED");
+  if (company === undefined) throw new UsageError("COMPANY_REQUIRED");
+  const { baseUrl, apiKey } = decionis(io);
+  const outcome = await registerNativeRecordKey({
+    baseUrl,
+    apiKey,
+    fetch: io.fetch,
+    key,
+    installationId,
+    tenant,
+    company,
+  });
+  io.stdout(
+    `${JSON.stringify({ event: "RECORD_KEY_REGISTRATION", kid: key.kid, installation: installationId, ...outcome })}\n`,
+  );
+  return outcome.result === "REGISTERED" ? 0 : 1;
+}
+
 function replaySchema(io: CliProcess, parsed: ParsedArguments): number {
   let schema: string;
   try {
@@ -249,6 +340,9 @@ export async function runEdge(io: CliProcess, argv: readonly string[]): Promise<
         break;
       case "usage-key":
         exit = await usageKey(io, parsed);
+        break;
+      case "record-key":
+        exit = await recordKeyCommand(io, parsed);
         break;
       case "replay-schema":
         exit = replaySchema(io, parsed);

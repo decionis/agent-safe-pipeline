@@ -229,7 +229,9 @@ in production.
 
 What is bound and forwarded, and what each outcome finalizes as, is
 [docs/gateway/http-interception.md](./docs/gateway/http-interception.md); what happens when the
-authority cannot be reached is [docs/gateway/failure-policy.md](./docs/gateway/failure-policy.md);
+authority cannot be reached, gateway-wide or per route, is [docs/gateway/failure-policy.md](./docs/gateway/failure-policy.md)
+(a route that releases money always fails closed); deciding inside your deployment with the edge
+module is [docs/gateway/edge-authority.md](./docs/gateway/edge-authority.md);
 the configuration, one schema for every distribution with the precedence flags, environment, file,
 defaults, is [docs/gateway/configuration.md](./docs/gateway/configuration.md). A route's optional
 `policyId` or `policyVersion` [selects a published Decionis policy](./docs/gateway/routes.md#selecting-a-policy)

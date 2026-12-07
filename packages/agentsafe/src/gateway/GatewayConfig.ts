@@ -20,13 +20,20 @@ import {
   RouteExposureSchema,
   type ExposureDeclaration,
 } from "../exposure/ExposureDeclaration.js";
+import { EdgeConfigLoader, type EdgeConfig } from "../config/EdgeConfigLoader.js";
 import type { SecretName } from "../secrets/SecretStore.js";
 import { HOSTED_DEFAULT_RATE_LIMIT, type RateLimit } from "./RateLimit.js";
 import { PolicyIdSchema, PolicyVersionSchema } from "./PolicySelector.js";
 
 export type GatewayMode = "SHADOW" | "ENFORCEMENT";
 export type FailurePolicy = "FAIL_CLOSED" | "FAIL_OPEN";
-export type AuthorityKind = "LOCAL" | "DECIONIS";
+/**
+ * Who decides. `LOCAL` is the demo authority on loopback; `DECIONIS` asks
+ * Decionis for every decision; `EDGE` decides inside the deployment with the
+ * Decionis edge module and asks Decionis only for what the module hands on
+ * (an escalation, or an intent it cannot decide) (docs/gateway/edge-authority.md).
+ */
+export type AuthorityKind = "LOCAL" | "DECIONIS" | "EDGE";
 export type UnmatchedPolicy = "GOVERN" | "PASSTHROUGH";
 /**
  * What of a governed request the authority receives. `FULL` is the method,
@@ -152,6 +159,13 @@ export interface RouteConfig {
    * governed exactly as before.
    */
   readonly exposure?: ExposureDeclaration;
+  /**
+   * What this route does when the authority cannot be asked, over the
+   * gateway's `authority.failurePolicy`. Absent, the gateway's applies. A
+   * route that releases money always fails closed, and the loader refuses
+   * `FAIL_OPEN` on one.
+   */
+  readonly failurePolicy?: FailurePolicy;
 }
 
 /**
@@ -263,6 +277,8 @@ export interface GatewayConfig {
      * the authority evaluates in shadow only; enforcement needs an owned key.
      */
     readonly provisional: boolean;
+    /** The edge module's settings (`AGENTSAFE_EDGE_*`); present exactly when the kind is `EDGE`. */
+    readonly edge: EdgeConfig | null;
   };
   readonly interception: {
     readonly http: boolean;
@@ -397,9 +413,11 @@ const RouteSchema = z.strictObject({
   policyId: z.string().trim().toLowerCase().pipe(PolicyIdSchema).optional(),
   policyVersion: z.string().trim().pipe(PolicyVersionSchema).optional(),
   exposure: RouteExposureSchema.optional(),
+  failurePolicy: lowerEnum(["failclosed", "failopen"]).optional(),
 });
 
 const AuthoritySchema = z.strictObject({
+  kind: lowerEnum(["local", "decionis", "edge"]).optional(),
   endpoint: z.union([z.literal("local"), url]).optional(),
   mode: lowerEnum(["shadow", "enforcement"]).optional(),
   failurePolicy: lowerEnum(["failclosed", "failopen"]).optional(),
@@ -692,6 +710,7 @@ export const GATEWAY_ENVIRONMENT: readonly string[] = [
   ...Object.values(ENVIRONMENT),
   ...COMMAND_ENVIRONMENT,
   "DECIONIS_API_KEY_FILE",
+  ...EdgeConfigLoader.keys("AGENTSAFE_EDGE"),
   "NODE_ENV",
   "NO_COLOR",
 ];
@@ -769,7 +788,8 @@ function parseAuthority(value: string | undefined, setting: string): AuthorityKi
   const lower = value.trim().toLowerCase();
   if (lower === "local" || lower === "demo") return "LOCAL";
   if (lower === "decionis" || lower === "hosted") return "DECIONIS";
-  throw new GatewayConfigError("CONFIG_INVALID", setting, "local or decionis");
+  if (lower === "edge") return "EDGE";
+  throw new GatewayConfigError("CONFIG_INVALID", setting, "local, decionis or edge");
 }
 
 function parseUnmatched(value: string | undefined, setting: string): UnmatchedPolicy | undefined {
@@ -954,7 +974,12 @@ export class GatewayConfigLoader {
           source: "environment",
           raw: parseAuthority(env[ENVIRONMENT.authority], ENVIRONMENT.authority),
         },
-        { source: "file", raw: authoritySection?.endpoint === "local" ? "LOCAL" : undefined },
+        {
+          source: "file",
+          raw:
+            parseAuthority(authoritySection?.kind, "authority.kind") ??
+            (authoritySection?.endpoint === "local" ? "LOCAL" : undefined),
+        },
         {
           source: apiKeyPresent ? (keyFromCredentials ? "credentials" : "environment") : "file",
           raw: apiKeyPresent || endpointGiven ? "DECIONIS" : undefined,
@@ -988,8 +1013,7 @@ export class GatewayConfigLoader {
     // A workspace an example provisioned without an account holds a key the
     // authority accepts in shadow only; starting it in enforcement would fail
     // every action closed, so the refusal is at start, by name.
-    const provisional =
-      kind === "DECIONIS" && keyFromCredentials && credentials.provisional === true;
+    const provisional = kind !== "LOCAL" && keyFromCredentials && credentials.provisional === true;
     if (provisional && mode === "ENFORCEMENT") {
       throw new GatewayConfigError(
         "CONFIG_INVALID",
@@ -1059,24 +1083,55 @@ export class GatewayConfigLoader {
       ],
       null,
     );
-    if (kind === "DECIONIS" && !apiKeyPresent) {
+    // The edge authority hands escalations, and what it cannot decide, to
+    // Decionis, and fetches its bundles there: it needs the same key and organization.
+    if (kind !== "LOCAL" && !apiKeyPresent) {
       throw new GatewayConfigError(
         "CONFIG_MISSING",
         ENVIRONMENT.apiKey,
         "a Decionis key, or run agentsafe login",
       );
     }
-    if (kind === "DECIONIS" && tenantRaw === null) {
+    if (kind !== "LOCAL" && tenantRaw === null) {
       throw new GatewayConfigError(
         "CONFIG_MISSING",
         ENVIRONMENT.tenantId,
         "the key's organization id",
       );
     }
-    if (kind === "DECIONIS" && !z.string().uuid().safeParse(tenantRaw).success) {
+    if (kind !== "LOCAL" && !z.string().uuid().safeParse(tenantRaw).success) {
       throw new GatewayConfigError("CONFIG_INVALID", ENVIRONMENT.tenantId, "a UUID");
     }
     const tenantId = kind === "LOCAL" ? LOCAL_TENANT_ID : (tenantRaw ?? LOCAL_TENANT_ID);
+    const edge = EdgeConfigLoader.load({
+      prefix: "AGENTSAFE_EDGE",
+      env,
+      enabled: kind === "EDGE",
+      selector: "authority.kind",
+      selected: kind.toLowerCase(),
+      // The bundles are issued to the organization the key belongs to.
+      defaultOrgId: tenantId,
+      // Native records are queued on disk beside the evidence chain.
+      journal: {
+        setting: ENVIRONMENT.evidenceDir,
+        given:
+          (env[ENVIRONMENT.evidenceDir]?.trim() ?? "") !== "" ||
+          file?.evidence?.journalDir !== undefined,
+      },
+      fail: (setting, detail) => {
+        throw new GatewayConfigError("CONFIG_INVALID", setting, detail);
+      },
+    });
+    // Every intent this gateway captures names the key's organization, and the
+    // module refuses a decision about another organization's intent: a bundle
+    // issued to anyone else would hand every decision to Decionis, or block it.
+    if (edge !== null && edge.orgId !== tenantId) {
+      throw new GatewayConfigError(
+        "CONFIG_INVALID",
+        "AGENTSAFE_EDGE_ORG_ID",
+        `the bundles must be issued to ${ENVIRONMENT.tenantId}, the organization every intent names`,
+      );
+    }
     const timeoutMs = resolve(
       "authority.timeoutMs",
       [
@@ -1089,14 +1144,30 @@ export class GatewayConfigLoader {
       DEFAULT_TIMEOUT_MS,
     );
 
-    const routes = (file?.interception?.routes ?? []).map((route): RouteConfig => ({
-      path: route.path,
-      action: route.action,
-      methods: route.methods ?? [...CONSEQUENTIAL_METHODS],
-      ...(route.policyId === undefined ? {} : { policyId: route.policyId }),
-      ...(route.policyVersion === undefined ? {} : { policyVersion: route.policyVersion }),
-      ...(route.exposure === undefined ? {} : { exposure: exposureDeclaration(route.exposure) }),
-    }));
+    const routes = (file?.interception?.routes ?? []).map((route, index): RouteConfig => {
+      const routeFailure = parseFailurePolicy(
+        route.failurePolicy,
+        `interception.routes[${index}].failurePolicy`,
+      );
+      // Money out fails closed on every path: a route that releases money is
+      // never forwarded ungoverned, so failing it open is refused by name.
+      if (route.exposure !== undefined && routeFailure === "FAIL_OPEN") {
+        throw new GatewayConfigError(
+          "CONFIG_INVALID",
+          `interception.routes[${index}].failurePolicy`,
+          "a route that releases money (exposure) always fails closed",
+        );
+      }
+      return {
+        path: route.path,
+        action: route.action,
+        methods: route.methods ?? [...CONSEQUENTIAL_METHODS],
+        ...(route.policyId === undefined ? {} : { policyId: route.policyId }),
+        ...(route.policyVersion === undefined ? {} : { policyVersion: route.policyVersion }),
+        ...(route.exposure === undefined ? {} : { exposure: exposureDeclaration(route.exposure) }),
+        ...(routeFailure === undefined ? {} : { failurePolicy: routeFailure }),
+      };
+    });
     sources["interception.routes"] = file?.interception?.routes === undefined ? "default" : "file";
     const unmatched = resolve<UnmatchedPolicy>(
       "interception.unmatched",
@@ -1317,6 +1388,15 @@ export class GatewayConfigLoader {
         "a gateway that holds the upstream credential and pins subjects refuses what it cannot check",
       );
     }
+    // A hosted gateway runs on Decionis's side, so the edge module, which
+    // decides inside the customer's own deployment, has no place in it.
+    if (hosted && kind === "EDGE") {
+      throw new GatewayConfigError(
+        "CONFIG_INVALID",
+        "authority.kind",
+        "a hosted gateway decides with Decionis; the edge authority runs in your own deployment",
+      );
+    }
     // Hosted enforcement is the tenant's opt-in, and runs only where every
     // control its design asks for is on (design.agentsafe-hosted-shadow.md
     // §14): a process of its own, a Decionis organization, failing closed, a
@@ -1328,6 +1408,9 @@ export class GatewayConfigLoader {
         tenant: hostedTenant,
         kind,
         failurePolicy,
+        routesFailingOpen: routes.flatMap((route, index) =>
+          route.failurePolicy === "FAIL_OPEN" ? [index] : [],
+        ),
         proofRequired,
         credential,
         evidence: file?.evidence?.enabled ?? true,
@@ -1347,7 +1430,10 @@ export class GatewayConfigLoader {
     const escalation = GatewayConfigLoader.escalation(file, env, mode, kind, resolve);
     const holds = GatewayConfigLoader.holds(file, mode, escalation);
     const required: SecretName[] = [];
-    if (kind === "DECIONIS") required.push("DECIONIS_API_KEY");
+    if (kind !== "LOCAL") required.push("DECIONIS_API_KEY");
+    if (edge?.replay.store === "postgres") required.push("AGENTSAFE_EDGE_REPLAY_DATABASE_URL");
+    if (edge?.usage.signing === true) required.push("AGENTSAFE_EDGE_USAGE_SIGNING_KEY");
+    if (edge?.records.mode === "federate") required.push("AGENTSAFE_EDGE_RECORDS_SIGNING_KEY");
     if (credential !== null) required.push("DOWNSTREAM_CREDENTIAL");
     if (gatewayToken !== null) required.push(GATEWAY_TOKEN_SECRET);
     if (acceptance !== null) required.push(ACCEPTANCE_KEY_SECRET, ACCEPTANCE_TOKEN_SECRET);
@@ -1450,6 +1536,7 @@ export class GatewayConfigLoader {
         timeoutMs,
         allowInsecureLoopback,
         provisional,
+        edge,
       },
       boundary: {
         id: resolve<string | null>(
@@ -1901,6 +1988,8 @@ export class GatewayConfigLoader {
     readonly tenant: string | null;
     readonly kind: AuthorityKind;
     readonly failurePolicy: FailurePolicy;
+    /** The routes whose own failure policy is `FAIL_OPEN`, by index. */
+    readonly routesFailingOpen: readonly number[];
     readonly proofRequired: boolean;
     readonly credential: { readonly header: string; readonly file: string } | null;
     readonly evidence: boolean;
@@ -1931,6 +2020,14 @@ export class GatewayConfigLoader {
         "CONFIG_INVALID",
         "authority.failurePolicy",
         "a hosted gateway enforces fail-closed",
+      );
+    }
+    const open = facts.routesFailingOpen[0];
+    if (open !== undefined) {
+      throw new GatewayConfigError(
+        "CONFIG_INVALID",
+        `interception.routes[${open}].failurePolicy`,
+        "a hosted gateway enforces fail-closed, on every route",
       );
     }
     if (!facts.proofRequired) {

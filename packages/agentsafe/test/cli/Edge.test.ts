@@ -1,7 +1,9 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it, vi } from "vitest";
 import { EDGE_COMMANDS, runEdge } from "../../src/cli/Edge.js";
+import { nativeRecordKey } from "../../src/edge/NativeRecord.js";
 import { readUsageReport } from "../../src/edge/UsageReport.js";
+import { RECORD_KEY_PEM } from "../support/EdgeRecords.js";
 import { fakeProcess } from "../support/GatewayHarness.js";
 import { repositoryPath } from "../support/RepositoryRoot.js";
 import {
@@ -573,5 +575,166 @@ describe("agentsafe edge usage-key and replay-schema", () => {
         commands: [...EDGE_COMMANDS],
       });
     }
+  });
+});
+
+describe("agentsafe edge record-key", () => {
+  const recordFiles = (): Record<string, string> => ({ "/work/records.pem": RECORD_KEY_PEM });
+  const key = nativeRecordKey(RECORD_KEY_PEM);
+
+  it("prints the kid, the public JWK and both registration bodies, offline", async () => {
+    const io = fakeProcess({
+      files: recordFiles(),
+      env: {
+        EXECUTOR_EDGE_RECORDS_SIGNING_KEY_FILE: "/work/records.pem",
+        EXECUTOR_EDGE_INSTALLATION_ID: "branch-7.executor-0",
+        EXECUTOR_EDGE_RECORDS_TENANT: "tenant-1",
+        EXECUTOR_EDGE_RECORDS_COMPANY: "company-1",
+      },
+    });
+    await runEdge(io, ["record-key"]);
+    expect(io.exits).toEqual([0]);
+    const claim = { platform: "edge", tenant: "tenant-1", company: "company-1" };
+    expect(lastJson(io.out)).toEqual({
+      kid: key.kid,
+      public_jwk: key.publicJwk,
+      installation: "branch-7.executor-0",
+      registration: { installation: claim, key: { ...claim, public_jwk: key.publicJwk } },
+    });
+    const named = fakeProcess({ files: recordFiles() });
+    await runEdge(named, ["record-key", "--key", "/work/records.pem", "--key-id", "records-1"]);
+    expect(lastJson(named.out)).toMatchObject({
+      kid: "records-1",
+      installation: "<installation id>",
+    });
+  });
+
+  it("reads a gateway's variables when the executor's are absent", async () => {
+    const io = fakeProcess({
+      files: recordFiles(),
+      env: {
+        AGENTSAFE_EDGE_RECORDS_SIGNING_KEY_FILE: "/work/records.pem",
+        AGENTSAFE_EDGE_RECORDS_KEY_ID: "gateway-records-1",
+        AGENTSAFE_EDGE_INSTALLATION_ID: "branch-7.gateway-0",
+        AGENTSAFE_EDGE_RECORDS_TENANT: "tenant-2",
+        AGENTSAFE_EDGE_RECORDS_COMPANY: "company-2",
+      },
+    });
+    await runEdge(io, ["record-key"]);
+    expect(io.exits).toEqual([0]);
+    expect(lastJson(io.out)).toMatchObject({
+      kid: "gateway-records-1",
+      public_jwk: { ...key.publicJwk, kid: "gateway-records-1" },
+      installation: "branch-7.gateway-0",
+      registration: {
+        installation: { platform: "edge", tenant: "tenant-2", company: "company-2" },
+      },
+    });
+  });
+
+  it("registers the installation as an edge installation, then its key, with the operator's key", async () => {
+    const calls: { method: string; url: string; body: unknown; authorization: string }[] = [];
+
+    const fetch = (async (url: string, init: RequestInit) => {
+      calls.push({
+        method: init.method ?? "GET",
+        url,
+        body: JSON.parse(String(init.body)),
+        authorization: (init.headers as Record<string, string>)["authorization"] ?? "",
+      });
+      // The installation first, then its key: both new.
+      return calls.length === 1
+        ? Response.json({ installation: {} }, { status: 201 })
+        : Response.json({ key: {} }, { status: 201 });
+    }) as typeof globalThis.fetch;
+    const io = fakeProcess({
+      files: recordFiles(),
+      env: {
+        DECIONIS_API_URL: "https://api.decionis.example/",
+        DECIONIS_API_KEY: "synthetic-operator-key",
+      },
+      fetch,
+    });
+    await runEdge(io, [
+      "record-key",
+      "--register",
+      "--key=/work/records.pem",
+      "--installation=branch-7.executor-0",
+      "--tenant=tenant-1",
+      "--company=company-1",
+    ]);
+    expect(io.exits).toEqual([0]);
+    expect(calls.map(({ method, url }) => `${method} ${url}`)).toEqual([
+      "PUT https://api.decionis.example/v1/native/installations/branch-7.executor-0",
+      "POST https://api.decionis.example/v1/native/installations/branch-7.executor-0/keys",
+    ]);
+    expect(calls.every((call) => call.authorization === "Bearer synthetic-operator-key")).toBe(
+      true,
+    );
+    expect(calls[0]?.body).toEqual({ platform: "edge", tenant: "tenant-1", company: "company-1" });
+    expect(calls[1]?.body).toEqual({
+      platform: "edge",
+      tenant: "tenant-1",
+      company: "company-1",
+      public_jwk: key.publicJwk,
+    });
+    expect(JSON.stringify(calls[1]?.body)).not.toContain('"d"');
+    expect(lastJson(io.out)).toEqual({
+      event: "RECORD_KEY_REGISTRATION",
+      kid: key.kid,
+      installation: "branch-7.executor-0",
+      result: "REGISTERED",
+      installation_created: true,
+    });
+  });
+
+  it("stops at the step Decionis refused, with its code", async () => {
+    const fetch = (async () =>
+      Response.json(
+        { error: "INSTALLATION_MISMATCH" },
+        { status: 409 },
+      )) as typeof globalThis.fetch;
+    const io = fakeProcess({
+      files: recordFiles(),
+      env: {
+        DECIONIS_API_URL: "https://api.decionis.example",
+        DECIONIS_API_KEY: "synthetic-operator-key",
+        EXECUTOR_EDGE_RECORDS_SIGNING_KEY_FILE: "/work/records.pem",
+        EXECUTOR_EDGE_INSTALLATION_ID: "branch-7.executor-0",
+        EXECUTOR_EDGE_RECORDS_TENANT: "tenant-1",
+        EXECUTOR_EDGE_RECORDS_COMPANY: "company-1",
+      },
+      fetch,
+    });
+    await runEdge(io, ["record-key", "--register"]);
+    expect(io.exits).toEqual([1]);
+    expect(lastJson(io.out)).toMatchObject({
+      result: "FAILED",
+      step: "INSTALLATION",
+      code: "INSTALLATION_MISMATCH",
+    });
+  });
+
+  it("needs an installation Decionis accepts, a tenant and a company to register", async () => {
+    const env = {
+      EXECUTOR_EDGE_RECORDS_SIGNING_KEY_FILE: "/work/records.pem",
+      DECIONIS_API_URL: "https://api.decionis.example",
+      DECIONIS_API_KEY: "synthetic-operator-key",
+    };
+    const cases: [string[], string][] = [
+      [[], "INSTALLATION_REQUIRED"],
+      [["--installation=inst:colon"], "INSTALLATION_INVALID"],
+      [["--installation=branch-7"], "TENANT_REQUIRED"],
+      [["--installation=branch-7", "--tenant=t"], "COMPANY_REQUIRED"],
+    ];
+    for (const [extra, code] of cases) {
+      const io = fakeProcess({ files: recordFiles(), env });
+      await runEdge(io, ["record-key", "--register", ...extra]);
+      expect(io.exits, code).toEqual([2]);
+      expect(lastJson(io.err)).toEqual({ event: "EDGE_USAGE_ERROR", code });
+    }
+    const keyless = fakeProcess();
+    await runEdge(keyless, ["record-key"]);
+    expect(lastJson(keyless.err)).toEqual({ event: "EDGE_USAGE_ERROR", code: "KEY_REQUIRED" });
   });
 });

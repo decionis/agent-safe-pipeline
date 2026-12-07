@@ -398,6 +398,9 @@ describe.skipIf(!available)(
           kid: "decionis-policy-bundle-test-1",
           jti: "edge-host-1",
           evaluation_digest: expect.stringMatching(/^sha256:[0-9a-f]{64}$/),
+          // The digest the module checked the bundle against, as the signed claim states it.
+          bundle_digest: expect.stringMatching(/^sha256:[0-9a-f]{64}$/),
+          action_type: captured.intent.action,
         });
         const text = JSON.stringify(records);
         expect(text).not.toContain("synthetic-beneficiary-77");

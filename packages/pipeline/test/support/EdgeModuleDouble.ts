@@ -14,6 +14,8 @@ export interface DoubleClaims {
   readonly aud: string;
   readonly nbf: string;
   readonly exp: string;
+  /** The signed bundle's digest claim, as Decionis issues it; absent in most doubles. */
+  readonly bundle_digest?: string;
 }
 
 export interface DoubleBehaviour {

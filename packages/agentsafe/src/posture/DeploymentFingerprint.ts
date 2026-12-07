@@ -121,7 +121,7 @@ export function deploymentFingerprint(
         path: row.path,
         action: row.action,
         mode: governed ? config.authority.mode : row.disposition,
-        failure_policy: governed ? config.authority.failurePolicy : null,
+        failure_policy: governed ? (row.failurePolicy ?? config.authority.failurePolicy) : null,
       };
     }),
     principals: {

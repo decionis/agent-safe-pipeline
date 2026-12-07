@@ -44,6 +44,36 @@ never a default, never inferred, and never chosen by the gateway on its own. A g
 forwarded ungoverned traffic has evidence of every such request, which is the least an incident
 review will want.
 
+## Per route
+
+A route may set its own failure policy, over the gateway's:
+
+```yaml
+authority:
+  failurePolicy: failClosed # the gateway's default
+interception:
+  routes:
+    - path: /search/reindex
+      action: search.reindex
+      failurePolicy: failOpen # this route alone forwards ungoverned when the authority is down
+    - path: /orders
+      action: order.create # no failurePolicy: the gateway's applies
+```
+
+The route's setting wins for requests it governs. Every other request, a profile operation or a
+derived `http.*` action included, uses the gateway's. The deployment fingerprint reports each
+governed row's policy.
+
+Two rules hold whatever a route says:
+
+- **Money out always fails closed.** A route with `exposure` releases money, and is never forwarded
+  ungoverned, even under a gateway-wide `failOpen`. `failurePolicy: failOpen` on such a route is
+  refused at start (`interception.routes[i].failurePolicy`). The ledger's own failure policy,
+  `exposure.failurePolicy`, is a separate setting for when the exposure ledger cannot be asked
+  ([cumulative limits](./exposure.md)).
+- **A hosted gateway that enforces fails closed on every route.** A tenant entry whose route says
+  `failOpen` is refused.
+
 ## What is not a failure
 
 A `BLOCK` is the authority's answer, and so is an `ESCALATE`; neither is a failure. A grant the

@@ -10,6 +10,12 @@ export interface LoadedBundle extends BundleValidity {
   readonly policyVersion: string;
   readonly kid: string;
   readonly expiresAt: string;
+  /**
+   * The signed `bundle_digest` claim (sha256 of the bundle Decionis issued),
+   * read from the payload the module just verified; null when the bundle
+   * carries none in that form.
+   */
+  readonly bundleDigest: string | null;
 }
 
 /**
@@ -29,6 +35,12 @@ export type EdgeBundleEvent =
       readonly code: string;
       readonly failures: number;
       readonly retry_ms: number;
+      /**
+       * With `EDGE_BUNDLE_ABI_UNSUPPORTED` only: the oldest module ABI that
+       * reads the organisation's active bundle. This module keeps its last
+       * good bundle until that bundle expires.
+       */
+      readonly required_abi?: number;
     }
   | {
       readonly event: "EDGE_BUNDLE_EXPIRED";
@@ -80,6 +92,8 @@ export class EdgeBundleManager {
   private failures = 0;
   private timer: ReturnType<typeof setTimeout> | null = null;
   private inflight: Promise<string | null> | null = null;
+  /** The ABI Decionis said the active bundle needs, from the last refused fetch. */
+  private requiredAbi: number | null = null;
   private stopped = false;
   private readonly clock: () => number;
   private readonly policy: RefreshPolicy;
@@ -150,6 +164,7 @@ export class EdgeBundleManager {
         code: failure,
         failures: this.failures,
         retry_ms: delay,
+        ...(this.requiredAbi === null ? {} : { required_abi: this.requiredAbi }),
       });
     }
     this.timer = setTimeout(() => void this.tick(), delay);
@@ -159,7 +174,11 @@ export class EdgeBundleManager {
   /** One fetch and load. Null when the loaded bundle is current; otherwise the failure's code. */
   private async attempt(): Promise<string | null> {
     const read = await this.options.source.read();
-    if (!read.ok) return this.failed(read.code);
+    this.requiredAbi = null;
+    if (!read.ok) {
+      if (read.requiredAbi !== undefined) this.requiredAbi = read.requiredAbi;
+      return this.failed(read.code);
+    }
     if (this.loaded?.signedBundle === read.signedBundle) {
       this.failures = 0;
       return null;
@@ -191,6 +210,7 @@ export class EdgeBundleManager {
       notBeforeMs: Date.parse(result.not_before),
       expiresAtMs: Date.parse(result.expires_at),
       expiresAt: new Date(Date.parse(result.expires_at)).toISOString(),
+      bundleDigest: EdgeBundleManager.digestClaim(read.signedBundle),
       signedBundle: read.signedBundle,
     };
     if (previous !== null) this.options.module.unloadBundle(previous.handle);
@@ -215,6 +235,25 @@ export class EdgeBundleManager {
       this.options.onEvent?.(event);
     } catch {
       // Reporting never changes which bundle is loaded.
+    }
+  }
+
+  /**
+   * The `bundle_digest` claim of a compact JWS the module has verified: the
+   * payload segment is the bytes its signature covers, so the claim is
+   * Decionis's own. Anything not a `sha256:` digest there is null.
+   */
+  private static digestClaim(signedBundle: string): string | null {
+    const payload = signedBundle.split(".")[1];
+    if (payload === undefined) return null;
+    try {
+      const claims = JSON.parse(Buffer.from(payload, "base64url").toString("utf8")) as {
+        readonly bundle_digest?: unknown;
+      } | null;
+      const digest = claims?.bundle_digest;
+      return typeof digest === "string" && /^sha256:[0-9a-f]{64}$/.test(digest) ? digest : null;
+    } catch {
+      return null;
     }
   }
 

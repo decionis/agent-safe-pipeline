@@ -1,3 +1,4 @@
+import { EdgeRecordMetrics } from "./EdgeRecordMetrics.js";
 import type { SecurityEvent } from "./SecurityEvents.js";
 
 export type LabelValues = Readonly<Record<string, string>>;
@@ -126,6 +127,8 @@ export interface ExecutorMetrics {
   readonly clockSkew: Gauge;
   readonly edgeLicenceWarnings: Gauge;
   readonly edgeUsageReports: Counter;
+  readonly edgeRecords: Counter;
+  readonly edgeRecordsBacklog: Gauge;
   observe(event: SecurityEvent): void;
 }
 
@@ -227,8 +230,11 @@ export function executorMetrics(registry: Metrics = new Metrics()): ExecutorMetr
       ["result"],
     ),
   };
+  const edgeRecords = new EdgeRecordMetrics(registry);
   return {
     ...metrics,
+    edgeRecords: edgeRecords.records,
+    edgeRecordsBacklog: edgeRecords.backlog,
     observe: (event) => {
       switch (event.event) {
         case "AUTH_FAILED":
@@ -267,6 +273,9 @@ export function executorMetrics(registry: Metrics = new Metrics()): ExecutorMetr
           return metrics.edgeUsageReports.inc({ result: "DELIVERED" });
         case "EDGE_USAGE_REPORT_FAILED":
           return metrics.edgeUsageReports.inc({ result: event.code });
+        case "EDGE_RECORDS_FEDERATED":
+        case "EDGE_RECORDS_FEDERATION_FAILED":
+          return edgeRecords.observe(event);
         default:
           return undefined;
       }

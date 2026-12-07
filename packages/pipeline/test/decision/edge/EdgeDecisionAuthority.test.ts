@@ -269,11 +269,13 @@ describe("EdgeDecisionAuthority", () => {
         mode: "ENFORCEMENT",
         intent_id: captured.intent.intentId,
         intent_hash: captured.intentHash,
+        action_type: "payment.allow",
         decision_id: decision.decisionId,
         verdict: "ALLOW",
         reason_codes: ["POLICY_ALLOW"],
         policy_version: "policy-2026.10",
         bundle_id: "bundle-1",
+        bundle_digest: null,
         kid: "decionis-policy-bundle-test-v1",
         jti: "jti-1",
         evaluation_digest: `sha256:${"e".repeat(64)}`,
@@ -284,6 +286,20 @@ describe("EdgeDecisionAuthority", () => {
     expect(line).not.toContain(SECRET_PARAMETER);
     expect(line).not.toContain("125000");
     expect(line).not.toContain("GBP");
+  });
+
+  it("names the signed bundle's digest claim on the decision, and nothing that is not a digest", async () => {
+    const digest = `sha256:${"d".repeat(64)}`;
+    const signed = await setup({
+      read: { ok: true, signedBundle: signedBundle(claimsNow({ bundle_digest: digest })) },
+    });
+    await signed.authority.evaluate(intent("payment.allow"));
+    expect(signed.records[0]).toMatchObject({ event: "EDGE_DECISION", bundle_digest: digest });
+    const odd = await setup({
+      read: { ok: true, signedBundle: signedBundle(claimsNow({ bundle_digest: "md5:abc" })) },
+    });
+    await odd.authority.evaluate(intent("payment.allow"));
+    expect(odd.records[0]).toMatchObject({ event: "EDGE_DECISION", bundle_digest: null });
   });
 
   it("makes no decision it cannot record", async () => {

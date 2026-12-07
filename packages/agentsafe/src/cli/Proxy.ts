@@ -62,7 +62,7 @@ export function resolveGateway(io: CliProcess, parsed: ParsedArguments): Resolve
   });
   const keyFromLogin =
     credentials !== null &&
-    config.authority.kind === "DECIONIS" &&
+    config.authority.kind !== "LOCAL" &&
     io.env["DECIONIS_API_KEY"] === undefined &&
     io.env["DECIONIS_API_KEY_FILE"] === undefined;
   const env = keyFromLogin ? { ...io.env, DECIONIS_API_KEY: credentials.apiKey } : io.env;

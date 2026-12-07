@@ -43,6 +43,7 @@ The hosted tenant registry uses the same route schema.
 
 | Setting                   | Meaning                                                                                   |
 | ------------------------- | ----------------------------------------------------------------------------------------- |
+| `authority.kind`          | `decionis`, `local` or `edge`; see [the gateway at the edge](./edge-authority.md)         |
 | `authority.endpoint`      | `https://api.decionis.com` by default; `local` selects the demo authority explicitly      |
 | `authority.mode`          | `shadow` (default with a Decionis key) or `enforcement` (default with the demo authority) |
 | `authority.failurePolicy` | `failClosed` (default) or `failOpen`; see [failure policy](./failure-policy.md)           |
@@ -52,6 +53,13 @@ The hosted tenant registry uses the same route schema.
 The section may also be spelled `decionis:`; both name the same settings, and giving both is
 refused. The Decionis key itself never goes in the file: `DECIONIS_API_KEY`, `DECIONIS_API_KEY_FILE`
 (the only form accepted in production), or `agentsafe login`.
+
+`authority.kind` is otherwise inferred: `local` from `authority.endpoint: local`, `decionis` from a
+key. `edge` is only ever chosen by name, and needs the key, the organization and
+`AGENTSAFE_EDGE_WASM_PATH`. It decides with the Decionis edge module in this process and asks
+Decionis only for an escalation or an intent the module cannot decide. A route may override
+`authority.failurePolicy` ([per route](./failure-policy.md#per-route)), except that a route that
+releases money always fails closed.
 
 Without a key and without `authority.endpoint`, the gateway runs the demo authority: the loopback
 double of the Decionis routes from `@decionis/agent-safe-pipeline/testing`, with a synthetic policy,

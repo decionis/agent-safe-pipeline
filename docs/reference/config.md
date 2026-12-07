@@ -28,6 +28,7 @@ gateway:
   environment: "local" # downstream_target.environment; "production" under NODE_ENV=production
 
 authority: # or `decionis:`; not both
+  kind: decionis # decionis | local | edge; inferred when unset (docs/gateway/edge-authority.md)
   endpoint: "https://api.decionis.com" # or "local" for the demo authority
   mode: shadow # shadow | enforcement
   failurePolicy: failClosed # failClosed | failOpen
@@ -51,6 +52,7 @@ interception:
     - path: /payments/**
       action: payment.create
       methods: [POST] # default: POST, PUT, PATCH, DELETE
+      failurePolicy: failClosed # optional, over authority.failurePolicy; never failOpen with exposure
 
 containment: # optional: what this deployment says the agent zone must not reach directly
   targets: [] # "name=host:port", at most 64; nothing dials them, they are in the fingerprint

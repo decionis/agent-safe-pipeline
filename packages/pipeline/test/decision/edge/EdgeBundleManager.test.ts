@@ -134,6 +134,33 @@ describe("EdgeBundleManager", () => {
     expect(bundles.current(START)?.bundleId).toBe("bundle-1");
   });
 
+  it("keeps the last good bundle when Decionis says the module is too old, and reports the ABI it needs", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"] });
+    vi.setSystemTime(START);
+    const source = new ScriptedSource([
+      bundle(),
+      { ok: false, code: "EDGE_BUNDLE_ABI_UNSUPPORTED", requiredAbi: 12 },
+      { ok: false, code: "BUNDLE_HTTP_503" },
+    ]);
+    const { bundles, events } = manager(source);
+    await bundles.start();
+    expect(bundles.current(Date.now())?.bundleId).toBe("bundle-1");
+    await vi.advanceTimersByTimeAsync(3_600_000);
+    expect(events.at(-1)).toEqual({
+      event: "EDGE_BUNDLE_REFRESH_FAILED",
+      code: "EDGE_BUNDLE_ABI_UNSUPPORTED",
+      failures: 1,
+      retry_ms: expect.any(Number) as number,
+      required_abi: 12,
+    });
+    expect(bundles.current(Date.now())?.bundleId).toBe("bundle-1");
+    // A later failure of another kind does not repeat a stale required ABI.
+    await vi.advanceTimersByTimeAsync((events.at(-1) as { retry_ms: number }).retry_ms);
+    expect(events.at(-1)).toMatchObject({ code: "BUNDLE_HTTP_503" });
+    expect(events.at(-1)).not.toHaveProperty("required_abi");
+    bundles.stop();
+  });
+
   it("reports a refusal code it cannot vouch for generically", async () => {
     const { bundles } = manager(new ScriptedSource([bundle()]), {
       behaviour: { load: () => ({ ok: false, error: { code: "Weird Code: with spaces" } }) },
@@ -342,6 +369,65 @@ describe("UrlBundleSource", () => {
     for (const [answer, code] of answers) {
       const read = await source(answer as unknown as typeof fetch).read();
       expect(read).toEqual({ ok: false, code });
+      expect(JSON.stringify(read)).not.toContain(API_KEY);
+    }
+  });
+
+  it("names the module's ABI, so Decionis refuses a bundle the module cannot read", async () => {
+    const jws = signedBundle(doubleClaims());
+    const fetchImpl = vi.fn(async () => new Response(JSON.stringify({ signed_bundle: jws })));
+    await new UrlBundleSource({
+      baseUrl: "https://authority.decionis.example",
+      apiKey: API_KEY,
+      fetch: fetchImpl as unknown as typeof fetch,
+      abi: 12,
+    }).read();
+    const [url] = fetchImpl.mock.calls[0] as unknown as [string];
+    expect(url).toBe("https://authority.decionis.example/v1/edge/policy-bundles/current?abi=12");
+    for (const abi of [0, 1001, 3.5, Number.NaN]) {
+      expect(
+        () =>
+          new UrlBundleSource({
+            baseUrl: "https://authority.decionis.example",
+            apiKey: API_KEY,
+            abi,
+          }),
+      ).toThrow("EDGE_MODULE_ABI_INVALID");
+    }
+  });
+
+  it("reads Decionis's ABI refusal as a code and the ABI it needs, and nothing else of the body", async () => {
+    const refusal = (body: unknown) => async () =>
+      new Response(typeof body === "string" ? body : JSON.stringify(body), { status: 409 });
+    const cases: [() => Promise<Response>, BundleRead][] = [
+      [
+        refusal({
+          error: "POLICY_BUNDLE_ABI_UNSUPPORTED",
+          required_abi: 12,
+          module_abi: 3,
+          message: `needs ABI 12 ${API_KEY}`,
+        }),
+        { ok: false, code: "EDGE_BUNDLE_ABI_UNSUPPORTED", requiredAbi: 12 },
+      ],
+      // Any other 409, or an ABI refusal whose required ABI is not a sane integer, is its status.
+      [
+        refusal({ error: "POLICY_BUNDLE_VALIDITY_WINDOW_EMPTY" }),
+        { ok: false, code: "BUNDLE_HTTP_409" },
+      ],
+      [
+        refusal({ error: "POLICY_BUNDLE_ABI_UNSUPPORTED", required_abi: "12" }),
+        { ok: false, code: "BUNDLE_HTTP_409" },
+      ],
+      [
+        refusal({ error: "POLICY_BUNDLE_ABI_UNSUPPORTED", required_abi: 1e9 }),
+        { ok: false, code: "BUNDLE_HTTP_409" },
+      ],
+      [refusal("not json"), { ok: false, code: "BUNDLE_HTTP_409" }],
+      [refusal("x".repeat(5 * 1024)), { ok: false, code: "BUNDLE_HTTP_409" }],
+    ];
+    for (const [answer, expected] of cases) {
+      const read = await source(answer as unknown as typeof fetch).read();
+      expect(read).toEqual(expected);
       expect(JSON.stringify(read)).not.toContain(API_KEY);
     }
   });

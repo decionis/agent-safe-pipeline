@@ -32,7 +32,7 @@ serve`) reads its own, larger set, listed in the [package README](../../packages
 | `AGENTSAFE_UPSTREAM_TIMEOUT_MS`        | `gateway.upstreamTimeoutMs`                        | budget for one forward; under `agentsafe host`, a tenant's own `upstreamTimeoutMs` replaces it                                                                                                                                                                                                                                                         |
 | `AGENTSAFE_UPSTREAM_SYSTEM`            | `gateway.system`                                   | `downstream_target.system`                                                                                                                                                                                                                                                                                                                             |
 | `AGENTSAFE_ENVIRONMENT`                | `gateway.environment`                              | `downstream_target.environment`                                                                                                                                                                                                                                                                                                                        |
-| `AGENTSAFE_AUTHORITY`                  | `authority.endpoint: local`                        | `local` or `decionis`                                                                                                                                                                                                                                                                                                                                  |
+| `AGENTSAFE_AUTHORITY`                  | `authority.kind`                                   | `local`, `decionis` or `edge` ([the gateway at the edge](../gateway/edge-authority.md))                                                                                                                                                                                                                                                                |
 | `AGENTSAFE_MODE`                       | `authority.mode`                                   | `shadow` or `enforcement`                                                                                                                                                                                                                                                                                                                              |
 | `DECIONIS_MODE`                        | `authority.mode`                                   | the same, as `createGate` already reads it                                                                                                                                                                                                                                                                                                             |
 | `AGENTSAFE_FAILURE_POLICY`             | `authority.failurePolicy`                          | `failClosed` or `failOpen`                                                                                                                                                                                                                                                                                                                             |
@@ -90,6 +90,36 @@ serve`) reads its own, larger set, listed in the [package README](../../packages
 | `DECIONIS_ALLOW_INSECURE_LOOPBACK` | `authority.allowInsecureLoopback` | a plain-http authority on loopback                  |
 
 These are the same variables `createGate` and the trusted executor read, with the same meanings.
+
+## Edge
+
+Read only with `AGENTSAFE_AUTHORITY=edge` (or `authority.kind: edge`), and refused without it. They
+are the executor's `EXECUTOR_EDGE_*` settings under the gateway's prefix; see
+[the gateway at the edge](../gateway/edge-authority.md).
+
+| Variable                                      | File key | Meaning                                                                                    |
+| --------------------------------------------- | -------- | ------------------------------------------------------------------------------------------ |
+| `AGENTSAFE_EDGE_WASM_PATH`                    | —        | the Decionis edge module, an absolute path; required                                       |
+| `AGENTSAFE_EDGE_ORG_ID`                       | —        | the organization the bundles are issued to; `DECIONIS_TENANT_ID` by default, and only that |
+| `AGENTSAFE_EDGE_BUNDLE_SOURCE`                | —        | `url` (default) or `file`                                                                  |
+| `AGENTSAFE_EDGE_BUNDLE_FILE`                  | —        | `file` only: the signed bundle an operator placed                                          |
+| `AGENTSAFE_EDGE_REFRESH_SECONDS`              | —        | routine bundle refresh, 60 to 86400, 3600 by default                                       |
+| `AGENTSAFE_EDGE_ON_UNAVAILABLE`               | —        | `hosted` (default) or `block`: an intent the module cannot decide                          |
+| `AGENTSAFE_EDGE_REPLAY_STORE`                 | —        | `memory` (default) or `postgres`: where single use is held                                 |
+| `AGENTSAFE_EDGE_SINGLE_REPLICA`               | —        | `true`: required with `memory`                                                             |
+| `AGENTSAFE_EDGE_REPLAY_DATABASE_URL`, `_FILE` | —        | `postgres` only: the connection string; secret                                             |
+| `AGENTSAFE_EDGE_REPLAY_TABLE`                 | —        | `postgres` only: the claims table, `agentsafe_edge_replay` by default                      |
+| `AGENTSAFE_EDGE_INSTALLATION_ID`              | —        | the installation a usage report and the native records name; required with `federate`      |
+| `AGENTSAFE_EDGE_USAGE_SIGNING_KEY`, `_FILE`   | —        | Ed25519 PKCS#8 key usage reports are signed with; secret                                   |
+| `AGENTSAFE_EDGE_USAGE_KEY_ID`                 | —        | the `kid` that key is registered under                                                     |
+| `AGENTSAFE_EDGE_USAGE_REPORT_DIR`             | —        | `file` only: where signed usage reports are written                                        |
+| `AGENTSAFE_EDGE_RECORDS`                      | —        | `off` (default) or `federate`: each decision as a signed native record sent to Decionis    |
+| `AGENTSAFE_EDGE_RECORDS_TENANT`, `_COMPANY`   | —        | `federate` only: the tenant and company the installation is registered with                |
+| `AGENTSAFE_EDGE_RECORDS_SIGNING_KEY`, `_FILE` | —        | `federate` only: Ed25519 PKCS#8 key records are signed with; secret                        |
+| `AGENTSAFE_EDGE_RECORDS_KEY_ID`               | —        | `federate` only: the `kid` that key is registered under; derived from the key when absent  |
+| `AGENTSAFE_EDGE_RECORDS_INTERVAL_SECONDS`     | —        | `federate` only: how often the queue is sent, 10 to 3600, 60 by default                    |
+| `AGENTSAFE_EDGE_ENTITLEMENT_FILE`             | —        | `file` only: the signed entitlement; with the key set                                      |
+| `AGENTSAFE_EDGE_JWKS_FILE`                    | —        | `file` only: the pinned Decionis key set; with the entitlement                             |
 
 ## Presence
 

@@ -32,11 +32,15 @@ export type EdgeDecisionRecord =
       readonly mode: DecisionEvaluationMode;
       readonly intent_id: string;
       readonly intent_hash: string;
+      /** The intent's action, an identifier such as `payment.create`; never a parameter. */
+      readonly action_type: string;
       readonly decision_id: string;
       readonly verdict: DecisionVerdict;
       readonly reason_codes: readonly string[];
       readonly policy_version: string;
       readonly bundle_id: string;
+      /** The signed bundle's `bundle_digest` claim; null when it carries none. */
+      readonly bundle_digest: string | null;
       readonly kid: string;
       readonly jti: string;
       readonly evaluation_digest: string;
@@ -178,11 +182,13 @@ export class EdgeDecisionAuthority implements DecisionAuthority {
         mode: this.evaluationMode,
         intent_id: captured.intent.intentId,
         intent_hash: captured.intentHash,
+        action_type: captured.intent.action,
         decision_id: decisionId,
         verdict: result.verdict,
         reason_codes: [...result.reason_codes],
         policy_version: result.policy_version,
         bundle_id: result.bundle.bundle_id,
+        bundle_digest: bundle.bundleDigest,
         kid: result.bundle.kid,
         jti: result.bundle.jti,
         evaluation_digest: result.evaluation_digest,
