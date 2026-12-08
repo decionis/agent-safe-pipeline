@@ -1,4 +1,5 @@
 import { readFileSync } from "node:fs";
+import type { EdgeEngine } from "./EdgeEngine.js";
 
 /**
  * The module ABIs this host speaks. ABI 3 added `decide` to ABI 2's bundle
@@ -75,7 +76,7 @@ const FUNCTIONS = [
  * longer be trusted, so every later call refuses rather than answering from
  * it.
  */
-export class EdgeModule {
+export class EdgeModule implements EdgeEngine {
   private faulted = false;
   private readonly encoder = new TextEncoder();
   private readonly decoder = new TextDecoder("utf-8", { fatal: true });

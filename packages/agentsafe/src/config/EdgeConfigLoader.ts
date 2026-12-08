@@ -14,9 +14,21 @@ export type EdgeRecordsConfig =
       readonly intervalSeconds: number;
     };
 
+/**
+ * What decides at the edge. `agentsafe` (the default): AgentSafe's own host
+ * of the module file named by `*_WASM_PATH`. `kernel`: `@decionis/policy-kernel`,
+ * which brings its own module (ABI 12) and its own pinned keys.
+ */
+export type EdgeEngineName = "agentsafe" | "kernel";
+
 /** The edge evaluator's settings; present exactly when the authority decides at the edge. */
 export interface EdgeConfig {
-  /** The module file (ABI 3 to 12); the process refuses to start without a valid one. */
+  /** What decides: AgentSafe's own host (the default) or `@decionis/policy-kernel`. */
+  readonly engine: EdgeEngineName;
+  /**
+   * The module file (ABI 3 to 12) for the `agentsafe` engine; the process
+   * refuses to start without a valid one. Empty for the `kernel` engine.
+   */
   readonly wasmPath: string;
   /** The Decionis organisation the bundles are issued to (their audience). */
   readonly orgId: string;
@@ -74,6 +86,7 @@ const RECORDS_SUFFIXES = [
 ] as const;
 
 const SUFFIXES = [
+  "ENGINE",
   "WASM_PATH",
   "ORG_ID",
   "BUNDLE_SOURCE",
@@ -114,6 +127,7 @@ const nativeLabel = z
 
 /** Each variable's shape; the secrets are located here and read elsewhere, so they have none. */
 const SHAPES = {
+  ENGINE: z.enum(["agentsafe", "kernel"]),
   WASM_PATH: absolutePath,
   ORG_ID: identifier,
   BUNDLE_SOURCE: z.enum(["url", "file"]),
@@ -180,8 +194,13 @@ export class EdgeConfigLoader {
     }
     const values = EdgeConfigLoader.values(prefix, env, fail);
     const orgId = values.ORG_ID ?? source.defaultOrgId ?? undefined;
+    // The kernel brings its own module; a module file beside it is a contradiction.
+    const engine = values.ENGINE ?? "agentsafe";
+    if (engine === "kernel" && values.WASM_PATH !== undefined) {
+      fail(name("WASM_PATH"), `only with ${name("ENGINE")}=agentsafe`);
+    }
     const missing = [
-      ...(values.WASM_PATH === undefined ? [name("WASM_PATH")] : []),
+      ...(engine === "agentsafe" && values.WASM_PATH === undefined ? [name("WASM_PATH")] : []),
       ...(orgId === undefined ? [name("ORG_ID")] : []),
     ];
     if (missing.length > 0) fail(missing.join(", "), null);
@@ -225,6 +244,7 @@ export class EdgeConfigLoader {
     }
     const records = EdgeConfigLoader.records(source, values, bundleSource);
     return {
+      engine,
       wasmPath: values.WASM_PATH ?? "",
       orgId: orgId ?? "",
       bundle: file === undefined ? { source: "url" } : { source: "file", file },

@@ -113,6 +113,7 @@ describe("the edge authority's configuration", () => {
     expect(byFile.authority.kind).toBe("EDGE");
     expect(byFile.sources["authority.kind"]).toBe("file");
     expect(byFile.authority.edge).toEqual({
+      engine: "agentsafe",
       wasmPath: WASM,
       // The bundles are issued to the key's organization unless another is named.
       orgId: TENANT_ID,

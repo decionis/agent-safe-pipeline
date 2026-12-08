@@ -1,7 +1,7 @@
 import { z } from "zod";
 import { BundleWindow, type BundleValidity, type RefreshPolicy } from "./BundleWindow.js";
 import type { EdgeBundleSource } from "./EdgeBundleSource.js";
-import type { EdgeModule } from "./EdgeModule.js";
+import type { EdgeEngine } from "./EdgeEngine.js";
 
 /** A bundle the module verified and holds under `handle`. */
 export interface LoadedBundle extends BundleValidity {
@@ -49,7 +49,8 @@ export type EdgeBundleEvent =
     };
 
 export interface EdgeBundleManagerOptions {
-  readonly module: EdgeModule;
+  /** The engine that decides: `EdgeModule` (the default) or `KernelEdgeEngine`. */
+  readonly module: EdgeEngine;
   readonly source: EdgeBundleSource;
   /** The organisation the bundle must be issued to; the module checks it against `aud`. */
   readonly orgId: string;

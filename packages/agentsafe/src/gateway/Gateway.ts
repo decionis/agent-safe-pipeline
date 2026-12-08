@@ -22,6 +22,7 @@ import {
   type AuthorizationVerifier,
   type CapturedIntent,
   type DecisionAuthority,
+  type EdgeEngine,
   type EdgeModule,
   type GuardrailSignal,
   type DecisionGate,
@@ -306,6 +307,8 @@ export interface GatewayDependencies {
   readonly guardrail?: GuardrailCheck | null;
   /** Loads the edge module for `EDGE`; the configured file unless a test hands in its own. */
   readonly loadEdgeModule?: (path: string) => EdgeModule;
+  /** Builds the `kernel` edge engine; `@decionis/policy-kernel` unless a test hands in its own. */
+  readonly loadEdgeKernel?: () => EdgeEngine;
   /** Loads `pg` for the edge's Postgres replay store; the installed package when absent. */
   readonly loadPg?: LoadPg;
 }
@@ -1146,6 +1149,9 @@ export class Gateway {
       ...(dependencies.loadEdgeModule === undefined
         ? {}
         : { loadModule: dependencies.loadEdgeModule }),
+      ...(dependencies.loadEdgeKernel === undefined
+        ? {}
+        : { loadKernel: dependencies.loadEdgeKernel }),
       ...(dependencies.loadPg === undefined ? {} : { loadPg: dependencies.loadPg }),
     });
   }

@@ -18,6 +18,9 @@ export {
 } from "./decision/edge/EdgeBundleSource.js";
 export * from "./decision/edge/EdgeDecisionAuthority.js";
 export * from "./decision/edge/EdgeModule.js";
+export type { EdgeEngine } from "./decision/edge/EdgeEngine.js";
+export * from "./decision/edge/KernelEdgeEngine.js";
+export * from "./decision/edge/KernelVerdict.js";
 export * from "./decision/FixtureDecisionAuthority.js";
 export * from "./decision/Provision.js";
 export * from "./decision/ShadowGate.js";

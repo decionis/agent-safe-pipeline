@@ -44,25 +44,26 @@ one ([Entitlement warnings](#entitlement-warnings)). See [OPEN-CORE.md](../OPEN-
    scopes it already needs. It is the existing `DECIONIS_API_KEY`; no new secret exists.
 3. Configure:
 
-   | Variable                            | Value                                                                      |
-   | ----------------------------------- | -------------------------------------------------------------------------- |
-   | `EXECUTOR_DECISION_AUTHORITY`       | `edge`                                                                     |
-   | `EXECUTOR_EDGE_WASM_PATH`           | the module, an absolute path                                               |
-   | `EXECUTOR_EDGE_ORG_ID`              | the Decionis organisation the bundles are issued to                        |
-   | `EXECUTOR_EDGE_BUNDLE_SOURCE`       | `url` (default) or `file`                                                  |
-   | `EXECUTOR_EDGE_BUNDLE_FILE`         | `file` only: where an operator places the signed bundle                    |
-   | `EXECUTOR_EDGE_REFRESH_SECONDS`     | routine refresh, 60 to 86400, 3600 by default                              |
-   | `EXECUTOR_EDGE_ON_UNAVAILABLE`      | `hosted` (default) or `block`                                              |
-   | `EXECUTOR_EDGE_REPLAY_STORE`        | `memory` (default) or `postgres`: where single use is held                 |
-   | `EXECUTOR_EDGE_SINGLE_REPLICA`      | `true`: required with `memory`, the statement that one replica runs        |
-   | `EXECUTOR_EDGE_REPLAY_DATABASE_URL` | `postgres` only: the connection string; secret (`_FILE` in production)     |
-   | `EXECUTOR_EDGE_REPLAY_TABLE`        | `postgres` only: the claims table, `agentsafe_edge_replay` by default      |
-   | `EXECUTOR_EDGE_INSTALLATION_ID`     | the installation a usage report names; generated and kept when absent      |
-   | `EXECUTOR_EDGE_USAGE_SIGNING_KEY`   | Ed25519 PKCS#8 key usage reports are signed with; secret                   |
-   | `EXECUTOR_EDGE_USAGE_KEY_ID`        | the `kid` it is registered under; the key's RFC 7638 thumbprint by default |
-   | `EXECUTOR_EDGE_USAGE_REPORT_DIR`    | `file` only: where signed usage reports are written for upload             |
-   | `EXECUTOR_EDGE_ENTITLEMENT_FILE`    | `file` only: the signed entitlement an operator placed                     |
-   | `EXECUTOR_EDGE_JWKS_FILE`           | `file` only: the Decionis JWKS pinned to verify it, given with the above   |
+   | Variable                            | Value                                                                                                       |
+   | ----------------------------------- | ----------------------------------------------------------------------------------------------------------- |
+   | `EXECUTOR_DECISION_AUTHORITY`       | `edge`                                                                                                      |
+   | `EXECUTOR_EDGE_ENGINE`              | `agentsafe` (default) or `kernel`: see [the decision engine](gateway/edge-authority.md#the-decision-engine) |
+   | `EXECUTOR_EDGE_WASM_PATH`           | `agentsafe` engine only: the module, an absolute path                                                       |
+   | `EXECUTOR_EDGE_ORG_ID`              | the Decionis organisation the bundles are issued to                                                         |
+   | `EXECUTOR_EDGE_BUNDLE_SOURCE`       | `url` (default) or `file`                                                                                   |
+   | `EXECUTOR_EDGE_BUNDLE_FILE`         | `file` only: where an operator places the signed bundle                                                     |
+   | `EXECUTOR_EDGE_REFRESH_SECONDS`     | routine refresh, 60 to 86400, 3600 by default                                                               |
+   | `EXECUTOR_EDGE_ON_UNAVAILABLE`      | `hosted` (default) or `block`                                                                               |
+   | `EXECUTOR_EDGE_REPLAY_STORE`        | `memory` (default) or `postgres`: where single use is held                                                  |
+   | `EXECUTOR_EDGE_SINGLE_REPLICA`      | `true`: required with `memory`, the statement that one replica runs                                         |
+   | `EXECUTOR_EDGE_REPLAY_DATABASE_URL` | `postgres` only: the connection string; secret (`_FILE` in production)                                      |
+   | `EXECUTOR_EDGE_REPLAY_TABLE`        | `postgres` only: the claims table, `agentsafe_edge_replay` by default                                       |
+   | `EXECUTOR_EDGE_INSTALLATION_ID`     | the installation a usage report names; generated and kept when absent                                       |
+   | `EXECUTOR_EDGE_USAGE_SIGNING_KEY`   | Ed25519 PKCS#8 key usage reports are signed with; secret                                                    |
+   | `EXECUTOR_EDGE_USAGE_KEY_ID`        | the `kid` it is registered under; the key's RFC 7638 thumbprint by default                                  |
+   | `EXECUTOR_EDGE_USAGE_REPORT_DIR`    | `file` only: where signed usage reports are written for upload                                              |
+   | `EXECUTOR_EDGE_ENTITLEMENT_FILE`    | `file` only: the signed entitlement an operator placed                                                      |
+   | `EXECUTOR_EDGE_JWKS_FILE`           | `file` only: the Decionis JWKS pinned to verify it, given with the above                                    |
 
    Edge settings without `EXECUTOR_DECISION_AUTHORITY=edge` are refused rather than ignored.
 

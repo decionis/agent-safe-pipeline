@@ -5,6 +5,19 @@ Each entry names what an adopter can rely on and what they must do, if anything.
 
 ## Unreleased
 
+### Runtime and library: decide at the edge through the Decionis policy kernel (off by default)
+
+`EXECUTOR_EDGE_ENGINE` and `AGENTSAFE_EDGE_ENGINE` choose what decides at the edge: `agentsafe`
+(the default, unchanged) or `kernel`, which decides through `@decionis/policy-kernel` 0.2.0. The
+kernel brings its own module (ABI 12), so `*_EDGE_WASM_PATH` is not needed with it, and is refused
+beside it. The kernel verifies bundles against the production keys its release pins, not the keys
+in a module file you place: review that before switching. The bundle window, single use, records
+and every fail-closed case are the same on both engines. A kernel `PROCEED` is recorded as `ALLOW`
+and a `HOLD` as `ESCALATE`. The library adds `EdgeEngine`, `KernelEdgeEngine` and `KernelVerdict`;
+`EdgeBundleManager` and `EdgeDecisionAuthority` accept either engine. **Nothing to do**; to try it,
+install the optional `@decionis/policy-kernel` and set the engine to `kernel`
+([the decision engine](docs/gateway/edge-authority.md#the-decision-engine)).
+
 ### Runtime and library: fail open never overrides a verdict
 
 A gateway's `failOpen`, gateway-wide or on a route, now applies only when no verdict was reached

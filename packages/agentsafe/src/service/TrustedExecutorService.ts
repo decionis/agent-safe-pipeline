@@ -7,6 +7,7 @@ import {
   IntentCapture,
   type ActionRegistry,
   type CapturedIntent,
+  type EdgeEngine,
   type EdgeModule,
   type ExecutionBlockedResult,
   type GuardrailSignal,
@@ -142,6 +143,8 @@ export interface ServiceDependencies extends Omit<EscalationDependencies, "fetch
   readonly clock?: () => number;
   /** Loads the edge evaluator; the configured file unless a test hands in its own. */
   readonly loadEdgeModule?: (path: string) => EdgeModule;
+  /** Builds the `kernel` edge engine; `@decionis/policy-kernel` unless a test hands in its own. */
+  readonly loadEdgeKernel?: () => EdgeEngine;
   /** Loads `pg` for the shared replay store; the installed package unless a test hands in its own. */
   readonly loadPg?: LoadPg;
   /** Where card outcome facts are kept; the configured directory unless a test hands in its own. */
@@ -475,6 +478,9 @@ export class TrustedExecutorService {
       ...(dependencies.loadEdgeModule === undefined
         ? {}
         : { loadModule: dependencies.loadEdgeModule }),
+      ...(dependencies.loadEdgeKernel === undefined
+        ? {}
+        : { loadKernel: dependencies.loadEdgeKernel }),
       ...(dependencies.loadPg === undefined ? {} : { loadPg: dependencies.loadPg }),
       ...(dependencies.clock === undefined ? {} : { clock: dependencies.clock }),
     });

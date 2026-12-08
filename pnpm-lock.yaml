@@ -274,6 +274,9 @@ importers:
       '@aws-sdk/credential-providers':
         specifier: ^3.1183.0
         version: 3.1183.0
+      '@decionis/policy-kernel':
+        specifier: 0.2.0
+        version: 0.2.0
       pg:
         specifier: ^8.23.1
         version: 8.23.1
@@ -309,6 +312,9 @@ importers:
         specifier: ^4.6.7
         version: 4.6.7
     devDependencies:
+      '@decionis/policy-kernel':
+        specifier: 0.2.0
+        version: 0.2.0
       '@stryker-mutator/core':
         specifier: 10.0.0
         version: 10.0.0(@types/node@26.6.5)
@@ -635,6 +641,11 @@ packages:
   '@bcoe/v8-coverage@1.0.2':
     resolution: {integrity: sha512-6zABk/ECA/QYSCQ1NGiVwwbQerUCZ+TQbp64Q3AgmfNvurHH0j8TtXa1qbShXA6qqkpAj4V5W8pP6mLe1mcMqA==}
     engines: {node: '>=18'}
+
+  '@decionis/policy-kernel@0.2.0':
+    resolution: {integrity: sha512-YAcB+RoHAV/lx0hpJcmXDNN0yYFY/NrR+/1nongtdxls2Ay+7ue2eXJFs4KU/vUMjzRiGL+b/QnsJq/kUIZhjQ==}
+    engines: {node: '>=20'}
+    hasBin: true
 
   '@decionis/presence-node@0.2.0':
     resolution: {integrity: sha512-7iQGY12kwnEVdct6NnGoo1o3h8X+NWUlcftLrYsFeYcpvjJEVnlUCRVF5yDinOqA/aS+lQ7NIn7ZLp912X5ihw==}
@@ -3891,6 +3902,8 @@ snapshots:
       '@babel/helper-validator-identifier': 8.0.6
 
   '@bcoe/v8-coverage@1.0.2': {}
+
+  '@decionis/policy-kernel@0.2.0': {}
 
   '@decionis/presence-node@0.2.0':
     dependencies:

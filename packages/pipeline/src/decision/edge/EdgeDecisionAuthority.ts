@@ -15,7 +15,7 @@ import {
 } from "../DecisionAuthority.js";
 import { immutableDecisionGate } from "../ImmutableDecisionGate.js";
 import type { EdgeBundleManager, LoadedBundle } from "./EdgeBundleManager.js";
-import type { EdgeModule } from "./EdgeModule.js";
+import type { EdgeEngine } from "./EdgeEngine.js";
 
 /** What happens when no local decision can be made: ask Decionis, or refuse. */
 export type EdgeUnavailablePolicy = "hosted" | "block";
@@ -62,7 +62,8 @@ export type EdgeDecisionRecord =
     };
 
 export interface EdgeDecisionAuthorityOptions {
-  readonly module: EdgeModule;
+  /** The engine that decides: `EdgeModule` (the default) or `KernelEdgeEngine`. */
+  readonly module: EdgeEngine;
   readonly bundles: EdgeBundleManager;
   /**
    * The hosted authority: Decionis through `enforce-and-bind`. An `ESCALATE`
