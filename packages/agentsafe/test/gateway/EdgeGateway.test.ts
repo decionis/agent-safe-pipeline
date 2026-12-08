@@ -359,6 +359,35 @@ describe("the gateway at the edge when it cannot decide", () => {
     await gateway.close();
   });
 
+  it("under failOpen, refuses an escalation it decided but forwards when it reached no verdict", async () => {
+    const { gateway, io } = await edge({}, { failurePolicy: "failOpen" });
+    const before = upstream.seen.length;
+    const escalated = await gateway.govern(payment(50_000), "http.post");
+    expect(escalated.status).toBe(503);
+    expect(json(escalated.body)).toMatchObject({
+      execution: "NOT_FORWARDED",
+      reason_codes: ["EDGE_ESCALATION_UNAVAILABLE", "AUTHORITY_UNAVAILABLE"],
+    });
+    expect(upstream.seen.length).toBe(before);
+    expect(lines(io, "EXECUTION_UNGOVERNED")).toHaveLength(0);
+    await gateway.close();
+    // No usable bundle and Decionis unreachable: nothing was decided, so failOpen opens it.
+    const blind = await edge(
+      {
+        AGENTSAFE_EDGE_BUNDLE_FILE: bundleFile(edgeBundle({ aud: "another-organisation" })),
+      },
+      { failurePolicy: "failOpen" },
+    );
+    const opened = await blind.gateway.govern(payment(50_000), "http.post");
+    expect(Object.fromEntries(opened.headers)["agentsafe-execution"]).toBe("FORWARDED_UNGOVERNED");
+    expect(upstream.seen.length).toBe(before + 1);
+    expect(lines(blind.io, "EXECUTION_UNGOVERNED").at(-1)).toMatchObject({
+      failure_policy: "FAIL_OPEN",
+      reason_codes: ["AUTHORITY_UNAVAILABLE"],
+    });
+    await blind.gateway.close();
+  });
+
   it("fails an escalation closed when Decionis cannot be asked", async () => {
     const { gateway } = await edge({});
     const before = upstream.seen.length;
