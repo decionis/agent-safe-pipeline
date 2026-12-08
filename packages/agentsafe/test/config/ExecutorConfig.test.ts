@@ -724,6 +724,7 @@ describe("ExecutorConfigLoader", () => {
     const config = ExecutorConfigLoader.load(edge);
     expect(config.decision).toEqual({ authority: "edge" });
     expect(config.edge).toEqual({
+      engine: "agentsafe",
       wasmPath: "/opt/edge/core.wasm",
       orgId: "org-synthetic",
       bundle: { source: "url" },
@@ -743,6 +744,7 @@ describe("ExecutorConfigLoader", () => {
         EXECUTOR_EDGE_ON_UNAVAILABLE: "block",
       }).edge,
     ).toEqual({
+      engine: "agentsafe",
       wasmPath: "/opt/edge/core.wasm",
       orgId: "org-synthetic",
       bundle: { source: "file", file: "/var/run/agent-safe/bundle.jws" },
@@ -772,6 +774,43 @@ describe("ExecutorConfigLoader", () => {
     ] as const) {
       expect(refusal({ ...edge, [key]: value })).toBe(`CONFIG_INVALID: ${key}`);
     }
+  });
+
+  it("selects the decision engine: AgentSafe's own module host by default, or the policy kernel", () => {
+    const edge: Record<string, string> = {
+      ...offlineEnvironment(),
+      EXECUTOR_DECISION_AUTHORITY: "edge",
+      EXECUTOR_EDGE_ORG_ID: "org-synthetic",
+      EXECUTOR_EDGE_SINGLE_REPLICA: "true",
+    };
+    expect(
+      ExecutorConfigLoader.load({ ...edge, EXECUTOR_EDGE_WASM_PATH: "/opt/edge/core.wasm" }).edge,
+    ).toMatchObject({ engine: "agentsafe", wasmPath: "/opt/edge/core.wasm" });
+    expect(
+      ExecutorConfigLoader.load({
+        ...edge,
+        EXECUTOR_EDGE_ENGINE: "agentsafe",
+        EXECUTOR_EDGE_WASM_PATH: "/opt/edge/core.wasm",
+      }).edge,
+    ).toMatchObject({ engine: "agentsafe" });
+    // The kernel brings its own module: no module file is needed, and one beside it is refused.
+    expect(
+      ExecutorConfigLoader.load({ ...edge, EXECUTOR_EDGE_ENGINE: "kernel" }).edge,
+    ).toMatchObject({ engine: "kernel", wasmPath: "" });
+    expect(
+      refusal({
+        ...edge,
+        EXECUTOR_EDGE_ENGINE: "kernel",
+        EXECUTOR_EDGE_WASM_PATH: "/opt/edge/core.wasm",
+      }),
+    ).toBe("CONFIG_INVALID: EXECUTOR_EDGE_WASM_PATH (only with EXECUTOR_EDGE_ENGINE=agentsafe)");
+    expect(refusal(edge)).toBe("CONFIG_INVALID: EXECUTOR_EDGE_WASM_PATH");
+    expect(refusal({ ...edge, EXECUTOR_EDGE_ENGINE: "wasm" })).toBe(
+      "CONFIG_INVALID: EXECUTOR_EDGE_ENGINE",
+    );
+    expect(refusal({ ...offlineEnvironment(), EXECUTOR_EDGE_ENGINE: "kernel" })).toBe(
+      "CONFIG_INVALID: EXECUTOR_DECISION_AUTHORITY (hosted with EXECUTOR_EDGE_ENGINE)",
+    );
   });
 
   it("refuses an edge deployment whose single use holds in one process unless it says it runs one", () => {

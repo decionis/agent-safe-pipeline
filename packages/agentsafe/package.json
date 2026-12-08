@@ -83,6 +83,7 @@
   "optionalDependencies": {
     "@aws-sdk/client-bedrock-runtime": "^3.1183.0",
     "@aws-sdk/credential-providers": "^3.1183.0",
+    "@decionis/policy-kernel": "0.2.0",
     "pg": "^8.23.1"
   }
 }

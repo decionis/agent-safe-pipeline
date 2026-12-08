@@ -9,6 +9,7 @@ import {
   UrlBundleSource,
   type EdgeBundleSource,
   type EdgeDecisionRecord,
+  type EdgeEngine,
   type JsonValue,
   type LocalFinalizationRecord,
   type ReplayStore,
@@ -17,6 +18,7 @@ import type { HashChain } from "../audit/HashChain.js";
 import type { LineWriter } from "../audit/LineAuditSink.js";
 import type { EdgeConfig, EdgeVariablePrefix } from "../config/EdgeConfigLoader.js";
 import { EdgeLicence } from "../edge/EdgeLicence.js";
+import { PolicyKernelEngine, PolicyKernelUnavailable } from "../edge/PolicyKernelEngine.js";
 import { memoryReplay, postgresReplay, type EdgeReplay, type LoadPg } from "../edge/EdgeReplay.js";
 import { FileEntitlementSource, UrlEntitlementSource } from "../edge/Entitlement.js";
 import {
@@ -68,6 +70,8 @@ export interface EdgeRuntimeOptions {
   readonly write: LineWriter;
   /** Loads the module; the configured file unless a test hands in its own. */
   readonly loadModule?: (path: string) => EdgeModule;
+  /** Builds the `kernel` engine; `@decionis/policy-kernel` unless a test hands in its own. */
+  readonly loadKernel?: () => EdgeEngine;
   /** Loads `pg` for the Postgres replay store; the installed package unless a test hands in its own. */
   readonly loadPg?: LoadPg;
   readonly clock?: () => number;
@@ -86,7 +90,8 @@ const TICK_MS = 3_600_000;
  * credential neither reloads the module nor forgets which intents have run.
  */
 export class EdgeRuntime {
-  public readonly module: EdgeModule;
+  /** The engine that decides: AgentSafe's own module host, or the policy kernel. */
+  public readonly module: EdgeEngine;
   public readonly bundles: EdgeBundleManager;
   public readonly grants: LocalGrants;
   public readonly replay: ReplayStore;
@@ -109,7 +114,7 @@ export class EdgeRuntime {
 
   private constructor(
     private readonly options: EdgeRuntimeOptions,
-    module: EdgeModule,
+    module: EdgeEngine,
     source: EdgeBundleSource,
     key: (() => UsageSigningKey) | null,
     recordKey: (() => NativeRecordKey) | null,
@@ -239,13 +244,7 @@ export class EdgeRuntime {
   public static create(options: EdgeRuntimeOptions): EdgeRuntime | null {
     const edge = options.config.edge;
     if (edge === null) return null;
-    let module: EdgeModule;
-    try {
-      module = (options.loadModule ?? EdgeModule.fromFile)(edge.wasmPath);
-    } catch (error) {
-      const code = error instanceof EdgeModuleError ? error.code : "EDGE_MODULE_INVALID";
-      throw new Error(`CONFIG_INVALID: ${prefix(options)}_WASM_PATH (${code})`);
-    }
+    const module = EdgeRuntime.engine(options, edge.engine, edge.wasmPath);
     let key: (() => UsageSigningKey) | null = null;
     if (edge.usage.signing) {
       // Read at each use, so a rotated key file is followed; checked once here.
@@ -295,6 +294,35 @@ export class EdgeRuntime {
             abi: module.abiVersion,
           });
     return new EdgeRuntime(options, module, source, key, recordKey);
+  }
+
+  /**
+   * The engine the configuration names, or a refusal to start naming the
+   * variable that selected it and why: never a deployment that quietly
+   * decides with the other engine or hosted instead.
+   */
+  private static engine(
+    options: EdgeRuntimeOptions,
+    engine: "agentsafe" | "kernel",
+    wasmPath: string,
+  ): EdgeEngine {
+    if (engine === "kernel") {
+      try {
+        return (options.loadKernel ?? (() => PolicyKernelEngine.load()))();
+      } catch (error) {
+        const code =
+          error instanceof PolicyKernelUnavailable || error instanceof EdgeModuleError
+            ? error.code
+            : "EDGE_MODULE_INVALID";
+        throw new Error(`CONFIG_INVALID: ${prefix(options)}_ENGINE (${code})`);
+      }
+    }
+    try {
+      return (options.loadModule ?? EdgeModule.fromFile)(wasmPath);
+    } catch (error) {
+      const code = error instanceof EdgeModuleError ? error.code : "EDGE_MODULE_INVALID";
+      throw new Error(`CONFIG_INVALID: ${prefix(options)}_WASM_PATH (${code})`);
+    }
   }
 
   /**
