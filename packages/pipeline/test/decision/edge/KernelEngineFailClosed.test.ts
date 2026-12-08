@@ -18,6 +18,7 @@ import {
   type PolicyKernelLike,
 } from "../../../src/decision/edge/KernelEdgeEngine.js";
 import { ActionRegistry } from "../../../src/execution/ActionRegistry.js";
+import type { JsonObject } from "../../../src/intent/JsonValue.js";
 import {
   LocalAuthorizationVerifier,
   LocalGrants,
@@ -44,7 +45,7 @@ const unreachable: DecisionAuthority = {
     FailClosedDecision.create(captured.intentHash, "AUTHORITY_UNAVAILABLE"),
 };
 
-function transfer(amount: number, context: Record<string, unknown> = {}) {
+function transfer(amount: number, context: JsonObject = {}) {
   return new IntentCapture({ ttlSeconds: 120 }).capture(
     {
       action: "payments.transfer",
