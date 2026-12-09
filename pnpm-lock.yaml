@@ -31,8 +31,8 @@ importers:
   .:
     devDependencies:
       '@decionis/verify':
-        specifier: 0.7.0
-        version: 0.7.0
+        specifier: 0.8.0
+        version: 0.8.0
       '@eslint/js':
         specifier: ^9.16.0
         version: 9.39.5
@@ -655,8 +655,8 @@ packages:
     resolution: {integrity: sha512-KCR5opYoR92/nOpU5at2zrV3IrG5HQ9oeifgecqDl+xfgUmbDb4CInUKhyev/VsXoU3T+RgtT+pcH11drLWI1Q==}
     engines: {node: '>=22.14.0'}
 
-  '@decionis/verify@0.7.0':
-    resolution: {integrity: sha512-OEMrADD0ASc2OzZtpiB++ehhvqVstFHWQmiweOgUyHkiWXFAn/DgzponnpNbDDAyhhEIk263yV37YYGq4z2YNQ==}
+  '@decionis/verify@0.8.0':
+    resolution: {integrity: sha512-2DBAD40hzXmYsDRvhDUY8wEuQ4VOe11GspuhoAQX7O4lWstZfSRBE1wBzoPHCI5+SDQbwArGWetLAU/sZfPqjQ==}
     engines: {node: '>=18'}
     hasBin: true
 
@@ -3913,7 +3913,7 @@ snapshots:
     dependencies:
       zod: 4.6.7
 
-  '@decionis/verify@0.7.0': {}
+  '@decionis/verify@0.8.0': {}
 
   '@emnapi/core@1.10.0':
     dependencies:

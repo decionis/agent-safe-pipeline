@@ -4,6 +4,12 @@ Every entry names the change that made it and the vector that pins it. No entry 
 the bytes of any artifact Decionis has issued: this document describes a format already in
 production (see §12 of the [specification](./README.md)).
 
+## Reference verifier 0.8.0
+
+`@decionis/verify` 0.8.0 enforces the refusals covered by `jwk-private-member`,
+`legacy-proto-member` and `legacy-non-finite-number`. The conformance suite now checks
+those vectors and both legacy canonicalization refusals against their specified results.
+
 ## 2026-12-09: the first draft
 
 - The format is written down: the structure verification reads, the two canonicalization

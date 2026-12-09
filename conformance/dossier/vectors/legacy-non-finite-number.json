@@ -2,7 +2,7 @@
   "profile": "decionis.decision-dossier/1",
   "vector": "legacy-non-finite-number",
   "group": "canonicalization",
-  "description": "A number literal (`1e400`) outside the binary64 range under the legacy profile, signed as the issuer writes it (`null`). A conforming checker refuses to canonicalize it: any other out-of-range literal would produce the same bytes.",
+  "description": "The legacy canonicalizer must refuse a document containing a non-finite number, even with a historical signature.",
   "jwks": {
     "keys": [
       {
@@ -57,15 +57,6 @@
       "refused": "NON_FINITE_NUMBER"
     }
   ],
-  "reference_divergence": {
-    "implementation": "@decionis/verify@0.7.0",
-    "finding": "@decionis/verify 0.7.0 (and the Decionis issuer) canonicalize a non-finite number under the legacy profile as `null`, as ECMAScript JSON.stringify does, so `1e400` and `-1e400` are signed alike and the artifact verifies.",
-    "observed": {
-      "signatures_valid": true,
-      "execution_coverage": true,
-      "verified_artifact_paths": ["/portable_artifact", "/inputs_snapshot", "/linked_data/document"]
-    }
-  },
   "dossier_payload": {
     "schema_version": "decionis.decision_dossier/2.0",
     "dossier_id": "synthetic-dossier-block-001",
