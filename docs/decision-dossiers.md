@@ -13,6 +13,11 @@ portable-artifact signature and verifies a version `2.1` execution binding with 
 tests the offline verification contract only. Follow its README's separate live-JWKS command to
 verify a production dossier without committing production evidence.
 
+The format itself is written down as [Decision Dossier v1](../spec/dossier/v1/README.md): the
+proof bundle, both canonicalization profiles, key selection, the verification algorithm with a
+reason for every failure, and execution coverage, with [vectors](../conformance/dossier/) any
+checker in any language can run. `@decionis/verify` is one implementation of it.
+
 ## Who issues, who claims, what links
 
 The dossier and the grant are produced by the same evaluation and travel different paths. Read

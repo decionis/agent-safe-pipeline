@@ -1,0 +1,255 @@
+{
+  "profile": "decionis.decision-dossier/1",
+  "vector": "jwks-duplicate-kid",
+  "group": "key",
+  "description": "Two Ed25519 keys under the bundle's kid, one of them the right one. More than one candidate is ambiguous and refused, whichever would verify.",
+  "jwks": {
+    "keys": [
+      {
+        "kty": "OKP",
+        "crv": "Ed25519",
+        "x": "j5z9SBAdnfe9fzgJ0G5zwWOIOi3zbJJ2MwdK54yLzfQ",
+        "alg": "EdDSA",
+        "use": "sig",
+        "kid": "agent-safe-synthetic-dossier-corpus-v1"
+      },
+      {
+        "kty": "OKP",
+        "crv": "Ed25519",
+        "x": "pde8pl3sGthWwnlEYHNQY5MXw6n1KXxtXLrCk3EyppE",
+        "alg": "EdDSA",
+        "use": "sig",
+        "kid": "agent-safe-synthetic-dossier-corpus-v1"
+      }
+    ]
+  },
+  "expect": {
+    "result": "NOT_VERIFIED",
+    "reason": "KEY_AMBIGUOUS",
+    "failures": [{ "at": "key", "reason": "KEY_AMBIGUOUS" }],
+    "proof_bundle_available": true,
+    "signatures_valid": false,
+    "verified_artifact_paths": [],
+    "execution_coverage": false,
+    "execution_eligible": false,
+    "signed_verdict": null
+  },
+  "dossier_payload": {
+    "schema_version": "decionis.decision_dossier/2.0",
+    "dossier_id": "synthetic-dossier-block-001",
+    "evaluation_id": "synthetic-decision-block-001",
+    "generated_at": "2026-09-04T10:00:00.000Z",
+    "routing_decision": {
+      "decision_id": "synthetic-decision-block-001",
+      "evaluation_id": "synthetic-decision-block-001",
+      "outcome": "REJECT",
+      "authority": "AUTHORITATIVE",
+      "policy_version": "synthetic-policy-block-v1",
+      "policy_snapshot": {
+        "policy_bundle_id": "synthetic-policy-block-v1",
+        "policy_version": "synthetic-policy-block-v1",
+        "rules_sha256": "45db05833a9d4be766579849c6e30dd4e6920aa3d829ba53e457e60537c76fd3",
+        "parameters_sha256": "8b2ac2f4b32384ea57c627a2b0028108bd8e5ac832fa986fbbda8e62790e6aad",
+        "evaluated_at": "2026-09-04T10:00:00.000Z"
+      },
+      "reason_codes": ["SYNTHETIC_CHANGE_WINDOW_CLOSED"],
+      "execution_grant_issued": false,
+      "policy_evaluation": { "evaluated_at": "2026-09-04T10:00:00.000Z" }
+    },
+    "governance": {
+      "policy_snapshot": {
+        "policy_bundle_id": "synthetic-policy-block-v1",
+        "policy_version": "synthetic-policy-block-v1",
+        "rules_sha256": "45db05833a9d4be766579849c6e30dd4e6920aa3d829ba53e457e60537c76fd3",
+        "parameters_sha256": "8b2ac2f4b32384ea57c627a2b0028108bd8e5ac832fa986fbbda8e62790e6aad",
+        "evaluated_at": "2026-09-04T10:00:00.000Z"
+      }
+    },
+    "inputs_snapshot": {
+      "decision_type": "DEPLOYMENT_PROMOTE",
+      "amount": 0,
+      "risk_score": 0.1,
+      "channel": "api",
+      "source": "agent-safe-dossier-corpus",
+      "policy_version": "synthetic-policy-block-v1",
+      "objective_profile": "synthetic",
+      "vertical_pack": null,
+      "workflow_key": null,
+      "mode": "ENFORCEMENT",
+      "decision_band": null,
+      "transaction_type": "deployment.promote",
+      "context": {
+        "tenant_id": "00000000-0000-4000-8000-000000000004",
+        "actor_id": "synthetic-dossier-corpus-agent",
+        "action": "deployment.promote",
+        "target": "synthetic-production-service-1002",
+        "amount_minor": 0
+      }
+    },
+    "portable_artifact": {
+      "artifact_type": "decionis.decision_dossier.portable",
+      "version": "2.0",
+      "dossier_id": "synthetic-dossier-block-001",
+      "generated_at": "2026-09-04T10:00:00.000Z",
+      "routing_decision": {
+        "decision_id": "synthetic-decision-block-001",
+        "evaluation_id": "synthetic-decision-block-001",
+        "outcome": "REJECT",
+        "authority": "AUTHORITATIVE",
+        "policy_version": "synthetic-policy-block-v1",
+        "policy_snapshot": {
+          "policy_bundle_id": "synthetic-policy-block-v1",
+          "policy_version": "synthetic-policy-block-v1",
+          "rules_sha256": "45db05833a9d4be766579849c6e30dd4e6920aa3d829ba53e457e60537c76fd3",
+          "parameters_sha256": "8b2ac2f4b32384ea57c627a2b0028108bd8e5ac832fa986fbbda8e62790e6aad",
+          "evaluated_at": "2026-09-04T10:00:00.000Z"
+        },
+        "reason_codes": ["SYNTHETIC_CHANGE_WINDOW_CLOSED"],
+        "execution_grant_issued": false,
+        "policy_evaluation": { "evaluated_at": "2026-09-04T10:00:00.000Z" }
+      },
+      "governance": {
+        "policy_snapshot": {
+          "policy_bundle_id": "synthetic-policy-block-v1",
+          "policy_version": "synthetic-policy-block-v1",
+          "rules_sha256": "45db05833a9d4be766579849c6e30dd4e6920aa3d829ba53e457e60537c76fd3",
+          "parameters_sha256": "8b2ac2f4b32384ea57c627a2b0028108bd8e5ac832fa986fbbda8e62790e6aad",
+          "evaluated_at": "2026-09-04T10:00:00.000Z"
+        }
+      },
+      "inputs_snapshot": {
+        "decision_type": "DEPLOYMENT_PROMOTE",
+        "amount": 0,
+        "risk_score": 0.1,
+        "channel": "api",
+        "source": "agent-safe-dossier-corpus",
+        "policy_version": "synthetic-policy-block-v1",
+        "objective_profile": "synthetic",
+        "vertical_pack": null,
+        "workflow_key": null,
+        "mode": "ENFORCEMENT",
+        "decision_band": null,
+        "transaction_type": "deployment.promote",
+        "context": {
+          "tenant_id": "00000000-0000-4000-8000-000000000004",
+          "actor_id": "synthetic-dossier-corpus-agent",
+          "action": "deployment.promote",
+          "target": "synthetic-production-service-1002",
+          "amount_minor": 0
+        }
+      },
+      "machine_readable": {
+        "dossier_id": "synthetic-dossier-block-001",
+        "evaluation_id": "synthetic-decision-block-001",
+        "protocol_version": "1.1",
+        "outcome": "REJECT",
+        "policy_version": "synthetic-policy-block-v1",
+        "policy_snapshot": {
+          "policy_bundle_id": "synthetic-policy-block-v1",
+          "policy_version": "synthetic-policy-block-v1",
+          "rules_sha256": "45db05833a9d4be766579849c6e30dd4e6920aa3d829ba53e457e60537c76fd3",
+          "parameters_sha256": "8b2ac2f4b32384ea57c627a2b0028108bd8e5ac832fa986fbbda8e62790e6aad",
+          "evaluated_at": "2026-09-04T10:00:00.000Z"
+        },
+        "generated_at": "2026-09-04T10:00:00.000Z",
+        "mode": "ENFORCEMENT",
+        "verdict": "BLOCK",
+        "authority_classification": "AUTHORITATIVE",
+        "execution_eligible": false,
+        "policy_reference": {
+          "policy_id": "synthetic-policy-block-v1",
+          "revision_id": "synthetic-policy-block-v1",
+          "version": "synthetic-policy-block-v1",
+          "digest": "sha256:dd117e199c3602c04389c04f96f3e96fa521841e73b43142734642a7911e9f4c"
+        },
+        "evaluation_semantics": {
+          "protocol_version": "1.1",
+          "evaluator_version": "policy-graph/1.1",
+          "policy_schema_version": "1.0",
+          "canonicalization": "RFC8785/JCS",
+          "digest_algorithm": "SHA-256",
+          "signal_normalization_version": "external-signal-envelope/1.0"
+        },
+        "input_snapshot_digest": "sha256:41ec5b596ccae2aed0ca66fad39d7934b05b6b205b9b9826569b98b9683c93e0",
+        "execution_binding_digest": null
+      }
+    },
+    "authority_evidence": {
+      "protocol_version": "1.1",
+      "evaluation_id": "synthetic-decision-block-001",
+      "dossier_id": "synthetic-dossier-block-001",
+      "evaluation_mode": "ENFORCEMENT",
+      "authority_classification": "AUTHORITATIVE",
+      "verdict": "BLOCK",
+      "execution_eligible": false,
+      "policy_reference": {
+        "policy_id": "synthetic-policy-block-v1",
+        "revision_id": "synthetic-policy-block-v1",
+        "version": "synthetic-policy-block-v1",
+        "digest": "sha256:dd117e199c3602c04389c04f96f3e96fa521841e73b43142734642a7911e9f4c"
+      },
+      "evaluation_semantics": {
+        "protocol_version": "1.1",
+        "evaluator_version": "policy-graph/1.1",
+        "policy_schema_version": "1.0",
+        "canonicalization": "RFC8785/JCS",
+        "digest_algorithm": "SHA-256",
+        "signal_normalization_version": "external-signal-envelope/1.0"
+      },
+      "input_snapshot_digest": "sha256:41ec5b596ccae2aed0ca66fad39d7934b05b6b205b9b9826569b98b9683c93e0",
+      "execution_binding_digest": null
+    },
+    "linked_data": {
+      "document": {
+        "@context": "https://schema.example/decionis/decision-dossier/v2",
+        "@type": "DecisionDossier",
+        "dossierId": "synthetic-dossier-block-001",
+        "decisionId": "synthetic-decision-block-001",
+        "decision": "BLOCK",
+        "policyVersion": "synthetic-policy-block-v1",
+        "generatedAt": "2026-09-04T10:00:00.000Z",
+        "intentHash": "sha256:41ec5b596ccae2aed0ca66fad39d7934b05b6b205b9b9826569b98b9683c93e0"
+      }
+    },
+    "integrity": {
+      "proof_bundle": {
+        "bundle_type": "decionis.decision_dossier.proof_bundle",
+        "version": "2.0",
+        "issued_at": "2026-09-04T10:00:00.000Z",
+        "algorithm": "Ed25519",
+        "key_id": "agent-safe-synthetic-dossier-corpus-v1",
+        "rotation_policy": {
+          "strategy": "JWKS_OVERLAP",
+          "active_key_id": "agent-safe-synthetic-dossier-corpus-v1",
+          "previous_key_ids": [],
+          "verification_grace_period_days": 30,
+          "rotated_at": null,
+          "public_jwks_path": "/.well-known/decision-dossier-jwks.json"
+        },
+        "artifacts": [
+          {
+            "artifact_kind": "portable_artifact",
+            "media_type": "application/json",
+            "document_path": "/portable_artifact",
+            "canonical_document_sha256": "d346771828ba9057a8eca2b14e79e9abf9d049f88008098ac69bf3d2ebab37b4",
+            "signature": "ZE3FfeRUBhqCXALOLIbofM8dB3hPs60OEyrgN-Hp0zkPP4q_dVU1XGmm1HKDMJXMk7BXYpuMPd0VUXQ9yo21Ag"
+          },
+          {
+            "artifact_kind": "inputs_snapshot",
+            "media_type": "application/json",
+            "document_path": "/inputs_snapshot",
+            "canonical_document_sha256": "41ec5b596ccae2aed0ca66fad39d7934b05b6b205b9b9826569b98b9683c93e0",
+            "signature": "AYaOCqyS2m6yp80eaMBjJNgxRAPDYYknbYez3WkGOQQNBMmijakXTs0gBP5UCtwxK9MKvOq1YZAMnfDF_ipLAw"
+          },
+          {
+            "artifact_kind": "json_ld",
+            "media_type": "application/ld+json",
+            "document_path": "/linked_data/document",
+            "canonical_document_sha256": "f34de74d6cdfc43fd83a334029140cff88b2bfc42570c460bca1281d9cd4a437",
+            "signature": "dXNLFcrwdtJlPQZ57Cth7ArT3ncKC5tRYN1G03j3LD1426HZqZ521S8xGYLIFB39b40uV_mJG5bNtZtOZ8f4Dg"
+          }
+        ]
+      }
+    }
+  }
+}

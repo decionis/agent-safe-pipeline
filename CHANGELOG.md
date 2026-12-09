@@ -5,6 +5,21 @@ Each entry names what an adopter can rely on and what they must do, if anything.
 
 ## Unreleased
 
+### Specification: Decision Dossier v1, with vectors
+
+[`spec/dossier/v1/`](spec/dossier/v1/README.md) writes down the format of a signed Decision
+Dossier so that someone with only the text, the vectors and a key set can write a checker that
+agrees with `@decionis/verify`: the proof bundle, the two canonicalization profiles (the legacy
+`DECIONIS_SORTED_JSON_V1` and RFC 8785), key discovery and exact `key_id` selection, the
+verification algorithm with a reason code for every failure, execution coverage, and what a valid
+dossier does not establish, with a JSON Schema and a changelog. Fifty-six synthetic vectors in
+[`conformance/dossier/`](conformance/dossier/README.md), signed with the published corpus key,
+pin each case down to the canonical bytes of every artifact; `DossierSpecConformance.test.ts`
+runs them through `@decionis/verify`, now pinned at 0.7.0. Three vectors record where the text
+requires more than the verifier does (a key set with private key material; a `__proto__` member
+and a non-finite number under the legacy profile). **Nothing to do**; no dossier, signature or
+API changes.
+
 ### Runtime and library: trust your own policy-bundle keys on the kernel engine
 
 `EXECUTOR_EDGE_BUNDLE_JWKS_PATH` and `AGENTSAFE_EDGE_BUNDLE_JWKS_PATH` name a JWKS file whose
