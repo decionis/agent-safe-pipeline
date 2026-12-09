@@ -333,6 +333,348 @@
       "containsCustomerData": false
     },
     {
+      "path": "conformance/dossier/canonicalization.json",
+      "family": "Decision Dossier specification vector",
+      "source": "synthetic",
+      "containsCustomerData": false
+    },
+    {
+      "path": "conformance/dossier/vectors/allow.json",
+      "family": "Decision Dossier specification vector",
+      "source": "synthetic",
+      "containsCustomerData": false
+    },
+    {
+      "path": "conformance/dossier/vectors/artifact-kind-duplicated.json",
+      "family": "Decision Dossier specification vector",
+      "source": "synthetic",
+      "containsCustomerData": false
+    },
+    {
+      "path": "conformance/dossier/vectors/artifact-mutated.json",
+      "family": "Decision Dossier specification vector",
+      "source": "synthetic",
+      "containsCustomerData": false
+    },
+    {
+      "path": "conformance/dossier/vectors/artifact-path-other.json",
+      "family": "Decision Dossier specification vector",
+      "source": "synthetic",
+      "containsCustomerData": false
+    },
+    {
+      "path": "conformance/dossier/vectors/block.json",
+      "family": "Decision Dossier specification vector",
+      "source": "synthetic",
+      "containsCustomerData": false
+    },
+    {
+      "path": "conformance/dossier/vectors/bundle-version-unknown.json",
+      "family": "Decision Dossier specification vector",
+      "source": "synthetic",
+      "containsCustomerData": false
+    },
+    {
+      "path": "conformance/dossier/vectors/digest-mismatch.json",
+      "family": "Decision Dossier specification vector",
+      "source": "synthetic",
+      "containsCustomerData": false
+    },
+    {
+      "path": "conformance/dossier/vectors/document-absent.json",
+      "family": "Decision Dossier specification vector",
+      "source": "synthetic",
+      "containsCustomerData": false
+    },
+    {
+      "path": "conformance/dossier/vectors/escalate.json",
+      "family": "Decision Dossier specification vector",
+      "source": "synthetic",
+      "containsCustomerData": false
+    },
+    {
+      "path": "conformance/dossier/vectors/execution-binding-bundle-2.0.json",
+      "family": "Decision Dossier specification vector",
+      "source": "synthetic",
+      "containsCustomerData": false
+    },
+    {
+      "path": "conformance/dossier/vectors/execution-binding-commitment-mismatch.json",
+      "family": "Decision Dossier specification vector",
+      "source": "synthetic",
+      "containsCustomerData": false
+    },
+    {
+      "path": "conformance/dossier/vectors/execution-binding-in-bundle-2.0.json",
+      "family": "Decision Dossier specification vector",
+      "source": "synthetic",
+      "containsCustomerData": false
+    },
+    {
+      "path": "conformance/dossier/vectors/execution-binding-legacy-profile.json",
+      "family": "Decision Dossier specification vector",
+      "source": "synthetic",
+      "containsCustomerData": false
+    },
+    {
+      "path": "conformance/dossier/vectors/execution-binding-missing.json",
+      "family": "Decision Dossier specification vector",
+      "source": "synthetic",
+      "containsCustomerData": false
+    },
+    {
+      "path": "conformance/dossier/vectors/execution-binding-unknown-member.json",
+      "family": "Decision Dossier specification vector",
+      "source": "synthetic",
+      "containsCustomerData": false
+    },
+    {
+      "path": "conformance/dossier/vectors/execution-binding-unsigned.json",
+      "family": "Decision Dossier specification vector",
+      "source": "synthetic",
+      "containsCustomerData": false
+    },
+    {
+      "path": "conformance/dossier/vectors/execution-bound-owned-issuer.json",
+      "family": "Decision Dossier specification vector",
+      "source": "synthetic",
+      "containsCustomerData": false
+    },
+    {
+      "path": "conformance/dossier/vectors/inputs-snapshot-unsigned.json",
+      "family": "Decision Dossier specification vector",
+      "source": "synthetic",
+      "containsCustomerData": false
+    },
+    {
+      "path": "conformance/dossier/vectors/jcs-key-order.json",
+      "family": "Decision Dossier specification vector",
+      "source": "synthetic",
+      "containsCustomerData": false
+    },
+    {
+      "path": "conformance/dossier/vectors/jcs-lone-surrogate.json",
+      "family": "Decision Dossier specification vector",
+      "source": "synthetic",
+      "containsCustomerData": false
+    },
+    {
+      "path": "conformance/dossier/vectors/jcs-number-serialization.json",
+      "family": "Decision Dossier specification vector",
+      "source": "synthetic",
+      "containsCustomerData": false
+    },
+    {
+      "path": "conformance/dossier/vectors/jwk-private-member.json",
+      "family": "Decision Dossier specification vector",
+      "source": "synthetic",
+      "containsCustomerData": false
+    },
+    {
+      "path": "conformance/dossier/vectors/jwk-wrong-alg.json",
+      "family": "Decision Dossier specification vector",
+      "source": "synthetic",
+      "containsCustomerData": false
+    },
+    {
+      "path": "conformance/dossier/vectors/jwk-wrong-crv.json",
+      "family": "Decision Dossier specification vector",
+      "source": "synthetic",
+      "containsCustomerData": false
+    },
+    {
+      "path": "conformance/dossier/vectors/jwk-wrong-kty.json",
+      "family": "Decision Dossier specification vector",
+      "source": "synthetic",
+      "containsCustomerData": false
+    },
+    {
+      "path": "conformance/dossier/vectors/jwk-wrong-use.json",
+      "family": "Decision Dossier specification vector",
+      "source": "synthetic",
+      "containsCustomerData": false
+    },
+    {
+      "path": "conformance/dossier/vectors/jwk-x-malformed.json",
+      "family": "Decision Dossier specification vector",
+      "source": "synthetic",
+      "containsCustomerData": false
+    },
+    {
+      "path": "conformance/dossier/vectors/jwks-candidates-filtered.json",
+      "family": "Decision Dossier specification vector",
+      "source": "synthetic",
+      "containsCustomerData": false
+    },
+    {
+      "path": "conformance/dossier/vectors/jwks-duplicate-kid.json",
+      "family": "Decision Dossier specification vector",
+      "source": "synthetic",
+      "containsCustomerData": false
+    },
+    {
+      "path": "conformance/dossier/vectors/jwks-malformed.json",
+      "family": "Decision Dossier specification vector",
+      "source": "synthetic",
+      "containsCustomerData": false
+    },
+    {
+      "path": "conformance/dossier/vectors/jwks-path-other.json",
+      "family": "Decision Dossier specification vector",
+      "source": "synthetic",
+      "containsCustomerData": false
+    },
+    {
+      "path": "conformance/dossier/vectors/key-id-absent.json",
+      "family": "Decision Dossier specification vector",
+      "source": "synthetic",
+      "containsCustomerData": false
+    },
+    {
+      "path": "conformance/dossier/vectors/legacy-key-order.json",
+      "family": "Decision Dossier specification vector",
+      "source": "synthetic",
+      "containsCustomerData": false
+    },
+    {
+      "path": "conformance/dossier/vectors/legacy-lone-surrogate-escaped.json",
+      "family": "Decision Dossier specification vector",
+      "source": "synthetic",
+      "containsCustomerData": false
+    },
+    {
+      "path": "conformance/dossier/vectors/legacy-non-finite-number.json",
+      "family": "Decision Dossier specification vector",
+      "source": "synthetic",
+      "containsCustomerData": false
+    },
+    {
+      "path": "conformance/dossier/vectors/legacy-number-raw-text-signed.json",
+      "family": "Decision Dossier specification vector",
+      "source": "synthetic",
+      "containsCustomerData": false
+    },
+    {
+      "path": "conformance/dossier/vectors/legacy-number-serialization.json",
+      "family": "Decision Dossier specification vector",
+      "source": "synthetic",
+      "containsCustomerData": false
+    },
+    {
+      "path": "conformance/dossier/vectors/legacy-proto-member.json",
+      "family": "Decision Dossier specification vector",
+      "source": "synthetic",
+      "containsCustomerData": false
+    },
+    {
+      "path": "conformance/dossier/vectors/profile-jcs-every-artifact.json",
+      "family": "Decision Dossier specification vector",
+      "source": "synthetic",
+      "containsCustomerData": false
+    },
+    {
+      "path": "conformance/dossier/vectors/profile-legacy-declared.json",
+      "family": "Decision Dossier specification vector",
+      "source": "synthetic",
+      "containsCustomerData": false
+    },
+    {
+      "path": "conformance/dossier/vectors/profile-mismatch-jcs-bytes-declared-legacy.json",
+      "family": "Decision Dossier specification vector",
+      "source": "synthetic",
+      "containsCustomerData": false
+    },
+    {
+      "path": "conformance/dossier/vectors/profile-mismatch-legacy-bytes-declared-jcs.json",
+      "family": "Decision Dossier specification vector",
+      "source": "synthetic",
+      "containsCustomerData": false
+    },
+    {
+      "path": "conformance/dossier/vectors/profile-unknown.json",
+      "family": "Decision Dossier specification vector",
+      "source": "synthetic",
+      "containsCustomerData": false
+    },
+    {
+      "path": "conformance/dossier/vectors/projection-authority-evidence-contradicts.json",
+      "family": "Decision Dossier specification vector",
+      "source": "synthetic",
+      "containsCustomerData": false
+    },
+    {
+      "path": "conformance/dossier/vectors/projection-dossier-id-contradicts.json",
+      "family": "Decision Dossier specification vector",
+      "source": "synthetic",
+      "containsCustomerData": false
+    },
+    {
+      "path": "conformance/dossier/vectors/projection-issuer-tier-unsigned.json",
+      "family": "Decision Dossier specification vector",
+      "source": "synthetic",
+      "containsCustomerData": false
+    },
+    {
+      "path": "conformance/dossier/vectors/projection-routing-outcome-ignored.json",
+      "family": "Decision Dossier specification vector",
+      "source": "synthetic",
+      "containsCustomerData": false
+    },
+    {
+      "path": "conformance/dossier/vectors/proof-bundle-absent.json",
+      "family": "Decision Dossier specification vector",
+      "source": "synthetic",
+      "containsCustomerData": false
+    },
+    {
+      "path": "conformance/dossier/vectors/protocol-1.0-historical.json",
+      "family": "Decision Dossier specification vector",
+      "source": "synthetic",
+      "containsCustomerData": false
+    },
+    {
+      "path": "conformance/dossier/vectors/protocol-partial-envelope.json",
+      "family": "Decision Dossier specification vector",
+      "source": "synthetic",
+      "containsCustomerData": false
+    },
+    {
+      "path": "conformance/dossier/vectors/rotation-active-key-mismatch.json",
+      "family": "Decision Dossier specification vector",
+      "source": "synthetic",
+      "containsCustomerData": false
+    },
+    {
+      "path": "conformance/dossier/vectors/rotation-overlap.json",
+      "family": "Decision Dossier specification vector",
+      "source": "synthetic",
+      "containsCustomerData": false
+    },
+    {
+      "path": "conformance/dossier/vectors/rotation-previous-key-not-selected.json",
+      "family": "Decision Dossier specification vector",
+      "source": "synthetic",
+      "containsCustomerData": false
+    },
+    {
+      "path": "conformance/dossier/vectors/signature-noncanonical-s.json",
+      "family": "Decision Dossier specification vector",
+      "source": "synthetic",
+      "containsCustomerData": false
+    },
+    {
+      "path": "conformance/dossier/vectors/signature-padded.json",
+      "family": "Decision Dossier specification vector",
+      "source": "synthetic",
+      "containsCustomerData": false
+    },
+    {
+      "path": "conformance/dossier/vectors/signature-unrelated-key.json",
+      "family": "Decision Dossier specification vector",
+      "source": "synthetic",
+      "containsCustomerData": false
+    },
+    {
       "path": "dossiers/corpus-jwks.json",
       "family": "Decision Dossier corpus key",
       "source": "synthetic",
@@ -1960,6 +2302,12 @@
     },
     {
       "path": "packages/pipeline/test/dossier/DecisionDossierCorpus.test.ts",
+      "family": "Decision Dossier conformance test",
+      "source": "synthetic",
+      "containsCustomerData": false
+    },
+    {
+      "path": "packages/pipeline/test/dossier/DossierSpecConformance.test.ts",
       "family": "Decision Dossier conformance test",
       "source": "synthetic",
       "containsCustomerData": false

@@ -1,0 +1,117 @@
+{
+  "profile": "decionis.decision-dossier/1",
+  "description": "Canonicalization cases for spec/dossier/v1 §4. `input` is JSON text; a checker parses it and canonicalizes the value under each profile, producing `canonical_json` (whose UTF-8 SHA-256 is `sha256`) or refusing with the code named.",
+  "cases": [
+    {
+      "name": "key-order",
+      "description": "Keys that are array indices, keys at the edge of that rule, and keys whose UTF-16 order differs from their code point order.",
+      "input": "{\"b\":1,\"a\":2,\"10\":3,\"9\":4,\"01\":5,\"-1\":6,\"4294967294\":7,\"4294967295\":8,\" \":9,\"A\":10,\"\\ufffd\":11,\"\\ud83d\\ude00\":12}",
+      "expect": {
+        "DECIONIS_SORTED_JSON_V1": {
+          "canonical_json": "{\"9\":4,\"10\":3,\"4294967294\":7,\" \":9,\"-1\":6,\"01\":5,\"4294967295\":8,\"A\":10,\"a\":2,\"b\":1,\"😀\":12,\"�\":11}",
+          "sha256": "e07c793b741e50299bf61108d6888fc84ee78f39016f2c962d1de92177a94613"
+        },
+        "RFC8785/JCS": {
+          "canonical_json": "{\" \":9,\"-1\":6,\"01\":5,\"10\":3,\"4294967294\":7,\"4294967295\":8,\"9\":4,\"A\":10,\"a\":2,\"b\":1,\"😀\":12,\"�\":11}",
+          "sha256": "5e0c7d09c39760d056d8806187381eaa330c2e043aa4360bfa658591971ae64a"
+        }
+      }
+    },
+    {
+      "name": "numbers",
+      "description": "Number literals whose canonical form is not their text.",
+      "input": "[1.0,-0,1e21,0.0000001,100e-2,12345678901234567890,9007199254740993,5e-324,1.7976931348623157e308,0.000001,123456789012345680000]",
+      "expect": {
+        "DECIONIS_SORTED_JSON_V1": {
+          "canonical_json": "[1,0,1e+21,1e-7,1,12345678901234567000,9007199254740992,5e-324,1.7976931348623157e+308,0.000001,123456789012345680000]",
+          "sha256": "1c745c6680c67db657d5c956050adf57f390581f218d790bf9352fb2fda93f57"
+        },
+        "RFC8785/JCS": {
+          "canonical_json": "[1,0,1e+21,1e-7,1,12345678901234567000,9007199254740992,5e-324,1.7976931348623157e+308,0.000001,123456789012345680000]",
+          "sha256": "1c745c6680c67db657d5c956050adf57f390581f218d790bf9352fb2fda93f57"
+        }
+      }
+    },
+    {
+      "name": "number-non-finite",
+      "description": "A literal outside the binary64 range, which parses to infinity.",
+      "input": "[1e400,-1e400]",
+      "expect": {
+        "DECIONIS_SORTED_JSON_V1": { "refused": "NON_FINITE_NUMBER" },
+        "RFC8785/JCS": { "refused": "NON_FINITE_NUMBER" }
+      },
+      "reference_divergence": {
+        "implementation": "@decionis/verify@0.7.0",
+        "observed": {
+          "DECIONIS_SORTED_JSON_V1": {
+            "canonical_json": "[null,null]",
+            "sha256": "95cb9b4f84ceff132cc7a875d8c192bf4997016a939ee64141c1fd628c0e8738"
+          }
+        }
+      }
+    },
+    {
+      "name": "string-escapes",
+      "description": "Control characters, quotation mark, reverse solidus, solidus, DEL, U+2028, a non-ASCII and an astral character.",
+      "input": "{\"s\":\"\\u0000\\b\\t\\n\\u000b\\f\\r\\u001f\\\"\\\\\\/\\u007f\\u2028é😀\"}",
+      "expect": {
+        "DECIONIS_SORTED_JSON_V1": {
+          "canonical_json": "{\"s\":\"\\u0000\\b\\t\\n\\u000b\\f\\r\\u001f\\\"\\\\/ é😀\"}",
+          "sha256": "fb2a4869a2fae0d61c6c1e90f00b1b45fcd2ce1df99d18dc653b9add821e7a2f"
+        },
+        "RFC8785/JCS": {
+          "canonical_json": "{\"s\":\"\\u0000\\b\\t\\n\\u000b\\f\\r\\u001f\\\"\\\\/ é😀\"}",
+          "sha256": "fb2a4869a2fae0d61c6c1e90f00b1b45fcd2ce1df99d18dc653b9add821e7a2f"
+        }
+      }
+    },
+    {
+      "name": "lone-surrogate",
+      "description": "A lone high surrogate in a value and a lone low surrogate in a key.",
+      "input": "{\"s\":\"\\ud800x\",\"\\udc00\":1}",
+      "expect": {
+        "DECIONIS_SORTED_JSON_V1": {
+          "canonical_json": "{\"s\":\"\\ud800x\",\"\\udc00\":1}",
+          "sha256": "d9623e91a7a49e0b99575b17a3aa4dd0d83d72bd818b4e72ce958747ee068189"
+        },
+        "RFC8785/JCS": { "refused": "LONE_SURROGATE" }
+      }
+    },
+    {
+      "name": "proto-member",
+      "description": "A member named __proto__.",
+      "input": "{\"__proto__\":{\"x\":1},\"a\":1}",
+      "expect": {
+        "DECIONIS_SORTED_JSON_V1": { "refused": "PROTO_MEMBER" },
+        "RFC8785/JCS": {
+          "canonical_json": "{\"__proto__\":{\"x\":1},\"a\":1}",
+          "sha256": "16f0a6f5823c7470398e5edfba59dfbde97abf692bcffed62a946ee9587d1271"
+        }
+      },
+      "reference_divergence": {
+        "implementation": "@decionis/verify@0.7.0",
+        "observed": {
+          "DECIONIS_SORTED_JSON_V1": {
+            "canonical_json": "{\"a\":1}",
+            "sha256": "015abd7f5cc57a2dd94b7590f04ad8084273905ee33ec5cebeae62276a97f862"
+          }
+        }
+      }
+    },
+    {
+      "name": "nesting",
+      "description": "Nested arrays and objects, empty ones included; array order is kept.",
+      "input": "{\"b\":[{\"d\":1,\"c\":[]},{},[3,1,2]],\"a\":{},\"c\":[]}",
+      "expect": {
+        "DECIONIS_SORTED_JSON_V1": {
+          "canonical_json": "{\"a\":{},\"b\":[{\"c\":[],\"d\":1},{},[3,1,2]],\"c\":[]}",
+          "sha256": "47c15a2af962ecca6168c8e9bb4c4ec386213040ee2a256a31db704a55508180"
+        },
+        "RFC8785/JCS": {
+          "canonical_json": "{\"a\":{},\"b\":[{\"c\":[],\"d\":1},{},[3,1,2]],\"c\":[]}",
+          "sha256": "47c15a2af962ecca6168c8e9bb4c4ec386213040ee2a256a31db704a55508180"
+        }
+      }
+    }
+  ]
+}

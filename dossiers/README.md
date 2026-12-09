@@ -14,6 +14,10 @@ execution-eligible and also signs a version `2.1` execution binding with RFC 878
 `ESCALATE` are not eligible and carry none. The automated test discovers every file in
 [`vectors/`](./vectors/) and verifies it with the separately published `@decionis/verify` package.
 
+The format these vectors follow is specified in [Decision Dossier v1](../spec/dossier/v1/README.md),
+whose own vectors, in [`conformance/dossier/`](../conformance/dossier/), start from these dossiers
+and change one thing each.
+
 The proof bundles declare the rotation policy production dossiers carry (`JWKS_OVERLAP`, with the
 well-known JWKS path). The synthetic key is not served from that path, so pass
 [`corpus-jwks.json`](./corpus-jwks.json) to a verifier explicitly, as the commands below do.
@@ -76,7 +80,7 @@ That claim requires a real dossier and the live Decionis JWKS. Run the following
 dossier obtained through an authorized Decionis route, and do not commit the dossier or its contents:
 
 ```bash
-npx -y @decionis/verify@0.4.0 \
+npx -y @decionis/verify@0.7.0 \
   --file /absolute/path/to/live-decision-dossier.json \
   --jwks https://api.decionis.com/v1/.well-known/decision-dossier-jwks.json
 ```
@@ -89,6 +93,8 @@ repository gate.
 
 ## Changes
 
+- **2026-12-09:** the repository pins `@decionis/verify` 0.7.0, and the format is specified in
+  [`spec/dossier/v1/`](../spec/dossier/v1/README.md). No vector here changed.
 - **2026-09-25:** regenerated in the Protocol 1.1 shape with the production rotation policy. The
   earlier corpus declared a `STATIC_PUBLIC_CORPUS_KEY` rotation policy and Protocol 1.0 metadata,
   which `@decionis/verify` has rejected since 0.3.0 (Protocol 1.1); the repository pinned 0.2.0, so

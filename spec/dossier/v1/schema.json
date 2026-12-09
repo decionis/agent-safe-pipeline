@@ -1,0 +1,643 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/decionis/agent-safe-pipeline/blob/master/spec/dossier/v1/schema.json",
+  "title": "Decionis Decision Dossier v1: the members a checker reads",
+  "description": "The shapes spec/dossier/v1/README.md states for the members of a Decision Dossier that verification reads: the proof bundle and its artifacts (§3, §5), the dossier key set (§6), the signed Protocol 1.1 claims and their unsigned projection (§7), and the execution binding (§7). Every other member of a dossier is open. A rule this schema cannot state (key_id equal to active_key_id and absent from previous_key_ids, one artifact per kind and per path, identifiers trimmed before they are compared, the time ordering of a binding, the cross-artifact commitments) is stated in the README, which governs where the two differ.",
+  "type": "object",
+  "required": ["integrity"],
+  "properties": {
+    "integrity": {
+      "type": "object",
+      "properties": { "proof_bundle": { "$ref": "#/$defs/proof_bundle" } }
+    },
+    "portable_artifact": {
+      "type": "object",
+      "properties": { "machine_readable": { "$ref": "#/$defs/protocol_11_claims" } }
+    },
+    "authority_evidence": { "$ref": "#/$defs/authority_evidence" },
+    "execution_binding": { "$ref": "#/$defs/execution_binding" },
+    "inputs_snapshot": { "type": "object" },
+    "linked_data": { "type": "object", "properties": { "document": {} } }
+  },
+  "$defs": {
+    "proof_bundle": {
+      "description": "README §5. Members not named here are ignored.",
+      "type": "object",
+      "required": [
+        "bundle_type",
+        "version",
+        "issued_at",
+        "algorithm",
+        "key_id",
+        "rotation_policy",
+        "artifacts"
+      ],
+      "properties": {
+        "bundle_type": { "const": "decionis.decision_dossier.proof_bundle" },
+        "version": { "enum": ["2.0", "2.1"] },
+        "issued_at": { "$ref": "#/$defs/bundle_date_time" },
+        "algorithm": { "const": "Ed25519" },
+        "key_id": { "$ref": "#/$defs/key_id" },
+        "rotation_policy": { "$ref": "#/$defs/rotation_policy" },
+        "artifacts": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 4,
+          "items": { "$ref": "#/$defs/proof_artifact" }
+        }
+      },
+      "if": { "properties": { "version": { "const": "2.0" } }, "required": ["version"] },
+      "then": {
+        "properties": {
+          "artifacts": {
+            "items": {
+              "not": {
+                "properties": { "artifact_kind": { "const": "execution_binding" } },
+                "required": ["artifact_kind"]
+              }
+            }
+          }
+        }
+      }
+    },
+    "proof_artifact": {
+      "description": "README §5. Each kind has exactly one document_path and media_type; an execution_binding artifact is RFC 8785. A bundle lists each kind, and so each path, at most once.",
+      "type": "object",
+      "required": [
+        "artifact_kind",
+        "media_type",
+        "document_path",
+        "canonical_document_sha256",
+        "signature"
+      ],
+      "properties": {
+        "artifact_kind": {
+          "enum": ["portable_artifact", "inputs_snapshot", "json_ld", "execution_binding"]
+        },
+        "media_type": { "enum": ["application/json", "application/ld+json"] },
+        "document_path": {
+          "enum": [
+            "/portable_artifact",
+            "/inputs_snapshot",
+            "/linked_data/document",
+            "/execution_binding"
+          ]
+        },
+        "canonicalization_profile": { "enum": ["DECIONIS_SORTED_JSON_V1", "RFC8785/JCS"] },
+        "canonical_document_sha256": { "type": "string", "pattern": "^[0-9a-f]{64}$" },
+        "signature": {
+          "description": "The 64-byte Ed25519 signature, base64url without padding (RFC 4648 §5).",
+          "type": "string",
+          "pattern": "^[A-Za-z0-9_-]{86}$"
+        }
+      },
+      "oneOf": [
+        {
+          "properties": {
+            "artifact_kind": { "const": "portable_artifact" },
+            "document_path": { "const": "/portable_artifact" },
+            "media_type": { "const": "application/json" }
+          }
+        },
+        {
+          "properties": {
+            "artifact_kind": { "const": "inputs_snapshot" },
+            "document_path": { "const": "/inputs_snapshot" },
+            "media_type": { "const": "application/json" }
+          }
+        },
+        {
+          "properties": {
+            "artifact_kind": { "const": "json_ld" },
+            "document_path": { "const": "/linked_data/document" },
+            "media_type": { "const": "application/ld+json" }
+          }
+        },
+        {
+          "required": ["canonicalization_profile"],
+          "properties": {
+            "artifact_kind": { "const": "execution_binding" },
+            "document_path": { "const": "/execution_binding" },
+            "media_type": { "const": "application/json" },
+            "canonicalization_profile": { "const": "RFC8785/JCS" }
+          }
+        }
+      ]
+    },
+    "rotation_policy": {
+      "description": "README §6. Metadata only: it never selects a verification key. active_key_id equals the bundle's key_id, which previous_key_ids does not contain.",
+      "type": "object",
+      "required": [
+        "strategy",
+        "active_key_id",
+        "previous_key_ids",
+        "verification_grace_period_days",
+        "rotated_at",
+        "public_jwks_path"
+      ],
+      "properties": {
+        "strategy": { "const": "JWKS_OVERLAP" },
+        "active_key_id": { "$ref": "#/$defs/key_id" },
+        "previous_key_ids": {
+          "type": "array",
+          "maxItems": 32,
+          "uniqueItems": true,
+          "items": { "$ref": "#/$defs/key_id" }
+        },
+        "verification_grace_period_days": { "type": "integer", "minimum": 1, "maximum": 3650 },
+        "rotated_at": {
+          "anyOf": [{ "type": "null" }, { "$ref": "#/$defs/bundle_date_time" }]
+        },
+        "public_jwks_path": { "const": "/.well-known/decision-dossier-jwks.json" },
+        "public_jwks_url": {
+          "description": "Where the issuer serves the key set. A location, not a trust anchor (README §6).",
+          "type": "string",
+          "maxLength": 2048,
+          "pattern": "^https://[^@/?#\\s]+(?:[/?#][^\\s]*)?$"
+        }
+      }
+    },
+    "jwks": {
+      "description": "README §6: a JWK Set (RFC 7517 §5) of at most 128 keys. Every key is an object; a key that carries private key material makes the whole set unusable.",
+      "type": "object",
+      "required": ["keys"],
+      "properties": {
+        "keys": {
+          "type": "array",
+          "maxItems": 128,
+          "items": {
+            "type": "object",
+            "properties": {
+              "kid": { "$ref": "#/$defs/key_id" },
+              "kty": { "$ref": "#/$defs/jwk_text" },
+              "crv": { "$ref": "#/$defs/jwk_text" },
+              "alg": { "$ref": "#/$defs/jwk_text" },
+              "use": { "$ref": "#/$defs/jwk_text" },
+              "x": { "$ref": "#/$defs/jwk_text" }
+            },
+            "not": {
+              "anyOf": [
+                { "required": ["d"] },
+                { "required": ["p"] },
+                { "required": ["q"] },
+                { "required": ["dp"] },
+                { "required": ["dq"] },
+                { "required": ["qi"] },
+                { "required": ["oth"] },
+                { "required": ["k"] }
+              ]
+            }
+          }
+        }
+      }
+    },
+    "dossier_jwk": {
+      "description": "README §6: what a key must be to be a candidate for a bundle's key_id. Exactly one key in the set may be a candidate.",
+      "type": "object",
+      "required": ["kty", "crv", "kid", "x"],
+      "properties": {
+        "kty": { "const": "OKP" },
+        "crv": { "const": "Ed25519" },
+        "kid": { "$ref": "#/$defs/key_id" },
+        "x": { "type": "string", "pattern": "^[A-Za-z0-9_-]{43}$" },
+        "alg": { "const": "EdDSA" },
+        "use": { "const": "sig" }
+      }
+    },
+    "protocol_11_claims": {
+      "description": "README §7: the signed claims at /portable_artifact/machine_readable, as a Protocol 1.1 checker reads them. Other members are open. Absent protocol_version and absent 1.1 fields is a historical dossier; anything else that is not protocol_version 1.1 is refused.",
+      "type": "object",
+      "properties": {
+        "protocol_version": { "type": "string" },
+        "dossier_id": { "$ref": "#/$defs/identifier" },
+        "evaluation_id": { "$ref": "#/$defs/identifier" },
+        "mode": { "$ref": "#/$defs/evaluation_mode" },
+        "authority_classification": { "$ref": "#/$defs/authority_classification" },
+        "verdict": { "$ref": "#/$defs/verdict" },
+        "execution_eligible": { "type": "boolean" },
+        "policy_reference": { "$ref": "#/$defs/policy_reference" },
+        "evaluation_semantics": { "$ref": "#/$defs/evaluation_semantics" },
+        "input_snapshot_digest": { "$ref": "#/$defs/sha256_digest" },
+        "execution_binding_digest": {
+          "anyOf": [{ "type": "null" }, { "$ref": "#/$defs/sha256_digest" }]
+        },
+        "issuer_context": {
+          "type": "object",
+          "properties": { "tier": { "type": "string" } }
+        }
+      },
+      "if": {
+        "properties": { "protocol_version": { "const": "1.1" } },
+        "required": ["protocol_version"]
+      },
+      "then": {
+        "required": [
+          "dossier_id",
+          "mode",
+          "authority_classification",
+          "verdict",
+          "execution_eligible",
+          "policy_reference",
+          "evaluation_semantics",
+          "input_snapshot_digest",
+          "execution_binding_digest"
+        ]
+      }
+    },
+    "authority_evidence": {
+      "description": "README §7: the authority statement built from the signed claims, and the shape of the unsigned top-level projection of it, which must equal it under RFC 8785.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "protocol_version",
+        "evaluation_id",
+        "dossier_id",
+        "evaluation_mode",
+        "authority_classification",
+        "verdict",
+        "execution_eligible",
+        "policy_reference",
+        "evaluation_semantics",
+        "input_snapshot_digest",
+        "execution_binding_digest"
+      ],
+      "properties": {
+        "protocol_version": { "const": "1.1" },
+        "evaluation_id": { "$ref": "#/$defs/identifier" },
+        "dossier_id": { "$ref": "#/$defs/identifier" },
+        "evaluation_mode": { "$ref": "#/$defs/evaluation_mode" },
+        "authority_classification": { "$ref": "#/$defs/authority_classification" },
+        "verdict": { "$ref": "#/$defs/verdict" },
+        "execution_eligible": { "type": "boolean" },
+        "policy_reference": { "$ref": "#/$defs/policy_reference" },
+        "evaluation_semantics": { "$ref": "#/$defs/evaluation_semantics" },
+        "input_snapshot_digest": { "$ref": "#/$defs/sha256_digest" },
+        "execution_binding_digest": {
+          "anyOf": [{ "type": "null" }, { "$ref": "#/$defs/sha256_digest" }]
+        }
+      },
+      "allOf": [
+        {
+          "if": { "properties": { "evaluation_mode": { "const": "ENFORCEMENT" } } },
+          "then": { "properties": { "authority_classification": { "const": "AUTHORITATIVE" } } },
+          "else": { "properties": { "authority_classification": { "const": "OBSERVATIONAL" } } }
+        },
+        {
+          "if": { "properties": { "execution_eligible": { "const": true } } },
+          "then": {
+            "properties": {
+              "authority_classification": { "const": "AUTHORITATIVE" },
+              "verdict": { "const": "ALLOW" },
+              "execution_binding_digest": { "$ref": "#/$defs/sha256_digest" }
+            }
+          },
+          "else": { "properties": { "execution_binding_digest": { "type": "null" } } }
+        }
+      ]
+    },
+    "policy_reference": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["policy_id", "revision_id", "version", "digest"],
+      "properties": {
+        "policy_id": { "$ref": "#/$defs/identifier" },
+        "revision_id": { "$ref": "#/$defs/identifier" },
+        "version": { "$ref": "#/$defs/identifier" },
+        "digest": { "$ref": "#/$defs/sha256_digest" }
+      }
+    },
+    "evaluation_semantics": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "protocol_version",
+        "evaluator_version",
+        "policy_schema_version",
+        "canonicalization",
+        "digest_algorithm",
+        "signal_normalization_version"
+      ],
+      "properties": {
+        "protocol_version": { "const": "1.1" },
+        "evaluator_version": { "$ref": "#/$defs/identifier" },
+        "policy_schema_version": { "$ref": "#/$defs/identifier" },
+        "canonicalization": { "const": "RFC8785/JCS" },
+        "digest_algorithm": { "const": "SHA-256" },
+        "signal_normalization_version": { "$ref": "#/$defs/identifier" }
+      }
+    },
+    "execution_binding": {
+      "description": "README §7: binding schema 1.0, closed at every level. not_before, when not null, is not before issued_at; expires_at is after not_before, or after issued_at when not_before is null; both compared at millisecond precision.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "binding_schema_version",
+        "dossier_id",
+        "evaluation_id",
+        "payload",
+        "execution_target",
+        "policy",
+        "material_signals",
+        "issued_at",
+        "not_before",
+        "expires_at",
+        "nonce",
+        "idempotency_key",
+        "execution_correlation_id",
+        "concurrency_scope_digest",
+        "authorization_state_digest",
+        "presence_approval"
+      ],
+      "properties": {
+        "binding_schema_version": { "const": "1.0" },
+        "dossier_id": { "$ref": "#/$defs/identifier" },
+        "evaluation_id": { "$ref": "#/$defs/identifier" },
+        "payload": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["digest", "digest_algorithm", "canonicalization_profile"],
+          "properties": {
+            "digest": { "$ref": "#/$defs/sha256_digest" },
+            "digest_algorithm": { "const": "SHA-256" },
+            "canonicalization_profile": { "$ref": "#/$defs/identifier" }
+          }
+        },
+        "expected_effect_digest": { "$ref": "#/$defs/sha256_digest" },
+        "execution_target": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["system", "environment", "operation", "resource", "endpoint"],
+          "properties": {
+            "system": { "$ref": "#/$defs/identifier" },
+            "environment": { "$ref": "#/$defs/identifier" },
+            "operation": { "$ref": "#/$defs/identifier" },
+            "resource": { "$ref": "#/$defs/identifier" },
+            "endpoint": { "anyOf": [{ "type": "null" }, { "$ref": "#/$defs/identifier" }] }
+          }
+        },
+        "policy": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["identifier", "version", "digest", "digest_algorithm"],
+          "properties": {
+            "identifier": { "$ref": "#/$defs/identifier" },
+            "version": { "$ref": "#/$defs/identifier" },
+            "digest": { "$ref": "#/$defs/sha256_digest" },
+            "digest_algorithm": { "const": "SHA-256" },
+            "governed_authority": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "policyId",
+                "deploymentId",
+                "deploymentDigest",
+                "activeDeploymentId",
+                "generation"
+              ],
+              "properties": {
+                "policyId": { "$ref": "#/$defs/policy_runtime_id" },
+                "deploymentId": { "$ref": "#/$defs/policy_runtime_id" },
+                "deploymentDigest": { "$ref": "#/$defs/sha256_digest" },
+                "activeDeploymentId": { "$ref": "#/$defs/policy_runtime_id" },
+                "generation": { "type": "integer", "minimum": 1 }
+              }
+            }
+          }
+        },
+        "material_signals": {
+          "type": "array",
+          "maxItems": 100,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["signal_id", "version", "observed_at", "value_digest", "evidence_digest"],
+            "properties": {
+              "signal_id": { "$ref": "#/$defs/identifier" },
+              "version": { "$ref": "#/$defs/identifier" },
+              "observed_at": { "$ref": "#/$defs/binding_date_time" },
+              "value_digest": {
+                "anyOf": [{ "type": "null" }, { "$ref": "#/$defs/sha256_digest" }]
+              },
+              "evidence_digest": {
+                "anyOf": [{ "type": "null" }, { "$ref": "#/$defs/sha256_digest" }]
+              }
+            },
+            "not": {
+              "properties": {
+                "value_digest": { "type": "null" },
+                "evidence_digest": { "type": "null" }
+              }
+            }
+          }
+        },
+        "issued_at": { "$ref": "#/$defs/binding_date_time" },
+        "not_before": { "anyOf": [{ "type": "null" }, { "$ref": "#/$defs/binding_date_time" }] },
+        "expires_at": { "$ref": "#/$defs/binding_date_time" },
+        "nonce": { "type": "string", "pattern": "^[A-Za-z0-9_-]{43,128}$" },
+        "idempotency_key": { "anyOf": [{ "type": "null" }, { "$ref": "#/$defs/identifier" }] },
+        "execution_correlation_id": { "$ref": "#/$defs/identifier" },
+        "concurrency_scope_digest": { "$ref": "#/$defs/sha256_digest" },
+        "authorization_state_digest": { "$ref": "#/$defs/sha256_digest" },
+        "presence_approval": {
+          "anyOf": [{ "type": "null" }, { "$ref": "#/$defs/presence_approval" }]
+        },
+        "attested_approval": { "$ref": "#/$defs/attested_approval" },
+        "signed_signals": {
+          "type": "array",
+          "maxItems": 8,
+          "items": { "$ref": "#/$defs/signed_signal" }
+        },
+        "allowance_draws": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 8,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["allowance_key", "amount"],
+            "properties": {
+              "allowance_key": { "type": "string", "pattern": "^[a-z0-9][a-z0-9._:-]{0,127}$" },
+              "amount": {
+                "anyOf": [
+                  { "type": "null" },
+                  { "type": "integer", "minimum": 1, "maximum": 9007199254740991 }
+                ]
+              }
+            }
+          }
+        }
+      }
+    },
+    "presence_approval": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "approval_reference",
+        "receipt_dossier_id",
+        "approver_identity",
+        "approver_role",
+        "approved_action_digest",
+        "action_binding_digest",
+        "expires_at",
+        "conditions_digest"
+      ],
+      "properties": {
+        "approval_reference": { "$ref": "#/$defs/identifier" },
+        "receipt_dossier_id": { "$ref": "#/$defs/identifier" },
+        "approver_identity": { "$ref": "#/$defs/identifier" },
+        "approver_role": { "anyOf": [{ "type": "null" }, { "$ref": "#/$defs/identifier" }] },
+        "approved_action_digest": { "$ref": "#/$defs/sha256_digest" },
+        "action_binding_digest": { "$ref": "#/$defs/sha256_digest" },
+        "expires_at": { "$ref": "#/$defs/binding_date_time" },
+        "conditions_digest": { "$ref": "#/$defs/sha256_digest" },
+        "approved_at": { "$ref": "#/$defs/binding_date_time" },
+        "authenticator": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "method": { "anyOf": [{ "type": "null" }, { "$ref": "#/$defs/identifier" }] },
+            "aaguid": { "anyOf": [{ "type": "null" }, { "$ref": "#/$defs/identifier" }] },
+            "device_platform": { "anyOf": [{ "type": "null" }, { "$ref": "#/$defs/identifier" }] },
+            "user_verified": { "type": ["boolean", "null"] },
+            "attestation_reference": {
+              "anyOf": [{ "type": "null" }, { "$ref": "#/$defs/identifier" }]
+            }
+          }
+        }
+      }
+    },
+    "attested_approval": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "provider",
+        "method",
+        "approver_role",
+        "subject",
+        "attestation_id",
+        "key_id",
+        "approved_action_digest",
+        "approved_at",
+        "expires_at"
+      ],
+      "properties": {
+        "provider": { "$ref": "#/$defs/identifier" },
+        "method": { "$ref": "#/$defs/identifier" },
+        "approver_role": { "$ref": "#/$defs/identifier" },
+        "subject": { "$ref": "#/$defs/identifier" },
+        "attestation_id": { "$ref": "#/$defs/identifier" },
+        "key_id": { "$ref": "#/$defs/identifier" },
+        "approved_action_digest": { "$ref": "#/$defs/sha256_digest" },
+        "approved_at": { "$ref": "#/$defs/binding_date_time" },
+        "expires_at": { "$ref": "#/$defs/binding_date_time" },
+        "token_match": { "type": "boolean" },
+        "network_validated": { "type": "boolean" }
+      }
+    },
+    "signed_signal": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "name",
+        "producer",
+        "method",
+        "subject",
+        "signal_id",
+        "key_id",
+        "issued_at",
+        "expires_at",
+        "evidence_digest",
+        "covers",
+        "covers_intent"
+      ],
+      "properties": {
+        "name": { "$ref": "#/$defs/identifier" },
+        "producer": { "$ref": "#/$defs/identifier" },
+        "method": { "$ref": "#/$defs/identifier" },
+        "subject": { "$ref": "#/$defs/identifier" },
+        "signal_id": { "$ref": "#/$defs/identifier" },
+        "key_id": { "$ref": "#/$defs/identifier" },
+        "issued_at": { "$ref": "#/$defs/binding_date_time" },
+        "expires_at": { "$ref": "#/$defs/binding_date_time" },
+        "evidence_digest": { "$ref": "#/$defs/sha256_digest" },
+        "covers": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["action", "agent", "amount", "currency", "card"],
+          "properties": {
+            "action": { "type": ["boolean", "null"] },
+            "agent": { "type": ["boolean", "null"] },
+            "amount": { "type": ["boolean", "null"] },
+            "currency": { "type": ["boolean", "null"] },
+            "card": { "type": ["boolean", "null"] }
+          }
+        },
+        "covers_intent": { "type": "boolean" },
+        "agent": { "$ref": "#/$defs/identifier" },
+        "scope": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["actions"],
+          "properties": {
+            "actions": {
+              "type": "array",
+              "minItems": 1,
+              "maxItems": 32,
+              "items": { "$ref": "#/$defs/identifier" }
+            }
+          }
+        },
+        "limits": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["currency", "amount_minor"],
+          "properties": {
+            "currency": { "type": "string", "pattern": "^[A-Z]{3}$" },
+            "amount_minor": { "type": "integer", "minimum": 0, "maximum": 9007199254740991 }
+          }
+        },
+        "card_token_ref": { "$ref": "#/$defs/identifier" }
+      }
+    },
+    "evaluation_mode": { "enum": ["SHADOW", "PARALLEL", "ENFORCEMENT"] },
+    "authority_classification": { "enum": ["AUTHORITATIVE", "OBSERVATIONAL"] },
+    "verdict": { "enum": ["ALLOW", "ESCALATE", "BLOCK"] },
+    "identifier": {
+      "description": "1 to 500 UTF-16 code units once leading and trailing white space (as ECMAScript String.prototype.trim removes it) is removed. A producer writes it already trimmed; a checker trims before it compares or digests (README §7).",
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 500,
+      "pattern": "^\\S(?:[\\s\\S]*\\S)?$"
+    },
+    "policy_runtime_id": {
+      "description": "A governed-authority identifier: a UUID in 8-4-4-4-12 hexadecimal groups, either case, with no version or variant check.",
+      "type": "string",
+      "pattern": "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$"
+    },
+    "key_id": {
+      "description": "1 to 128 UTF-16 code units, no control character (U+0000 to U+001F, U+007F), no leading or trailing white space.",
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 128,
+      "pattern": "^[^\\s\\u0000-\\u001f\\u007f](?:[^\\u0000-\\u001f\\u007f]*[^\\s\\u0000-\\u001f\\u007f])?$"
+    },
+    "jwk_text": {
+      "description": "A JWK member the checker reads: 1 to 512 UTF-16 code units, no control character, no leading or trailing white space.",
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 512,
+      "pattern": "^[^\\s\\u0000-\\u001f\\u007f](?:[^\\u0000-\\u001f\\u007f]*[^\\s\\u0000-\\u001f\\u007f])?$"
+    },
+    "sha256_digest": { "type": "string", "pattern": "^sha256:[0-9a-f]{64}$" },
+    "bundle_date_time": {
+      "description": "An RFC 3339 date-time with 0 to 9 fractional digits and Z or a numeric offset, which must also be a real instant.",
+      "type": "string",
+      "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(?:\\.\\d{1,9})?(?:Z|[+-]\\d{2}:\\d{2})$"
+    },
+    "binding_date_time": {
+      "description": "A UTC date-time ending in Z, seconds and any number of fractional digits optional, on a real calendar date.",
+      "type": "string",
+      "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|02-(?:0[1-9]|1\\d|2[0-8])))T(?:[01]\\d|2[0-3]):[0-5]\\d(?::[0-5]\\d(?:\\.\\d+)?)?Z$"
+    }
+  }
+}

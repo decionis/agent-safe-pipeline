@@ -48,8 +48,8 @@
     "build": "pnpm -r build",
     "dependabot:check": "node scripts/CheckDependabotCoverage.mjs",
     "discovery": "node scripts/CheckDiscovery.mjs",
-    "dossiers:check": "node scripts/GenerateDossierCorpus.mjs --check",
-    "dossiers:regenerate": "node scripts/GenerateDossierCorpus.mjs",
+    "dossiers:check": "node scripts/GenerateDossierCorpus.mjs --check && node scripts/GenerateDossierVectors.mjs --check",
+    "dossiers:regenerate": "node scripts/GenerateDossierCorpus.mjs && node scripts/GenerateDossierVectors.mjs",
     "decionis:verify": "node scripts/VerifyDossier.mjs",
     "format": "prettier --check .",
     "format:fix": "prettier --write .",
@@ -84,7 +84,7 @@
     "pre-commit": "pnpm precommit"
   },
   "devDependencies": {
-    "@decionis/verify": "0.4.0",
+    "@decionis/verify": "0.7.0",
     "@eslint/js": "^9.16.0",
     "@types/node": "^26.6.5",
     "@typescript-eslint/eslint-plugin": "^8.71.2",
