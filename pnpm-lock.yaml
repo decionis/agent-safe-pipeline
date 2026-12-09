@@ -275,8 +275,8 @@ importers:
         specifier: ^3.1183.0
         version: 3.1183.0
       '@decionis/policy-kernel':
-        specifier: 0.2.0
-        version: 0.2.0
+        specifier: 0.3.0
+        version: 0.3.0
       pg:
         specifier: ^8.23.1
         version: 8.23.1
@@ -313,8 +313,8 @@ importers:
         version: 4.6.7
     devDependencies:
       '@decionis/policy-kernel':
-        specifier: 0.2.0
-        version: 0.2.0
+        specifier: 0.3.0
+        version: 0.3.0
       '@stryker-mutator/core':
         specifier: 10.0.0
         version: 10.0.0(@types/node@26.6.5)
@@ -642,8 +642,8 @@ packages:
     resolution: {integrity: sha512-6zABk/ECA/QYSCQ1NGiVwwbQerUCZ+TQbp64Q3AgmfNvurHH0j8TtXa1qbShXA6qqkpAj4V5W8pP6mLe1mcMqA==}
     engines: {node: '>=18'}
 
-  '@decionis/policy-kernel@0.2.0':
-    resolution: {integrity: sha512-YAcB+RoHAV/lx0hpJcmXDNN0yYFY/NrR+/1nongtdxls2Ay+7ue2eXJFs4KU/vUMjzRiGL+b/QnsJq/kUIZhjQ==}
+  '@decionis/policy-kernel@0.3.0':
+    resolution: {integrity: sha512-B+MJmndPj1zMR9j7eSccpHSM/8TIdcjJWAzWiPdIfQo6inVGkrInp+J3aWGecYggDdhpu1WZtOvn/2EcRChBjA==}
     engines: {node: '>=20'}
     hasBin: true
 
@@ -3903,7 +3903,7 @@ snapshots:
 
   '@bcoe/v8-coverage@1.0.2': {}
 
-  '@decionis/policy-kernel@0.2.0': {}
+  '@decionis/policy-kernel@0.3.0': {}
 
   '@decionis/presence-node@0.2.0':
     dependencies:
