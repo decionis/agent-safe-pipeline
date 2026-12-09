@@ -726,6 +726,7 @@ describe("ExecutorConfigLoader", () => {
     expect(config.edge).toEqual({
       engine: "agentsafe",
       wasmPath: "/opt/edge/core.wasm",
+      bundleJwksPath: null,
       orgId: "org-synthetic",
       bundle: { source: "url" },
       refreshSeconds: 3_600,
@@ -746,6 +747,7 @@ describe("ExecutorConfigLoader", () => {
     ).toEqual({
       engine: "agentsafe",
       wasmPath: "/opt/edge/core.wasm",
+      bundleJwksPath: null,
       orgId: "org-synthetic",
       bundle: { source: "file", file: "/var/run/agent-safe/bundle.jws" },
       refreshSeconds: 600,
@@ -796,7 +798,34 @@ describe("ExecutorConfigLoader", () => {
     // The kernel brings its own module: no module file is needed, and one beside it is refused.
     expect(
       ExecutorConfigLoader.load({ ...edge, EXECUTOR_EDGE_ENGINE: "kernel" }).edge,
-    ).toMatchObject({ engine: "kernel", wasmPath: "" });
+    ).toMatchObject({ engine: "kernel", wasmPath: "", bundleJwksPath: null });
+    // An operator's JWKS replaces the kernel's pinned keys; the agentsafe engine refuses it.
+    expect(
+      ExecutorConfigLoader.load({
+        ...edge,
+        EXECUTOR_EDGE_ENGINE: "kernel",
+        EXECUTOR_EDGE_BUNDLE_JWKS_PATH: "/etc/agent-safe/bundle-jwks.json",
+      }).edge,
+    ).toMatchObject({ engine: "kernel", bundleJwksPath: "/etc/agent-safe/bundle-jwks.json" });
+    for (const engine of [{}, { EXECUTOR_EDGE_ENGINE: "agentsafe" }]) {
+      expect(
+        refusal({
+          ...edge,
+          ...engine,
+          EXECUTOR_EDGE_WASM_PATH: "/opt/edge/core.wasm",
+          EXECUTOR_EDGE_BUNDLE_JWKS_PATH: "/etc/agent-safe/bundle-jwks.json",
+        }),
+      ).toBe(
+        "CONFIG_INVALID: EXECUTOR_EDGE_BUNDLE_JWKS_PATH (only with EXECUTOR_EDGE_ENGINE=kernel)",
+      );
+    }
+    expect(
+      refusal({
+        ...edge,
+        EXECUTOR_EDGE_ENGINE: "kernel",
+        EXECUTOR_EDGE_BUNDLE_JWKS_PATH: "relative/bundle-jwks.json",
+      }),
+    ).toBe("CONFIG_INVALID: EXECUTOR_EDGE_BUNDLE_JWKS_PATH");
     expect(
       refusal({
         ...edge,

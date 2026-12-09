@@ -17,7 +17,8 @@ export type EdgeRecordsConfig =
 /**
  * What decides at the edge. `agentsafe` (the default): AgentSafe's own host
  * of the module file named by `*_WASM_PATH`. `kernel`: `@decionis/policy-kernel`,
- * which brings its own module (ABI 12) and its own pinned keys.
+ * which brings its own module (ABI 12) and its own pinned keys, or the
+ * operator's JWKS named by `*_BUNDLE_JWKS_PATH` in their place.
  */
 export type EdgeEngineName = "agentsafe" | "kernel";
 
@@ -30,6 +31,13 @@ export interface EdgeConfig {
    * refuses to start without a valid one. Empty for the `kernel` engine.
    */
   readonly wasmPath: string;
+  /**
+   * `kernel` engine only: an operator's JWKS file whose keys REPLACE the keys
+   * the kernel pins, never merged with them. Read once, at start; a file that
+   * cannot be read or is not a usable set refuses the start. Null: the
+   * pinned keys.
+   */
+  readonly bundleJwksPath: string | null;
   /** The Decionis organisation the bundles are issued to (their audience). */
   readonly orgId: string;
   /** `url`: fetched from Decionis with the API key. `file`: placed by an operator, re-read on change. */
@@ -88,6 +96,7 @@ const RECORDS_SUFFIXES = [
 const SUFFIXES = [
   "ENGINE",
   "WASM_PATH",
+  "BUNDLE_JWKS_PATH",
   "ORG_ID",
   "BUNDLE_SOURCE",
   "BUNDLE_FILE",
@@ -129,6 +138,7 @@ const nativeLabel = z
 const SHAPES = {
   ENGINE: z.enum(["agentsafe", "kernel"]),
   WASM_PATH: absolutePath,
+  BUNDLE_JWKS_PATH: absolutePath,
   ORG_ID: identifier,
   BUNDLE_SOURCE: z.enum(["url", "file"]),
   BUNDLE_FILE: absolutePath,
@@ -199,6 +209,11 @@ export class EdgeConfigLoader {
     if (engine === "kernel" && values.WASM_PATH !== undefined) {
       fail(name("WASM_PATH"), `only with ${name("ENGINE")}=agentsafe`);
     }
+    // Trust anchors replace the kernel's pinned keys; the agentsafe engine's
+    // module checks its own, so the file there would be ignored: refused.
+    if (engine === "agentsafe" && values.BUNDLE_JWKS_PATH !== undefined) {
+      fail(name("BUNDLE_JWKS_PATH"), `only with ${name("ENGINE")}=kernel`);
+    }
     const missing = [
       ...(engine === "agentsafe" && values.WASM_PATH === undefined ? [name("WASM_PATH")] : []),
       ...(orgId === undefined ? [name("ORG_ID")] : []),
@@ -246,6 +261,7 @@ export class EdgeConfigLoader {
     return {
       engine,
       wasmPath: values.WASM_PATH ?? "",
+      bundleJwksPath: values.BUNDLE_JWKS_PATH ?? null,
       orgId: orgId ?? "",
       bundle: file === undefined ? { source: "url" } : { source: "file", file },
       refreshSeconds: values.REFRESH_SECONDS ?? 3_600,

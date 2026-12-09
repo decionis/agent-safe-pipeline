@@ -134,20 +134,17 @@ the bundle window, single use, records and the failure policy do not change.
 | Engine                | What decides                                                                                                                                                                       |
 | --------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `agentsafe` (default) | The module file you place at `AGENTSAFE_EDGE_WASM_PATH` (ABI 3 to 12), hosted by AgentSafe. Nothing changes if you do not set the variable.                                        |
-| `kernel`              | `@decionis/policy-kernel` 0.2.0, the Decionis policy kernel. It brings its own module (ABI 12), so leave `AGENTSAFE_EDGE_WASM_PATH` unset: the gateway refuses to start with both. |
+| `kernel`              | `@decionis/policy-kernel` 0.3.0, the Decionis policy kernel. It brings its own module (ABI 12), so leave `AGENTSAFE_EDGE_WASM_PATH` unset: the gateway refuses to start with both. |
 
 With `kernel`:
 
 - **Install the package.** `@decionis/policy-kernel` is an optional dependency of
-  `@decionis/agentsafe`, pinned to 0.2.0. If it is missing, or another version is installed, the
+  `@decionis/agentsafe`, pinned to 0.3.0. If it is missing, or another version is installed, the
   gateway refuses to start with `CONFIG_INVALID: AGENTSAFE_EDGE_ENGINE (EDGE_KERNEL_MISSING)` or
   `(EDGE_KERNEL_VERSION)`. It never falls back to the other engine. The single executable does not
   carry it, so use the npm package or the container image.
-- **Bundles are verified against the kernel's own keys.** A bundle loads only if it is signed with
-  a production key that kernel release pins. Nothing is fetched to decide that. A key Decionis
-  withdraws stays trusted until you install a kernel release without it, which is why the version
-  is pinned exactly. This differs from `agentsafe`, which trusts the keys built into the module file
-  you place. Have your security reviewer agree to that before you switch a production gateway.
+- **Bundles are verified against the kernel's own keys, or yours.** See
+  [the kernel's trust model](#the-kernels-trust-model).
 - **Bundles are fetched for ABI 12.** Decionis issues a bundle the kernel reads, or refuses with
   `EDGE_BUNDLE_ABI_UNSUPPORTED` and the ABI it needs, as for any module.
 - **Verdicts stay `ALLOW`, `ESCALATE` and `BLOCK`.** If the kernel answers `PROCEED`, the gateway
@@ -157,6 +154,45 @@ With `kernel`:
 - **Fail-closed cases are unchanged.** An `ESCALATE`, an intent only Decionis can decide, an intent
   already run and a decision that could not be recorded are refused on every route, `failOpen` or
   not (`test/gateway/EdgeKernelGateway.test.ts` runs them on the real kernel).
+
+### The kernel's trust model
+
+- **By default, the pinned keys.** A bundle loads only if it is signed with a production key the
+  installed kernel release pins (`keys/policy-bundle-jwks.json`, compiled into its module). Nothing
+  is fetched to decide that, so it works fully offline. This differs from `agentsafe`, which trusts
+  the keys built into the module file you place. Have your security reviewer agree to the trust
+  model before you switch a production gateway.
+- **Revocation is a kernel release.** A key Decionis withdraws stays trusted until you install a
+  kernel release without it. That is why `@decionis/agentsafe` pins the kernel version exactly,
+  never a range, and why the gateway refuses any other installed version.
+- **Or your own keys: `AGENTSAFE_EDGE_BUNDLE_JWKS_PATH`.** Name a JWKS file, an absolute path,
+  and its keys verify bundles **instead of** the pinned keys: the kernel's module check and the
+  gateway's key match both use it.
+  - **Replace, never merge.** A pinned kid your file leaves out is refused
+    (`bundle_key_unknown`), so a key you no longer trust cannot come back through the pinned set,
+    and the trust you review is exactly the file. To trust the pinned production keys as well,
+    list them in your file.
+  - **The file.** It must be a JWKS object with at least one key and at most 100. Each key must
+    be an Ed25519 public key, `{"kty":"OKP","crv":"Ed25519","kid","x"}`, with no `d`, `use`
+    `sig` and `alg` `EdDSA` if given, and a unique kid of letters, digits, `.`, `:`, `_` and `-`.
+  - **A broken file refuses the start.** A missing, unreadable or invalid file stops the gateway
+    with `CONFIG_INVALID: AGENTSAFE_EDGE_BUNDLE_JWKS_PATH (…)` and the reason, for example
+    `(no such file)`, `(no keys)` or `(key 2 (my-kid): duplicate kid)`. It never falls back to the
+    pinned keys.
+  - **The kernel must support it.** The kernel module must declare the `trust_anchors`
+    capability (0.3.0 does). A module that does not would ignore your keys and verify against
+    its pinned ones, so the gateway refuses to start with
+    `(EDGE_KERNEL_TRUST_ANCHORS_UNSUPPORTED)`. If the kernel itself rejects the set, the reason is
+    `(EDGE_KERNEL_TRUST_ANCHORS_REFUSED)`.
+  - **Only with `kernel`.** With the `agentsafe` engine the variable is refused:
+    `CONFIG_INVALID: AGENTSAFE_EDGE_BUNDLE_JWKS_PATH (only with AGENTSAFE_EDGE_ENGINE=kernel)`.
+  - **Read once, at start.** `SIGHUP` re-reads secret files, not this one. To rotate keys, change
+    the file and restart the gateway.
+- **The active trust is logged once, at start.** An `EDGE_KERNEL_TRUST` line on the security
+  stream gives `source` (`pinned` or `trust_anchors`), `kernel_version` and the `kids`, plus the
+  `path` for your own file. It never contains key material.
+- **Fail-closed rules hold either way.** A bundle signed by a kid outside the active set is
+  refused, as is any bundle that fails the signature, audience, window or digest checks.
 
 The kernel's test build ships in the package, so the real-module suites always run against the
 kernel engine, with no module file to supply. Give `AGENTSAFE_EDGE_CONFORMANCE` as well and the
@@ -173,6 +209,7 @@ at start, because the module would refuse every decision about it.
 | ----------------------------------------------- | -------------------------------------------------------------------------------------------------------------- |
 | `AGENTSAFE_EDGE_ENGINE`                         | `agentsafe` (default) or `kernel`: what decides; see [the decision engine](#the-decision-engine)               |
 | `AGENTSAFE_EDGE_WASM_PATH`                      | `agentsafe` engine only: the module, an absolute path; required, and the gateway refuses to start on a bad one |
+| `AGENTSAFE_EDGE_BUNDLE_JWKS_PATH`               | `kernel` engine only: a JWKS file, an absolute path, that replaces the kernel's pinned keys; read at start     |
 | `AGENTSAFE_EDGE_ORG_ID`                         | the organization the bundles are issued to; `DECIONIS_TENANT_ID`, and only that                                |
 | `AGENTSAFE_EDGE_BUNDLE_SOURCE`                  | `url` (default) or `file`                                                                                      |
 | `AGENTSAFE_EDGE_BUNDLE_FILE`                    | `file` only: where an operator places the signed bundle                                                        |

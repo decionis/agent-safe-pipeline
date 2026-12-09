@@ -199,6 +199,16 @@ export const SecurityEventSchema = z.discriminatedUnion("event", [
     policy_version: identifier,
   }),
   z.strictObject({
+    // At start, the keys the kernel engine verifies a bundle against: the
+    // pinned keys of the kernel release, or an operator's trust anchors that
+    // replace them (with the file they were read from). Kids only.
+    event: z.literal("EDGE_KERNEL_TRUST"),
+    source: z.enum(["pinned", "trust_anchors"]),
+    kernel_version: identifier,
+    path: z.string().min(1).max(500).regex(/^\//).optional(),
+    kids: z.array(identifier).max(100),
+  }),
+  z.strictObject({
     // The installation's usage-report key: the kid to register as a `usage_report` provider key.
     event: z.literal("EDGE_USAGE_KEY_LOADED"),
     kid: identifier,
