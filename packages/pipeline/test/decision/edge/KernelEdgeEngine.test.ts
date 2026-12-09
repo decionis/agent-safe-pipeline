@@ -152,6 +152,28 @@ describe("KernelEdgeEngine", () => {
     ).toBe(false);
   });
 
+  it("names the kids it checks a load against: the pinned set, or trust anchors that replace it", () => {
+    expect(testing().trustedKids).toEqual(PolicyKernelTesting.jwks().keys.map((key) => key["kid"]));
+    const operator = PolicyKernelTesting.signer("operator-policy-bundle-1", "operator key 1");
+    const anchors = { keys: [operator.jwk] };
+    const anchored = new KernelEdgeEngine({
+      create: () => PolicyKernelTesting.create({ trustAnchors: anchors }),
+      jwks: anchors,
+    });
+    expect(anchored.trustedKids).toEqual([operator.kid]);
+    // Test key 1, pinned by the testing build, no longer verifies once the anchors replace it.
+    expect(load(anchored)).toEqual({ ok: false, code: "bundle_key_unknown" });
+    const signed = signBundle(
+      PAYMENTS.bundle,
+      { orgId: PAYMENTS.org_id, jti: "anchored", nbf: NOW / 1_000 - 60, exp: NOW / 1_000 + 60 },
+      operator.kid,
+      operator.privateKey,
+    );
+    expect(
+      anchored.loadBundle({ signed_bundle: signed, org_id: PAYMENTS.org_id, now: nowIso }),
+    ).toMatchObject({ ok: true, result: { kid: operator.kid } });
+  });
+
   it("maps a kernel word onto the wire before the host reads it", () => {
     const answers = ["PROCEED", "HOLD", "ESCALATE", "BLOCK", "ALLOW", "MAYBE"];
     const engine = scriptedEngine({

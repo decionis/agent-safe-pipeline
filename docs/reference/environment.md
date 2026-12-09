@@ -101,6 +101,7 @@ are the executor's `EXECUTOR_EDGE_*` settings under the gateway's prefix; see
 | --------------------------------------------- | -------- | ------------------------------------------------------------------------------------------ |
 | `AGENTSAFE_EDGE_ENGINE`                       | —        | `agentsafe` (default) or `kernel` (`@decionis/policy-kernel`, which brings its own module) |
 | `AGENTSAFE_EDGE_WASM_PATH`                    | —        | `agentsafe` engine only: the Decionis edge module, an absolute path; required              |
+| `AGENTSAFE_EDGE_BUNDLE_JWKS_PATH`             | —        | `kernel` engine only: a JWKS file that replaces the kernel's pinned keys; read at start    |
 | `AGENTSAFE_EDGE_ORG_ID`                       | —        | the organization the bundles are issued to; `DECIONIS_TENANT_ID` by default, and only that |
 | `AGENTSAFE_EDGE_BUNDLE_SOURCE`                | —        | `url` (default) or `file`                                                                  |
 | `AGENTSAFE_EDGE_BUNDLE_FILE`                  | —        | `file` only: the signed bundle an operator placed                                          |

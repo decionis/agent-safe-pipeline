@@ -2,7 +2,7 @@ import type { EdgeEngine } from "./EdgeEngine.js";
 import { EDGE_MODULE_ABI, EdgeModuleError, type EdgeEnvelope } from "./EdgeModule.js";
 import { KernelVerdict } from "./KernelVerdict.js";
 
-/** The edge ABI `@decionis/policy-kernel` 0.2 drives, and the only one this engine accepts. */
+/** The edge ABI `@decionis/policy-kernel` 0.2 and 0.3 drive, and the only one this engine accepts. */
 export const KERNEL_ENGINE_ABI = 12;
 
 /** The public keys a kernel load is checked against (`{ keys: [...] }`). */
@@ -31,7 +31,8 @@ export interface KernelEdgeEngineOptions {
   readonly create: () => PolicyKernelLike;
   /**
    * The JWKS each load is checked against. A bundle's `kid` must be an
-   * Ed25519 key in it and, when the kernel pins that kid, the same key.
+   * Ed25519 key in it and, when the kernel pins that kid (or holds it as a
+   * trust anchor), the same key.
    */
   readonly jwks: KernelJwks;
 }
@@ -89,6 +90,13 @@ export class KernelEdgeEngine implements EdgeEngine {
 
   public get isFaulted(): boolean {
     return this.faulted;
+  }
+
+  /** The kids of the JWKS each load is checked against, for a host to log; never key material. */
+  public get trustedKids(): readonly string[] {
+    return this.options.jwks.keys.flatMap((key) =>
+      typeof key["kid"] === "string" ? [key["kid"]] : [],
+    );
   }
 
   public loadBundle(input: {

@@ -49,6 +49,7 @@ one ([Entitlement warnings](#entitlement-warnings)). See [OPEN-CORE.md](../OPEN-
    | `EXECUTOR_DECISION_AUTHORITY`       | `edge`                                                                                                      |
    | `EXECUTOR_EDGE_ENGINE`              | `agentsafe` (default) or `kernel`: see [the decision engine](gateway/edge-authority.md#the-decision-engine) |
    | `EXECUTOR_EDGE_WASM_PATH`           | `agentsafe` engine only: the module, an absolute path                                                       |
+   | `EXECUTOR_EDGE_BUNDLE_JWKS_PATH`    | `kernel` engine only: a JWKS file that replaces the kernel's pinned keys, read at start                     |
    | `EXECUTOR_EDGE_ORG_ID`              | the Decionis organisation the bundles are issued to                                                         |
    | `EXECUTOR_EDGE_BUNDLE_SOURCE`       | `url` (default) or `file`                                                                                   |
    | `EXECUTOR_EDGE_BUNDLE_FILE`         | `file` only: where an operator places the signed bundle                                                     |

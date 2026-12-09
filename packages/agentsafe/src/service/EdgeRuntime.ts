@@ -5,20 +5,27 @@ import {
   EdgeModule,
   EdgeModuleError,
   FileBundleSource,
+  KernelEdgeEngine,
   LocalGrants,
   UrlBundleSource,
   type EdgeBundleSource,
   type EdgeDecisionRecord,
   type EdgeEngine,
   type JsonValue,
+  type KernelJwks,
   type LocalFinalizationRecord,
   type ReplayStore,
 } from "@decionis/agent-safe-pipeline";
 import type { HashChain } from "../audit/HashChain.js";
 import type { LineWriter } from "../audit/LineAuditSink.js";
 import type { EdgeConfig, EdgeVariablePrefix } from "../config/EdgeConfigLoader.js";
+import { BundleTrustAnchors, BundleTrustAnchorsInvalid } from "../edge/BundleTrustAnchors.js";
 import { EdgeLicence } from "../edge/EdgeLicence.js";
-import { PolicyKernelEngine, PolicyKernelUnavailable } from "../edge/PolicyKernelEngine.js";
+import {
+  POLICY_KERNEL_VERSION,
+  PolicyKernelEngine,
+  PolicyKernelUnavailable,
+} from "../edge/PolicyKernelEngine.js";
 import { memoryReplay, postgresReplay, type EdgeReplay, type LoadPg } from "../edge/EdgeReplay.js";
 import { FileEntitlementSource, UrlEntitlementSource } from "../edge/Entitlement.js";
 import {
@@ -70,8 +77,12 @@ export interface EdgeRuntimeOptions {
   readonly write: LineWriter;
   /** Loads the module; the configured file unless a test hands in its own. */
   readonly loadModule?: (path: string) => EdgeModule;
-  /** Builds the `kernel` engine; `@decionis/policy-kernel` unless a test hands in its own. */
-  readonly loadKernel?: () => EdgeEngine;
+  /**
+   * Builds the `kernel` engine, with the operator's trust anchors in place of
+   * the pinned keys when given; `@decionis/policy-kernel` unless a test hands
+   * in its own.
+   */
+  readonly loadKernel?: (trustAnchors: KernelJwks | null) => EdgeEngine;
   /** Loads `pg` for the Postgres replay store; the installed package unless a test hands in its own. */
   readonly loadPg?: LoadPg;
   readonly clock?: () => number;
@@ -244,7 +255,8 @@ export class EdgeRuntime {
   public static create(options: EdgeRuntimeOptions): EdgeRuntime | null {
     const edge = options.config.edge;
     if (edge === null) return null;
-    const module = EdgeRuntime.engine(options, edge.engine, edge.wasmPath);
+    const anchors = edge.engine === "kernel" ? EdgeRuntime.trustAnchors(options, edge) : null;
+    const module = EdgeRuntime.engine(options, edge.engine, edge.wasmPath, anchors);
     let key: (() => UsageSigningKey) | null = null;
     if (edge.usage.signing) {
       // Read at each use, so a rotated key file is followed; checked once here.
@@ -293,7 +305,46 @@ export class EdgeRuntime {
             // Decionis refuses a bundle this module cannot read rather than signing it.
             abi: module.abiVersion,
           });
-    return new EdgeRuntime(options, module, source, key, recordKey);
+    const runtime = new EdgeRuntime(options, module, source, key, recordKey);
+    if (edge.engine === "kernel") {
+      // Once, at start: which keys a bundle must be signed with. Kids only.
+      options.events.emit(
+        anchors === null
+          ? {
+              event: "EDGE_KERNEL_TRUST",
+              source: "pinned",
+              kernel_version: POLICY_KERNEL_VERSION,
+              kids: module instanceof KernelEdgeEngine ? [...module.trustedKids] : [],
+            }
+          : {
+              event: "EDGE_KERNEL_TRUST",
+              source: "trust_anchors",
+              kernel_version: POLICY_KERNEL_VERSION,
+              path: anchors.path,
+              kids: [...anchors.kids],
+            },
+      );
+    }
+    return runtime;
+  }
+
+  /**
+   * The operator's trust anchors for the `kernel` engine, read once, at
+   * start, or null for the kernel's pinned keys. A file that cannot be read
+   * or is not a usable set refuses the start, naming the variable and the
+   * reason: never the pinned keys instead.
+   */
+  private static trustAnchors(
+    options: EdgeRuntimeOptions,
+    edge: EdgeConfig,
+  ): BundleTrustAnchors | null {
+    if (edge.bundleJwksPath === null) return null;
+    try {
+      return BundleTrustAnchors.read(edge.bundleJwksPath);
+    } catch (error) {
+      const reason = error instanceof BundleTrustAnchorsInvalid ? error.reason : "unreadable";
+      throw new Error(`CONFIG_INVALID: ${prefix(options)}_BUNDLE_JWKS_PATH (${reason})`);
+    }
   }
 
   /**
@@ -305,16 +356,24 @@ export class EdgeRuntime {
     options: EdgeRuntimeOptions,
     engine: "agentsafe" | "kernel",
     wasmPath: string,
+    anchors: BundleTrustAnchors | null,
   ): EdgeEngine {
     if (engine === "kernel") {
       try {
-        return (options.loadKernel ?? (() => PolicyKernelEngine.load()))();
+        return (
+          options.loadKernel ?? ((trustAnchors) => PolicyKernelEngine.load(undefined, trustAnchors))
+        )(anchors?.jwks ?? null);
       } catch (error) {
+        // Anchors the kernel cannot take, or refuses, are the anchors' variable to name.
+        const setting =
+          error instanceof PolicyKernelUnavailable && error.trustAnchors
+            ? "BUNDLE_JWKS_PATH"
+            : "ENGINE";
         const code =
           error instanceof PolicyKernelUnavailable || error instanceof EdgeModuleError
             ? error.code
             : "EDGE_MODULE_INVALID";
-        throw new Error(`CONFIG_INVALID: ${prefix(options)}_ENGINE (${code})`);
+        throw new Error(`CONFIG_INVALID: ${prefix(options)}_${setting} (${code})`);
       }
     }
     try {

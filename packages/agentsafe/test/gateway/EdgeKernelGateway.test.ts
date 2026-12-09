@@ -1,7 +1,7 @@
 import { mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { KernelEdgeEngine } from "@decionis/agent-safe-pipeline";
+import { KernelEdgeEngine, type KernelJwks } from "@decionis/agent-safe-pipeline";
 import { PolicyKernelTesting } from "@decionis/policy-kernel/testing";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { Gateway } from "../../src/gateway/Gateway.js";
@@ -86,7 +86,16 @@ function lines(io: CollectedIo, event: string): Record<string, unknown>[] {
     .map((line) => JSON.parse(line) as Record<string, unknown>);
 }
 
-function bundleFile(orgId = TENANT_ID): string {
+/** An operator's own bundle-signing key, trusted through `AGENTSAFE_EDGE_BUNDLE_JWKS_PATH`. */
+const operator = PolicyKernelTesting.signer("operator-policy-bundle-1", "operator key 1");
+
+function anchorFile(contents: unknown): string {
+  const file = join(mkdtempSync(join(tmpdir(), "gateway-edge-anchors-")), "bundle-jwks.json");
+  writeFileSync(file, JSON.stringify(contents));
+  return file;
+}
+
+function bundleFile(orgId = TENANT_ID, signer?: typeof operator): string {
   const now = Math.floor(Date.now() / 1_000);
   const file = join(mkdtempSync(join(tmpdir(), "gateway-edge-kernel-")), "bundle.jws");
   writeFileSync(
@@ -96,6 +105,7 @@ function bundleFile(orgId = TENANT_ID): string {
       rules: RULES,
       iat: now - 3_600,
       exp: now + 86_400,
+      ...(signer === undefined ? {} : { signer }),
     }),
   );
   return file;
@@ -113,7 +123,7 @@ describe("the gateway on the kernel engine with the network to Decionis cut", ()
 
   async function gateway(
     overrides: Record<string, string> = {},
-    kernel: (() => KernelEdgeEngine) | null = testingKernel,
+    kernel: ((trustAnchors: KernelJwks | null) => KernelEdgeEngine) | null = testingKernel,
   ): Promise<{ gateway: Gateway; io: CollectedIo }> {
     const env = {
       DECIONIS_API_KEY: "synthetic-runtime-key",
@@ -228,5 +238,66 @@ describe("the gateway on the kernel engine with the network to Decionis cut", ()
     const answer = await send(production.gateway, "/orders", 500, "orders.create");
     expect(answer).toMatchObject({ status: 503, execution: "NOT_FORWARDED", forwarded: 0 });
     expect(answer.body).toMatchObject({ reason_codes: ["EDGE_BUNDLE_UNAVAILABLE"] });
+  });
+
+  it("on the published kernel, trusts an operator's JWKS in place of the pinned keys", async () => {
+    const path = anchorFile({ keys: [operator.jwk] });
+    const operated = await gateway(
+      {
+        AGENTSAFE_EDGE_ON_UNAVAILABLE: "block",
+        AGENTSAFE_EDGE_BUNDLE_JWKS_PATH: path,
+        AGENTSAFE_EDGE_BUNDLE_FILE: bundleFile(TENANT_ID, operator),
+      },
+      null,
+    );
+    // On the security stream, once, at start.
+    const trust = operated.io.err
+      .filter((line) => line.includes('"event":"EDGE_KERNEL_TRUST"'))
+      .map((line) => JSON.parse(line) as Record<string, unknown>);
+    expect(trust).toEqual([
+      expect.objectContaining({
+        source: "trust_anchors",
+        kernel_version: "0.3.0",
+        path,
+        kids: [operator.kid],
+      }),
+    ]);
+    expect([...operated.io.out, ...operated.io.err].join("\n")).not.toContain(
+      String(operator.jwk["x"]),
+    );
+    const answer = await send(operated.gateway, "/orders", 500, "orders.create");
+    expect(answer).toMatchObject({ decision: "ALLOW", execution: "FORWARDED", forwarded: 1 });
+    expect(lines(operated.io, "EDGE_DECISION").at(-1)).toMatchObject({
+      verdict: "ALLOW",
+      kid: operator.kid,
+    });
+  });
+
+  it("refuses to start on an unusable JWKS file, or one given to the agentsafe engine", async () => {
+    await expect(
+      gateway({ AGENTSAFE_EDGE_BUNDLE_JWKS_PATH: anchorFile({ keys: [] }) }, null),
+    ).rejects.toThrow("CONFIG_INVALID: AGENTSAFE_EDGE_BUNDLE_JWKS_PATH (no keys)");
+    await expect(
+      gateway(
+        {
+          AGENTSAFE_EDGE_BUNDLE_JWKS_PATH: anchorFile({ keys: [operator.jwk, operator.jwk] }),
+        },
+        null,
+      ),
+    ).rejects.toThrow(
+      "CONFIG_INVALID: AGENTSAFE_EDGE_BUNDLE_JWKS_PATH (key 2 (operator-policy-bundle-1): duplicate kid)",
+    );
+    await expect(
+      gateway(
+        {
+          AGENTSAFE_EDGE_ENGINE: "agentsafe",
+          AGENTSAFE_EDGE_WASM_PATH: "/opt/edge/core.wasm",
+          AGENTSAFE_EDGE_BUNDLE_JWKS_PATH: anchorFile({ keys: [operator.jwk] }),
+        },
+        null,
+      ),
+    ).rejects.toThrow(
+      "CONFIG_INVALID: AGENTSAFE_EDGE_BUNDLE_JWKS_PATH (only with AGENTSAFE_EDGE_ENGINE=kernel)",
+    );
   });
 });
