@@ -56,9 +56,6 @@ any language runs it with nothing else: no network, no account, no Decionis code
   JSON string (or `refused` and the §4 code), their SHA-256, the digest the bundle records, and
   whether the signature verifies over those bytes. A checker that disagrees with `expect` diffs
   against these first.
-- `reference_divergence`, present on three vectors, is where the specification requires more
-  than `@decionis/verify` 0.7.0 does: `finding` says what, and `observed` is the verifier's
-  result. A conforming checker follows `expect`.
 
 Where a vector puts an unusual member into a document, it puts it into the JSON-LD document,
 because nothing else in a dossier commits to that artifact: the case changes one artifact and the
@@ -83,16 +80,14 @@ MUST parse the file with an I-JSON parser and not normalize it first.
 ```
 
 `input` is JSON text. Parse it, canonicalize the value under each profile, and produce
-`canonical_json` (whose UTF-8 SHA-256 is `sha256`) or refuse with the code named. Two cases carry
-a `reference_divergence` with the legacy bytes `@decionis/verify` 0.7.0 produces instead of
-refusing.
+`canonical_json` (whose UTF-8 SHA-256 is `sha256`) or refuse with the code named.
 
 ## Running them
 
 The repository test [`DossierSpecConformance.test.ts`](../../packages/pipeline/test/dossier/DossierSpecConformance.test.ts)
-runs every vector and case through `@decionis/verify`, maps its checks onto the failure codes of
-§7, holds [`schema.json`](../../spec/dossier/v1/schema.json) to the vectors, and fails if the
-verifier stops doing what a divergence records. It runs with `pnpm test`.
+runs every vector and case through `@decionis/verify` 0.8.0 and compares its results to `expect`
+using the failure codes in §7. It also checks the vectors against the [schema](../../spec/dossier/v1/schema.json).
+Run it with `pnpm test`.
 
 `@decionis/verify` reports `KEY_NOT_FOUND` and `KEY_AMBIGUOUS` alike, so the test compares them
 as one; a checker that tells them apart, as the specification asks, does better than the
@@ -116,64 +111,64 @@ was derived from, a production or sandbox dossier, and none may be added.
 
 ## The cases
 
-| Vector                                       | Group            | Result       | Reason                                   | Coverage | Eligible |
-| -------------------------------------------- | ---------------- | ------------ | ---------------------------------------- | -------- | -------- |
-| `allow`                                      | accept           | VERIFIED     | —                                        | yes      | yes      |
-| `block`                                      | accept           | VERIFIED     | —                                        | yes      | no       |
-| `escalate`                                   | accept           | VERIFIED     | —                                        | yes      | no       |
-| `execution-bound-owned-issuer`               | accept           | VERIFIED     | —                                        | yes      | yes      |
-| `profile-legacy-declared`                    | accept           | VERIFIED     | —                                        | yes      | yes      |
-| `profile-jcs-every-artifact`                 | accept           | VERIFIED     | —                                        | yes      | yes      |
-| `legacy-key-order`                           | accept           | VERIFIED     | —                                        | yes      | no       |
-| `jcs-key-order`                              | accept           | VERIFIED     | —                                        | yes      | no       |
-| `legacy-number-serialization`                | accept           | VERIFIED     | —                                        | yes      | no       |
-| `jcs-number-serialization`                   | accept           | VERIFIED     | —                                        | yes      | no       |
-| `legacy-lone-surrogate-escaped`              | accept           | VERIFIED     | —                                        | yes      | no       |
-| `rotation-overlap`                           | accept           | VERIFIED     | —                                        | yes      | no       |
-| `jwks-candidates-filtered`                   | accept           | VERIFIED     | —                                        | yes      | no       |
-| `protocol-1.0-historical`                    | accept           | VERIFIED     | —                                        | yes      | no       |
-| `key-id-absent`                              | key              | NOT_VERIFIED | `KEY_NOT_FOUND`                          | no       | no       |
-| `jwks-duplicate-kid`                         | key              | NOT_VERIFIED | `KEY_AMBIGUOUS`                          | no       | no       |
-| `jwk-wrong-kty`                              | key              | NOT_VERIFIED | `KEY_NOT_FOUND`                          | no       | no       |
-| `jwk-wrong-crv`                              | key              | NOT_VERIFIED | `KEY_NOT_FOUND`                          | no       | no       |
-| `jwk-wrong-alg`                              | key              | NOT_VERIFIED | `KEY_NOT_FOUND`                          | no       | no       |
-| `jwk-wrong-use`                              | key              | NOT_VERIFIED | `KEY_NOT_FOUND`                          | no       | no       |
-| `jwk-x-malformed`                            | key              | NOT_VERIFIED | `KEY_NOT_FOUND`                          | no       | no       |
-| `jwks-malformed`                             | key              | NOT_VERIFIED | `JWKS_MALFORMED`                         | no       | no       |
-| `jwk-private-member`                         | key              | NOT_VERIFIED | `JWKS_PRIVATE_KEY_MATERIAL` (divergence) | no       | no       |
-| `artifact-mutated`                           | artifact         | NOT_VERIFIED | `DIGEST_MISMATCH`                        | no       | no       |
-| `digest-mismatch`                            | artifact         | NOT_VERIFIED | `DIGEST_MISMATCH`                        | no       | no       |
-| `signature-unrelated-key`                    | artifact         | NOT_VERIFIED | `SIGNATURE_INVALID`                      | no       | no       |
-| `signature-noncanonical-s`                   | artifact         | NOT_VERIFIED | `SIGNATURE_INVALID`                      | no       | no       |
-| `document-absent`                            | artifact         | NOT_VERIFIED | `DOCUMENT_ABSENT`                        | yes      | no       |
-| `rotation-previous-key-not-selected`         | artifact         | NOT_VERIFIED | `SIGNATURE_INVALID`                      | no       | no       |
-| `profile-mismatch-jcs-bytes-declared-legacy` | canonicalization | NOT_VERIFIED | `DIGEST_MISMATCH`                        | yes      | no       |
-| `profile-mismatch-legacy-bytes-declared-jcs` | canonicalization | NOT_VERIFIED | `DIGEST_MISMATCH`                        | yes      | no       |
-| `legacy-number-raw-text-signed`              | canonicalization | NOT_VERIFIED | `DIGEST_MISMATCH`                        | yes      | no       |
-| `legacy-non-finite-number`                   | canonicalization | NOT_VERIFIED | `CANONICALIZATION_REFUSED` (divergence)  | yes      | no       |
-| `legacy-proto-member`                        | canonicalization | NOT_VERIFIED | `CANONICALIZATION_REFUSED` (divergence)  | yes      | no       |
-| `jcs-lone-surrogate`                         | canonicalization | NOT_VERIFIED | `CANONICALIZATION_REFUSED`               | yes      | no       |
-| `profile-unknown`                            | canonicalization | NOT_VERIFIED | `PROOF_BUNDLE_MALFORMED`                 | no       | no       |
-| `execution-binding-missing`                  | coverage         | VERIFIED     | `EXECUTION_COVERAGE_INCOMPLETE`          | no       | no       |
-| `execution-binding-unsigned`                 | coverage         | VERIFIED     | `EXECUTION_COVERAGE_INCOMPLETE`          | no       | no       |
-| `execution-binding-bundle-2.0`               | coverage         | VERIFIED     | `EXECUTION_COVERAGE_INCOMPLETE`          | no       | no       |
-| `execution-binding-legacy-profile`           | coverage         | NOT_VERIFIED | `PROOF_BUNDLE_MALFORMED`                 | no       | no       |
-| `execution-binding-in-bundle-2.0`            | coverage         | NOT_VERIFIED | `PROOF_BUNDLE_MALFORMED`                 | no       | no       |
-| `execution-binding-commitment-mismatch`      | coverage         | VERIFIED     | `EXECUTION_COVERAGE_INCOMPLETE`          | no       | no       |
-| `execution-binding-unknown-member`           | coverage         | VERIFIED     | `EXECUTION_COVERAGE_INCOMPLETE`          | no       | no       |
-| `inputs-snapshot-unsigned`                   | coverage         | VERIFIED     | `EXECUTION_COVERAGE_INCOMPLETE`          | no       | no       |
-| `protocol-partial-envelope`                  | coverage         | VERIFIED     | `EXECUTION_COVERAGE_INCOMPLETE`          | no       | no       |
-| `projection-authority-evidence-contradicts`  | projection       | VERIFIED     | `EXECUTION_COVERAGE_INCOMPLETE`          | no       | no       |
-| `projection-dossier-id-contradicts`          | projection       | VERIFIED     | `EXECUTION_COVERAGE_INCOMPLETE`          | no       | no       |
-| `projection-routing-outcome-ignored`         | projection       | VERIFIED     | —, and the signed verdict is `BLOCK`     | yes      | no       |
-| `projection-issuer-tier-unsigned`            | projection       | VERIFIED     | —, and no signed tier                    | yes      | no       |
-| `proof-bundle-absent`                        | bundle           | NOT_VERIFIED | `PROOF_BUNDLE_ABSENT`                    | no       | no       |
-| `bundle-version-unknown`                     | bundle           | NOT_VERIFIED | `PROOF_BUNDLE_MALFORMED`                 | no       | no       |
-| `rotation-active-key-mismatch`               | bundle           | NOT_VERIFIED | `PROOF_BUNDLE_MALFORMED`                 | no       | no       |
-| `jwks-path-other`                            | bundle           | NOT_VERIFIED | `PROOF_BUNDLE_MALFORMED`                 | no       | no       |
-| `artifact-kind-duplicated`                   | bundle           | NOT_VERIFIED | `PROOF_BUNDLE_MALFORMED`                 | no       | no       |
-| `artifact-path-other`                        | bundle           | NOT_VERIFIED | `PROOF_BUNDLE_MALFORMED`                 | no       | no       |
-| `signature-padded`                           | bundle           | NOT_VERIFIED | `PROOF_BUNDLE_MALFORMED`                 | no       | no       |
+| Vector                                       | Group            | Result       | Reason                               | Coverage | Eligible |
+| -------------------------------------------- | ---------------- | ------------ | ------------------------------------ | -------- | -------- |
+| `allow`                                      | accept           | VERIFIED     | —                                    | yes      | yes      |
+| `block`                                      | accept           | VERIFIED     | —                                    | yes      | no       |
+| `escalate`                                   | accept           | VERIFIED     | —                                    | yes      | no       |
+| `execution-bound-owned-issuer`               | accept           | VERIFIED     | —                                    | yes      | yes      |
+| `profile-legacy-declared`                    | accept           | VERIFIED     | —                                    | yes      | yes      |
+| `profile-jcs-every-artifact`                 | accept           | VERIFIED     | —                                    | yes      | yes      |
+| `legacy-key-order`                           | accept           | VERIFIED     | —                                    | yes      | no       |
+| `jcs-key-order`                              | accept           | VERIFIED     | —                                    | yes      | no       |
+| `legacy-number-serialization`                | accept           | VERIFIED     | —                                    | yes      | no       |
+| `jcs-number-serialization`                   | accept           | VERIFIED     | —                                    | yes      | no       |
+| `legacy-lone-surrogate-escaped`              | accept           | VERIFIED     | —                                    | yes      | no       |
+| `rotation-overlap`                           | accept           | VERIFIED     | —                                    | yes      | no       |
+| `jwks-candidates-filtered`                   | accept           | VERIFIED     | —                                    | yes      | no       |
+| `protocol-1.0-historical`                    | accept           | VERIFIED     | —                                    | yes      | no       |
+| `key-id-absent`                              | key              | NOT_VERIFIED | `KEY_NOT_FOUND`                      | no       | no       |
+| `jwks-duplicate-kid`                         | key              | NOT_VERIFIED | `KEY_AMBIGUOUS`                      | no       | no       |
+| `jwk-wrong-kty`                              | key              | NOT_VERIFIED | `KEY_NOT_FOUND`                      | no       | no       |
+| `jwk-wrong-crv`                              | key              | NOT_VERIFIED | `KEY_NOT_FOUND`                      | no       | no       |
+| `jwk-wrong-alg`                              | key              | NOT_VERIFIED | `KEY_NOT_FOUND`                      | no       | no       |
+| `jwk-wrong-use`                              | key              | NOT_VERIFIED | `KEY_NOT_FOUND`                      | no       | no       |
+| `jwk-x-malformed`                            | key              | NOT_VERIFIED | `KEY_NOT_FOUND`                      | no       | no       |
+| `jwks-malformed`                             | key              | NOT_VERIFIED | `JWKS_MALFORMED`                     | no       | no       |
+| `jwk-private-member`                         | key              | NOT_VERIFIED | `JWKS_PRIVATE_KEY_MATERIAL`          | no       | no       |
+| `artifact-mutated`                           | artifact         | NOT_VERIFIED | `DIGEST_MISMATCH`                    | no       | no       |
+| `digest-mismatch`                            | artifact         | NOT_VERIFIED | `DIGEST_MISMATCH`                    | no       | no       |
+| `signature-unrelated-key`                    | artifact         | NOT_VERIFIED | `SIGNATURE_INVALID`                  | no       | no       |
+| `signature-noncanonical-s`                   | artifact         | NOT_VERIFIED | `SIGNATURE_INVALID`                  | no       | no       |
+| `document-absent`                            | artifact         | NOT_VERIFIED | `DOCUMENT_ABSENT`                    | yes      | no       |
+| `rotation-previous-key-not-selected`         | artifact         | NOT_VERIFIED | `SIGNATURE_INVALID`                  | no       | no       |
+| `profile-mismatch-jcs-bytes-declared-legacy` | canonicalization | NOT_VERIFIED | `DIGEST_MISMATCH`                    | yes      | no       |
+| `profile-mismatch-legacy-bytes-declared-jcs` | canonicalization | NOT_VERIFIED | `DIGEST_MISMATCH`                    | yes      | no       |
+| `legacy-number-raw-text-signed`              | canonicalization | NOT_VERIFIED | `DIGEST_MISMATCH`                    | yes      | no       |
+| `legacy-non-finite-number`                   | canonicalization | NOT_VERIFIED | `CANONICALIZATION_REFUSED`           | yes      | no       |
+| `legacy-proto-member`                        | canonicalization | NOT_VERIFIED | `CANONICALIZATION_REFUSED`           | yes      | no       |
+| `jcs-lone-surrogate`                         | canonicalization | NOT_VERIFIED | `CANONICALIZATION_REFUSED`           | yes      | no       |
+| `profile-unknown`                            | canonicalization | NOT_VERIFIED | `PROOF_BUNDLE_MALFORMED`             | no       | no       |
+| `execution-binding-missing`                  | coverage         | VERIFIED     | `EXECUTION_COVERAGE_INCOMPLETE`      | no       | no       |
+| `execution-binding-unsigned`                 | coverage         | VERIFIED     | `EXECUTION_COVERAGE_INCOMPLETE`      | no       | no       |
+| `execution-binding-bundle-2.0`               | coverage         | VERIFIED     | `EXECUTION_COVERAGE_INCOMPLETE`      | no       | no       |
+| `execution-binding-legacy-profile`           | coverage         | NOT_VERIFIED | `PROOF_BUNDLE_MALFORMED`             | no       | no       |
+| `execution-binding-in-bundle-2.0`            | coverage         | NOT_VERIFIED | `PROOF_BUNDLE_MALFORMED`             | no       | no       |
+| `execution-binding-commitment-mismatch`      | coverage         | VERIFIED     | `EXECUTION_COVERAGE_INCOMPLETE`      | no       | no       |
+| `execution-binding-unknown-member`           | coverage         | VERIFIED     | `EXECUTION_COVERAGE_INCOMPLETE`      | no       | no       |
+| `inputs-snapshot-unsigned`                   | coverage         | VERIFIED     | `EXECUTION_COVERAGE_INCOMPLETE`      | no       | no       |
+| `protocol-partial-envelope`                  | coverage         | VERIFIED     | `EXECUTION_COVERAGE_INCOMPLETE`      | no       | no       |
+| `projection-authority-evidence-contradicts`  | projection       | VERIFIED     | `EXECUTION_COVERAGE_INCOMPLETE`      | no       | no       |
+| `projection-dossier-id-contradicts`          | projection       | VERIFIED     | `EXECUTION_COVERAGE_INCOMPLETE`      | no       | no       |
+| `projection-routing-outcome-ignored`         | projection       | VERIFIED     | —, and the signed verdict is `BLOCK` | yes      | no       |
+| `projection-issuer-tier-unsigned`            | projection       | VERIFIED     | —, and no signed tier                | yes      | no       |
+| `proof-bundle-absent`                        | bundle           | NOT_VERIFIED | `PROOF_BUNDLE_ABSENT`                | no       | no       |
+| `bundle-version-unknown`                     | bundle           | NOT_VERIFIED | `PROOF_BUNDLE_MALFORMED`             | no       | no       |
+| `rotation-active-key-mismatch`               | bundle           | NOT_VERIFIED | `PROOF_BUNDLE_MALFORMED`             | no       | no       |
+| `jwks-path-other`                            | bundle           | NOT_VERIFIED | `PROOF_BUNDLE_MALFORMED`             | no       | no       |
+| `artifact-kind-duplicated`                   | bundle           | NOT_VERIFIED | `PROOF_BUNDLE_MALFORMED`             | no       | no       |
+| `artifact-path-other`                        | bundle           | NOT_VERIFIED | `PROOF_BUNDLE_MALFORMED`             | no       | no       |
+| `signature-padded`                           | bundle           | NOT_VERIFIED | `PROOF_BUNDLE_MALFORMED`             | no       | no       |
 
 The coverage vectors that reach `VERIFIED` are the ones the format exists for: every signature
 verifies, and a checker that stopped there would treat the dossier as an authorization it is not.

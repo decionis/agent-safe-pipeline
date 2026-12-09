@@ -27,15 +27,6 @@
     "execution_eligible": false,
     "signed_verdict": null
   },
-  "reference_divergence": {
-    "implementation": "@decionis/verify@0.7.0",
-    "finding": "@decionis/verify 0.7.0 does not refuse a JWK that carries `d`: it filters candidates on kty, crv, kid, alg, use and x only, and imports the key from x. The signatures verify and the dossier reports CRYPTOGRAPHICALLY VERIFIED.",
-    "observed": {
-      "signatures_valid": true,
-      "execution_coverage": true,
-      "verified_artifact_paths": ["/portable_artifact", "/inputs_snapshot", "/linked_data/document"]
-    }
-  },
   "dossier_payload": {
     "schema_version": "decionis.decision_dossier/2.0",
     "dossier_id": "synthetic-dossier-block-001",

@@ -80,7 +80,7 @@ That claim requires a real dossier and the live Decionis JWKS. Run the following
 dossier obtained through an authorized Decionis route, and do not commit the dossier or its contents:
 
 ```bash
-npx -y @decionis/verify@0.7.0 \
+npx -y @decionis/verify@0.8.0 \
   --file /absolute/path/to/live-decision-dossier.json \
   --jwks https://api.decionis.com/v1/.well-known/decision-dossier-jwks.json
 ```
@@ -93,6 +93,7 @@ repository gate.
 
 ## Changes
 
+- **2026-12-09:** the repository now checks the corpus with `@decionis/verify` 0.8.0.
 - **2026-12-09:** the repository pins `@decionis/verify` 0.7.0, and the format is specified in
   [`spec/dossier/v1/`](../spec/dossier/v1/README.md). No vector here changed.
 - **2026-09-25:** regenerated in the Protocol 1.1 shape with the production rotation policy. The

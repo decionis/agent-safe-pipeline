@@ -39,15 +39,6 @@
       "expect": {
         "DECIONIS_SORTED_JSON_V1": { "refused": "NON_FINITE_NUMBER" },
         "RFC8785/JCS": { "refused": "NON_FINITE_NUMBER" }
-      },
-      "reference_divergence": {
-        "implementation": "@decionis/verify@0.7.0",
-        "observed": {
-          "DECIONIS_SORTED_JSON_V1": {
-            "canonical_json": "[null,null]",
-            "sha256": "95cb9b4f84ceff132cc7a875d8c192bf4997016a939ee64141c1fd628c0e8738"
-          }
-        }
       }
     },
     {
@@ -86,15 +77,6 @@
         "RFC8785/JCS": {
           "canonical_json": "{\"__proto__\":{\"x\":1},\"a\":1}",
           "sha256": "16f0a6f5823c7470398e5edfba59dfbde97abf692bcffed62a946ee9587d1271"
-        }
-      },
-      "reference_divergence": {
-        "implementation": "@decionis/verify@0.7.0",
-        "observed": {
-          "DECIONIS_SORTED_JSON_V1": {
-            "canonical_json": "{\"a\":1}",
-            "sha256": "015abd7f5cc57a2dd94b7590f04ad8084273905ee33ec5cebeae62276a97f862"
-          }
         }
       }
     },

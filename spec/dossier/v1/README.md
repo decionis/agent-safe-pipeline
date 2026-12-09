@@ -2,7 +2,7 @@
 
 **Identifier:** `decionis.decision-dossier/1` · **Status:** draft, describing the format Decionis
 issues · **Publisher:** Decionis · **One implementation:** [`@decionis/verify`](https://www.npmjs.com/package/@decionis/verify)
-0.7.0 (Apache-2.0) · **Schema:** [`schema.json`](./schema.json) · **Vectors:**
+0.8.0 (Apache-2.0) · **Schema:** [`schema.json`](./schema.json) · **Vectors:**
 [`conformance/dossier/`](../../../conformance/dossier) · **Changes:** [`CHANGELOG.md`](./CHANGELOG.md)
 
 A Decision Dossier is the signed record Decionis issues when it decides over an action: the
@@ -205,13 +205,8 @@ with the same members inserted in `Array.prototype.sort` order of their names, t
    `PROTO_MEMBER`.
 5. **A non-finite number**: a checker MUST refuse the document with `NON_FINITE_NUMBER`.
 
-Rules 4 and 5 are where this document requires more than the issuer and `@decionis/verify` 0.7.0
-do. Built as described above, ECMAScript turns a `__proto__` member into the new object's
-prototype, which `JSON.stringify` does not write, and writes a non-finite number as `null`. Both
-leave part of the document outside the signature: the member's value, and which out-of-range
-number was written. No dossier Decionis issues contains either, so refusing them rejects nothing
-genuine; the vectors `legacy-proto-member` and `legacy-non-finite-number` record the divergence
-(§11).
+The issuer and `@decionis/verify` 0.8.0 apply rules 4 and 5 before serialization. The vectors
+`legacy-proto-member` and `legacy-non-finite-number` cover both refusals.
 
 An implementer outside ECMAScript reproduces this profile by implementing rule 1 for member
 order, an RFC 8785 serializer for numbers and strings, and the lone-surrogate escape of rule 2.
@@ -287,9 +282,8 @@ trailing white space. A checker MUST refuse a set that breaks any of these rules
 as `JWKS_MALFORMED`.
 
 A checker MUST refuse a set in which any key has a member `d`, `p`, `q`, `dp`, `dq`, `qi`, `oth`
-or `k` as `JWKS_PRIVATE_KEY_MATERIAL`. A set that publishes private key material is not a
-verification key set, whoever's key it is. `@decionis/verify` 0.7.0 does not make this check
-(§11, vector `jwk-private-member`).
+or `k` as `JWKS_PRIVATE_KEY_MATERIAL`. `@decionis/verify` 0.8.0 applies this check to every key in the set.
+The `jwk-private-member` vector covers this refusal.
 
 A checker given no key set has an empty one.
 
@@ -375,12 +369,12 @@ The **reason** is the first failure, in the order of steps 1 to 6 and of the art
 there is none and coverage does not hold, it is `EXECUTION_COVERAGE_INCOMPLETE`; otherwise it is
 `null`.
 
-| Reason                          | Step | `@decionis/verify` 0.7.0 reports it as                                                         |
+| Reason                          | Step | `@decionis/verify` 0.8.0 reports it as                                                         |
 | ------------------------------- | ---- | ---------------------------------------------------------------------------------------------- |
 | `PROOF_BUNDLE_ABSENT`           | 1    | check `proof_bundle` failed, `available: false`                                                |
 | `PROOF_BUNDLE_MALFORMED`        | 2    | check `proof_bundle` failed, `available: true`                                                 |
 | `JWKS_MALFORMED`                | 3    | check `public_jwks` failed                                                                     |
-| `JWKS_PRIVATE_KEY_MATERIAL`     | 3    | not reported (§11)                                                                             |
+| `JWKS_PRIVATE_KEY_MATERIAL`     | 3    | check `public_jwks` failed with detail starting `JWKS_PRIVATE_KEY_MATERIAL:`                   |
 | `KEY_NOT_FOUND`                 | 4    | check `public_key` failed, "No Ed25519 public key matched proof bundle key …"                  |
 | `KEY_AMBIGUOUS`                 | 4    | the same check and message; the two are not told apart                                         |
 | `KEY_UNUSABLE`                  | 5    | check `public_key` failed with the import error                                                |
@@ -527,7 +521,7 @@ posture is informative and outside this document.
   point encodings, cofactored verification); a dossier from an honest issuer exercises none of
   them, no vector does, and a checker's behaviour on them is implementation-defined.
 
-## 11. Implementation-defined behaviour and known divergences
+## 11. Implementation-defined behaviour
 
 Implementation-defined, with no vector:
 
@@ -539,19 +533,6 @@ Implementation-defined, with no vector:
   `2026-02-30T00:00:00Z`: `@decionis/verify` accepts what ECMAScript `Date.parse` accepts,
   which includes that one and `T24:00:00`, and a checker MAY refuse it;
 - the Ed25519 edge cases of §10.
-
-Where this document requires more than `@decionis/verify` 0.7.0 does, the vector records what the
-specification requires in `expect` and what the verifier was observed to do in
-`reference_divergence`. A conforming checker follows `expect`:
-
-| Vector                     | This document                                     | `@decionis/verify` 0.7.0      |
-| -------------------------- | ------------------------------------------------- | ----------------------------- |
-| `jwk-private-member`       | refuses the key set (`JWKS_PRIVATE_KEY_MATERIAL`) | verifies with the key's `x`   |
-| `legacy-proto-member`      | refuses the artifact (`CANONICALIZATION_REFUSED`) | drops the member and verifies |
-| `legacy-non-finite-number` | refuses the artifact (`CANONICALIZATION_REFUSED`) | writes `null` and verifies    |
-
-The repository test fails if the verifier stops behaving as recorded, so a fix to either side
-updates the vector in the same change.
 
 ## 12. Versioning
 

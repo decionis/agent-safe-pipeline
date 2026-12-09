@@ -15,8 +15,7 @@
  * checks), or stated per case where the step is a refusal of the whole bundle
  * or key set, or the execution-coverage result. Nothing is computed by
  * `@decionis/verify`: the repository test runs every vector through it and
- * compares. Where the two disagree on purpose, the case records the finding
- * and what `@decionis/verify` was observed to do (`reference_divergence`).
+ * compares each result with the specification.
  *
  *   node scripts/GenerateDossierVectors.mjs [--check]
  */
@@ -38,7 +37,6 @@ const PREVIOUS_KEY_ID = "agent-safe-synthetic-dossier-corpus-v0";
 const OTHER_KEY_ID = "agent-safe-synthetic-dossier-unrelated-v1";
 /** The second key is derived from this published string, so it is no secret. */
 const SECOND_KEY_SEED = "agent-safe-synthetic-dossier-second-key-v1";
-const REFERENCE = "@decionis/verify@0.7.0";
 
 // ---------------------------------------------------------------------------
 // JSON text with number literals kept exactly as written.
@@ -136,11 +134,7 @@ function legacy(value) {
     .join(",")}}`;
 }
 
-/**
- * Decionis sorted JSON v1 as the Decionis issuer and `@decionis/verify` 0.7.0
- * compute it: a member named `__proto__` is dropped and a non-finite number is
- * written `null`. Used only to sign the cases that pin that divergence.
- */
+/** Reproduces the historical signatures in the two legacy refusal fixtures. */
 function legacyAsIssued(value) {
   if (typeof value === "number" && !Number.isFinite(value)) return "null";
   if (value === null || typeof value !== "object") return legacy(value);
@@ -536,19 +530,6 @@ const CASES = [
     jwks: { keys: [{ ...corpusJwk, d: corpusPrivateJwk.d }] },
     stop: { at: "jwks", reason: "JWKS_PRIVATE_KEY_MATERIAL" },
     coverage: false,
-    divergence: {
-      finding:
-        "@decionis/verify 0.7.0 does not refuse a JWK that carries `d`: it filters candidates on kty, crv, kid, alg, use and x only, and imports the key from x. The signatures verify and the dossier reports CRYPTOGRAPHICALLY VERIFIED.",
-      observed: {
-        signatures_valid: true,
-        execution_coverage: true,
-        verified_artifact_paths: [
-          "/portable_artifact",
-          "/inputs_snapshot",
-          "/linked_data/document",
-        ],
-      },
-    },
   },
 
   // ---- artifacts
@@ -676,31 +657,18 @@ const CASES = [
     vector: "legacy-non-finite-number",
     group: "canonicalization",
     description:
-      "A number literal (`1e400`) outside the binary64 range under the legacy profile, signed as the issuer writes it (`null`). A conforming checker refuses to canonicalize it: any other out-of-range literal would produce the same bytes.",
+      "The legacy canonicalizer must refuse a document containing a non-finite number, even with a historical signature.",
     build: () =>
       reseal(withLinkedDataMember(base("block"), "x_conformance_numbers", [new Raw("1e400"), 1]), {
         paths: ["/linked_data/document"],
       }),
     coverage: true,
-    divergence: {
-      finding:
-        "@decionis/verify 0.7.0 (and the Decionis issuer) canonicalize a non-finite number under the legacy profile as `null`, as ECMAScript JSON.stringify does, so `1e400` and `-1e400` are signed alike and the artifact verifies.",
-      observed: {
-        signatures_valid: true,
-        execution_coverage: true,
-        verified_artifact_paths: [
-          "/portable_artifact",
-          "/inputs_snapshot",
-          "/linked_data/document",
-        ],
-      },
-    },
   },
   {
     vector: "legacy-proto-member",
     group: "canonicalization",
     description:
-      "A member named `__proto__` inside a legacy-profile document, signed as the issuer writes it (without the member). A conforming checker refuses to canonicalize it: the member's value is not covered by the signature.",
+      "The legacy canonicalizer must refuse a document containing a member named `__proto__`, even with a historical signature.",
     build: () =>
       reseal(
         withLinkedDataMember(
@@ -711,19 +679,6 @@ const CASES = [
         { paths: ["/linked_data/document"] },
       ),
     coverage: true,
-    divergence: {
-      finding:
-        "@decionis/verify 0.7.0 (and the Decionis issuer) build the legacy form by assigning sorted keys to a fresh object, which turns a `__proto__` member into a prototype and drops it from the bytes. The member can be changed without invalidating the signature, and the artifact verifies.",
-      observed: {
-        signatures_valid: true,
-        execution_coverage: true,
-        verified_artifact_paths: [
-          "/portable_artifact",
-          "/inputs_snapshot",
-          "/linked_data/document",
-        ],
-      },
-    },
   },
   {
     vector: "jcs-lone-surrogate",
@@ -1122,9 +1077,6 @@ const CANONICALIZATION_CASES = [
     name: "number-non-finite",
     description: "A literal outside the binary64 range, which parses to infinity.",
     input: "[1e400,-1e400]",
-    reference: {
-      [LEGACY]: { canonical_json: "[null,null]" },
-    },
   },
   {
     name: "string-escapes",
@@ -1141,9 +1093,6 @@ const CANONICALIZATION_CASES = [
     name: "proto-member",
     description: "A member named __proto__.",
     input: '{"__proto__":{"x":1},"a":1}',
-    reference: {
-      [LEGACY]: { canonical_json: '{"a":1}' },
-    },
   },
   {
     name: "nesting",
@@ -1170,19 +1119,6 @@ function canonicalizationVector() {
       description: testCase.description,
       input: testCase.input,
       expect: profiles,
-      ...(testCase.reference
-        ? {
-            reference_divergence: {
-              implementation: REFERENCE,
-              observed: Object.fromEntries(
-                Object.entries(testCase.reference).map(([profile, observed]) => [
-                  profile,
-                  { ...observed, sha256: sha256(observed.canonical_json) },
-                ]),
-              ),
-            },
-          }
-        : {}),
     };
   });
   return {
@@ -1217,15 +1153,6 @@ async function expectedFiles() {
       jwks,
       expect,
       ...(testCase.stop ? {} : { artifacts }),
-      ...(testCase.divergence
-        ? {
-            reference_divergence: {
-              implementation: REFERENCE,
-              finding: testCase.divergence.finding,
-              observed: testCase.divergence.observed,
-            },
-          }
-        : {}),
       dossier_payload: tree,
     };
     files.set(new URL(`${testCase.vector}.json`, VECTORS), await render(write(vector)));

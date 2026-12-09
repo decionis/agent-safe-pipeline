@@ -5,14 +5,8 @@ import type { IssuerAssessment, VerifyResult } from "@decionis/verify";
 import { describe, expect, it } from "vitest";
 
 /**
- * Runs every vector of the Decision Dossier v1 specification
- * (spec/dossier/v1, conformance/dossier) through the published verifier,
- * `@decionis/verify`, and holds its result to the one the vector states, so
- * the specification and the verifier cannot drift apart unnoticed. A vector
- * that records a `reference_divergence` is a known disagreement: the verifier
- * must still do what the vector says it was observed to do, and must still
- * disagree with the specification, so a fix on either side fails here until
- * the vector is updated.
+ * Checks the published verifier against the expected result of every Decision
+ * Dossier v1 conformance vector (spec/dossier/v1 and conformance/dossier).
  */
 
 interface VerifyModule {
@@ -81,11 +75,6 @@ interface DossierVector {
   readonly jwks: unknown;
   readonly expect: Expectation;
   readonly artifacts?: readonly ArtifactFact[];
-  readonly reference_divergence?: {
-    readonly implementation: string;
-    readonly finding: string;
-    readonly observed: Outcome;
-  };
   readonly dossier_payload: Record<string, unknown>;
 }
 
@@ -93,9 +82,6 @@ interface CanonicalizationCase {
   readonly name: string;
   readonly input: string;
   readonly expect: Record<string, { canonical_json?: string; sha256?: string; refused?: string }>;
-  readonly reference_divergence?: {
-    readonly observed: Record<string, { canonical_json: string }>;
-  };
 }
 
 function record(value: unknown): Record<string, unknown> {
@@ -121,7 +107,12 @@ function failuresOf(result: VerifyResult): Failure[] {
         reason: result.available ? "PROOF_BUNDLE_MALFORMED" : "PROOF_BUNDLE_ABSENT",
       });
     } else if (check.key === "public_jwks") {
-      failures.push({ at: "jwks", reason: "JWKS_MALFORMED" });
+      failures.push({
+        at: "jwks",
+        reason: check.detail.startsWith("JWKS_PRIVATE_KEY_MATERIAL:")
+          ? "JWKS_PRIVATE_KEY_MATERIAL"
+          : "JWKS_MALFORMED",
+      });
     } else if (check.key === "public_key") {
       failures.push({
         at: "key",
@@ -287,15 +278,6 @@ describe("Decision Dossier v1 specification vectors", () => {
         verified_artifact_paths: paths,
       };
 
-      if (vector.reference_divergence) {
-        // A recorded finding: the verifier does what was observed, and that is
-        // still not what the specification requires.
-        expect(vector.reference_divergence.implementation).toBe("@decionis/verify@0.7.0");
-        expect(observed).toEqual(vector.reference_divergence.observed);
-        expect(observed.signatures_valid).not.toBe(vector.expect.signatures_valid);
-        return;
-      }
-
       const expected = vector.expect;
       expect(observed).toEqual({
         signatures_valid: expected.signatures_valid,
@@ -405,13 +387,7 @@ describe("Decision Dossier v1 specification vectors", () => {
         [JCS, jcsCanonicalize],
       ] as const) {
         const expected = testCase.expect[profile];
-        const divergent = testCase.reference_divergence?.observed[profile];
-        if (divergent) {
-          expect(canonicalizer(value), `${testCase.name} ${profile}`).toBe(
-            divergent.canonical_json,
-          );
-          expect(expected?.refused, `${testCase.name} ${profile}`).toBeTypeOf("string");
-        } else if (expected?.refused) {
+        if (expected?.refused) {
           expect(() => canonicalizer(value), `${testCase.name} ${profile}`).toThrow();
         } else {
           expect(canonicalizer(value), `${testCase.name} ${profile}`).toBe(
