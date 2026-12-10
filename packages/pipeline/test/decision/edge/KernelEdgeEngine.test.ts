@@ -128,6 +128,63 @@ describe("KernelEdgeEngine", () => {
     expect(engine.isFaulted).toBe(false);
   });
 
+  it("refuses a malformed token as malformed, as Core does, before its key is looked up", () => {
+    // The kernel's loader looks the kid up first; Core reads the header first.
+    const keyUnknown = (): PolicyKernelLike => ({
+      ...scripted({}),
+      load: () => {
+        throw new PolicyKernelError("bundle_key_unknown", "kid not in the JWKS");
+      },
+    });
+    const engine = new KernelEdgeEngine({ create: keyUnknown, jwks: { keys: [] } });
+    const header = (fields: unknown): string =>
+      Buffer.from(JSON.stringify(fields), "utf8").toString("base64url");
+    const good = { alg: "EdDSA", typ: "decionis-policy-bundle+jwt", kid: "unknown-kid" };
+    const answer = (signed_bundle: string) =>
+      engine.loadBundle({ signed_bundle, org_id: PAYMENTS.org_id, now: nowIso });
+    // A well-formed token whose kid is unknown: the kernel's own refusal.
+    expect(answer(`${header(good)}.e30.c2ln`)).toEqual({ ok: false, code: "bundle_key_unknown" });
+    // The payload and the signature are read only after the key, as in Core.
+    expect(answer(`${header(good)}.e30.c2ln==`)).toEqual({
+      ok: false,
+      code: "bundle_key_unknown",
+    });
+    for (const token of [
+      `${header(good)}.e30`,
+      `${header(good)}.e30.`,
+      `${header(good)}.e30.c2ln.c2ln`,
+      `${header(good)}=.e30.c2ln`,
+      `${header({ ...good, kid: undefined })}.e30.c2ln`,
+      `${header({ ...good, kid: "" })}.e30.c2ln`,
+      `${header({ ...good, kid: 7 })}.e30.c2ln`,
+      `${header({ ...good, alg: "none" })}.e30.c2ln`,
+      `${header({ ...good, typ: "JWT" })}.e30.c2ln`,
+      `${header({ ...good, crit: null })}.e30.c2ln`,
+      `${header(["unknown-kid"])}.e30.c2ln`,
+      `${header(null)}.e30.c2ln`,
+      // Not the canonical encoding: the unused low bits of the last group are set.
+      "eyJ.e30.c2ln",
+      `${Buffer.from("{kid", "utf8").toString("base64url")}.e30.c2ln`,
+      `${Buffer.from([0xff, 0xfe]).toString("base64url")}.e30.c2ln`,
+    ]) {
+      expect(answer(token), token).toEqual({ ok: false, code: "bundle_malformed" });
+    }
+    // Any other refusal keeps its code, malformed token or not.
+    const expired = new KernelEdgeEngine({
+      create: () => ({
+        ...scripted({}),
+        load: () => {
+          throw new PolicyKernelError("bundle_expired", "past exp");
+        },
+      }),
+      jwks: { keys: [] },
+    });
+    expect(
+      expired.loadBundle({ signed_bundle: "not a bundle", org_id: PAYMENTS.org_id, now: nowIso }),
+    ).toEqual({ ok: false, code: "bundle_expired" });
+    expect(engine.isFaulted).toBe(false);
+  });
+
   it("trusts only the JWKS it is given, and the production kernel only Decionis's keys", () => {
     const empty = new KernelEdgeEngine({
       create: () => PolicyKernelTesting.create(),

@@ -36,35 +36,41 @@ one ([Entitlement warnings](#entitlement-warnings)). See [OPEN-CORE.md](../OPEN-
 
 ## How a bank runs it
 
-1. Obtain the module from Decionis under the edge licence and mount it read-only into the executor
-   (for example `/opt/decionis/policy_core_edge.wasm`). The host speaks module ABIs 3 to 12
+1. Choose the engine. By default the executor decides with `@decionis/policy-kernel` 0.3.1,
+   installed with `@decionis/agentsafe`, which brings its own module: there is nothing to mount, and
+   a kernel that cannot be loaded refuses the start (`CONFIG_INVALID: EXECUTOR_EDGE_ENGINE (…)`).
+   The deprecated `agentsafe` engine, for one more release, is chosen by
+   `EXECUTOR_EDGE_ENGINE=agentsafe` or inferred from a module file given with no engine; it needs
+   the module from Decionis under the edge licence, mounted read-only (for example
+   `/opt/decionis/policy_core_edge.wasm`). That host speaks module ABIs 3 to 12
    (`EDGE_MODULE_ABI`) and refuses to start on anything else: a file it cannot read, bytes that are
-   not WebAssembly, an ABI below 3 or one above 12.
+   not WebAssembly, an ABI below 3 or one above 12. See
+   [upgrading to the kernel default](gateway/edge-authority.md#upgrading-to-the-kernel-default).
 2. Give the executor an organisation API key with `policy:read` (the bundle route) beside the
    scopes it already needs. It is the existing `DECIONIS_API_KEY`; no new secret exists.
 3. Configure:
 
-   | Variable                            | Value                                                                                                       |
-   | ----------------------------------- | ----------------------------------------------------------------------------------------------------------- |
-   | `EXECUTOR_DECISION_AUTHORITY`       | `edge`                                                                                                      |
-   | `EXECUTOR_EDGE_ENGINE`              | `agentsafe` (default) or `kernel`: see [the decision engine](gateway/edge-authority.md#the-decision-engine) |
-   | `EXECUTOR_EDGE_WASM_PATH`           | `agentsafe` engine only: the module, an absolute path                                                       |
-   | `EXECUTOR_EDGE_BUNDLE_JWKS_PATH`    | `kernel` engine only: a JWKS file that replaces the kernel's pinned keys, read at start                     |
-   | `EXECUTOR_EDGE_ORG_ID`              | the Decionis organisation the bundles are issued to                                                         |
-   | `EXECUTOR_EDGE_BUNDLE_SOURCE`       | `url` (default) or `file`                                                                                   |
-   | `EXECUTOR_EDGE_BUNDLE_FILE`         | `file` only: where an operator places the signed bundle                                                     |
-   | `EXECUTOR_EDGE_REFRESH_SECONDS`     | routine refresh, 60 to 86400, 3600 by default                                                               |
-   | `EXECUTOR_EDGE_ON_UNAVAILABLE`      | `hosted` (default) or `block`                                                                               |
-   | `EXECUTOR_EDGE_REPLAY_STORE`        | `memory` (default) or `postgres`: where single use is held                                                  |
-   | `EXECUTOR_EDGE_SINGLE_REPLICA`      | `true`: required with `memory`, the statement that one replica runs                                         |
-   | `EXECUTOR_EDGE_REPLAY_DATABASE_URL` | `postgres` only: the connection string; secret (`_FILE` in production)                                      |
-   | `EXECUTOR_EDGE_REPLAY_TABLE`        | `postgres` only: the claims table, `agentsafe_edge_replay` by default                                       |
-   | `EXECUTOR_EDGE_INSTALLATION_ID`     | the installation a usage report names; generated and kept when absent                                       |
-   | `EXECUTOR_EDGE_USAGE_SIGNING_KEY`   | Ed25519 PKCS#8 key usage reports are signed with; secret                                                    |
-   | `EXECUTOR_EDGE_USAGE_KEY_ID`        | the `kid` it is registered under; the key's RFC 7638 thumbprint by default                                  |
-   | `EXECUTOR_EDGE_USAGE_REPORT_DIR`    | `file` only: where signed usage reports are written for upload                                              |
-   | `EXECUTOR_EDGE_ENTITLEMENT_FILE`    | `file` only: the signed entitlement an operator placed                                                      |
-   | `EXECUTOR_EDGE_JWKS_FILE`           | `file` only: the Decionis JWKS pinned to verify it, given with the above                                    |
+   | Variable                            | Value                                                                                                                    |
+   | ----------------------------------- | ------------------------------------------------------------------------------------------------------------------------ |
+   | `EXECUTOR_DECISION_AUTHORITY`       | `edge`                                                                                                                   |
+   | `EXECUTOR_EDGE_ENGINE`              | `kernel` (default) or `agentsafe` (deprecated): see [the decision engine](gateway/edge-authority.md#the-decision-engine) |
+   | `EXECUTOR_EDGE_WASM_PATH`           | `agentsafe` engine only (named, or inferred from this file): the module, an absolute path                                |
+   | `EXECUTOR_EDGE_BUNDLE_JWKS_PATH`    | `kernel` engine only: a JWKS file that replaces the kernel's pinned keys, read at start                                  |
+   | `EXECUTOR_EDGE_ORG_ID`              | the Decionis organisation the bundles are issued to                                                                      |
+   | `EXECUTOR_EDGE_BUNDLE_SOURCE`       | `url` (default) or `file`                                                                                                |
+   | `EXECUTOR_EDGE_BUNDLE_FILE`         | `file` only: where an operator places the signed bundle                                                                  |
+   | `EXECUTOR_EDGE_REFRESH_SECONDS`     | routine refresh, 60 to 86400, 3600 by default                                                                            |
+   | `EXECUTOR_EDGE_ON_UNAVAILABLE`      | `hosted` (default) or `block`                                                                                            |
+   | `EXECUTOR_EDGE_REPLAY_STORE`        | `memory` (default) or `postgres`: where single use is held                                                               |
+   | `EXECUTOR_EDGE_SINGLE_REPLICA`      | `true`: required with `memory`, the statement that one replica runs                                                      |
+   | `EXECUTOR_EDGE_REPLAY_DATABASE_URL` | `postgres` only: the connection string; secret (`_FILE` in production)                                                   |
+   | `EXECUTOR_EDGE_REPLAY_TABLE`        | `postgres` only: the claims table, `agentsafe_edge_replay` by default                                                    |
+   | `EXECUTOR_EDGE_INSTALLATION_ID`     | the installation a usage report names; generated and kept when absent                                                    |
+   | `EXECUTOR_EDGE_USAGE_SIGNING_KEY`   | Ed25519 PKCS#8 key usage reports are signed with; secret                                                                 |
+   | `EXECUTOR_EDGE_USAGE_KEY_ID`        | the `kid` it is registered under; the key's RFC 7638 thumbprint by default                                               |
+   | `EXECUTOR_EDGE_USAGE_REPORT_DIR`    | `file` only: where signed usage reports are written for upload                                                           |
+   | `EXECUTOR_EDGE_ENTITLEMENT_FILE`    | `file` only: the signed entitlement an operator placed                                                                   |
+   | `EXECUTOR_EDGE_JWKS_FILE`           | `file` only: the Decionis JWKS pinned to verify it, given with the above                                                 |
 
    Edge settings without `EXECUTOR_DECISION_AUTHORITY=edge` are refused rather than ignored.
 

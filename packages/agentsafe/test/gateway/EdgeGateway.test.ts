@@ -46,6 +46,7 @@ function edgeEnvironment(
     DECIONIS_TENANT_ID: TENANT_ID,
     DECIONIS_TIMEOUT_MS: "500",
     AGENTSAFE_AUTHORITY: "edge",
+    AGENTSAFE_EDGE_ENGINE: "agentsafe",
     AGENTSAFE_EDGE_WASM_PATH: WASM,
     AGENTSAFE_EDGE_BUNDLE_SOURCE: "file",
     AGENTSAFE_EDGE_BUNDLE_FILE: bundleFile(),
@@ -114,6 +115,7 @@ describe("the edge authority's configuration", () => {
     expect(byFile.sources["authority.kind"]).toBe("file");
     expect(byFile.authority.edge).toEqual({
       engine: "agentsafe",
+      engineInferred: false,
       wasmPath: WASM,
       bundleJwksPath: null,
       // The bundles are issued to the key's organization unless another is named.

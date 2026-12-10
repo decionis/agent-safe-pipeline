@@ -1,5 +1,5 @@
 import { existsSync } from "node:fs";
-import { PolicyKernelTesting } from "@decionis/policy-kernel/testing";
+import { PolicyKernelTesting, TESTING_WASM_PATH } from "@decionis/policy-kernel/testing";
 import { z } from "zod";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { DecisionAuthority } from "../../../src/decision/DecisionAuthority.js";
@@ -35,11 +35,12 @@ import {
 /**
  * The host against the real Decionis edge module, through each engine:
  *
- * - `agentsafe`: AgentSafe's own host (`EdgeModule`) on a module file. The
- *   module is proprietary and never committed here, so it runs only when
- *   `AGENTSAFE_EDGE_WASM` names an edge build with the public test keys
- *   (`cargo build --release --target wasm32-unknown-unknown
- *   --no-default-features --features test-keys` in `crates/policy-core`).
+ * - `agentsafe`: AgentSafe's own host (`EdgeModule`) on a module file:
+ *   `AGENTSAFE_EDGE_WASM` when it names an edge build with the public test
+ *   keys (`cargo build --release --target wasm32-unknown-unknown
+ *   --no-default-features --features test-keys` in `crates/policy-core`),
+ *   otherwise the kernel package's test build, which is such a module. So it
+ *   always runs, on the same core as the kernel engine.
  * - `kernel`: `@decionis/policy-kernel`'s test build (the same core, ABI 12,
  *   with the public test keys pinned), through `KernelEdgeEngine`. It ships
  *   with the package, so it always runs.
@@ -48,8 +49,8 @@ import {
  * `conformance/policy-core`, for the issuer-signed bundles and the `decide`
  * parity vectors. Without what it needs, a suite is skipped and says why.
  */
-const WASM = process.env["AGENTSAFE_EDGE_WASM"] ?? "";
-const wasmAvailable = WASM !== "" && existsSync(WASM);
+const WASM = process.env["AGENTSAFE_EDGE_WASM"] || TESTING_WASM_PATH;
+const wasmAvailable = existsSync(WASM);
 
 interface Engine {
   readonly name: string;
@@ -59,7 +60,7 @@ interface Engine {
 
 const ENGINES: readonly Engine[] = [
   {
-    name: "agentsafe (needs AGENTSAFE_EDGE_WASM)",
+    name: "agentsafe (EdgeModule on AGENTSAFE_EDGE_WASM, or the kernel test build)",
     available: wasmAvailable,
     open: () => EdgeModule.fromFile(WASM),
   },

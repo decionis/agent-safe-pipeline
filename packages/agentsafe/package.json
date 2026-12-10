@@ -63,6 +63,7 @@
   },
   "dependencies": {
     "@decionis/agent-safe-pipeline": "workspace:^",
+    "@decionis/policy-kernel": "0.3.1",
     "@decionis/presence-node": "^0.2.0",
     "jose": "^6.2.10",
     "yaml": "^2.9.0",
@@ -83,7 +84,6 @@
   "optionalDependencies": {
     "@aws-sdk/client-bedrock-runtime": "^3.1183.0",
     "@aws-sdk/credential-providers": "^3.1183.0",
-    "@decionis/policy-kernel": "0.3.1",
     "pg": "^8.23.1"
   }
 }

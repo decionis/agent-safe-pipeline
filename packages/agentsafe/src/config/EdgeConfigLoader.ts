@@ -15,17 +15,30 @@ export type EdgeRecordsConfig =
     };
 
 /**
- * What decides at the edge. `agentsafe` (the default): AgentSafe's own host
- * of the module file named by `*_WASM_PATH`. `kernel`: `@decionis/policy-kernel`,
+ * What decides at the edge. `kernel` (the default): `@decionis/policy-kernel`,
  * which brings its own module (ABI 12) and its own pinned keys, or the
- * operator's JWKS named by `*_BUNDLE_JWKS_PATH` in their place.
+ * operator's JWKS named by `*_BUNDLE_JWKS_PATH` in their place. `agentsafe`
+ * (deprecated, only when named): AgentSafe's own host of the module file
+ * named by `*_WASM_PATH`, kept for one release as a fallback: named, or
+ * inferred from a module file given with no engine.
  */
 export type EdgeEngineName = "agentsafe" | "kernel";
 
+/** The engine a deployment that names none decides with. */
+export const DEFAULT_EDGE_ENGINE: EdgeEngineName = "kernel";
+
 /** The edge evaluator's settings; present exactly when the authority decides at the edge. */
 export interface EdgeConfig {
-  /** What decides: AgentSafe's own host (the default) or `@decionis/policy-kernel`. */
+  /**
+   * What decides: `@decionis/policy-kernel` (the default) or, named by the
+   * deployment, AgentSafe's own host (deprecated).
+   */
   readonly engine: EdgeEngineName;
+  /**
+   * True when no engine was named and `agentsafe` was inferred from the
+   * module file (`*_WASM_PATH`), as a deployment set up for the old default.
+   */
+  readonly engineInferred: boolean;
   /**
    * The module file (ABI 3 to 12) for the `agentsafe` engine; the process
    * refuses to start without a valid one. Empty for the `kernel` engine.
@@ -204,8 +217,12 @@ export class EdgeConfigLoader {
     }
     const values = EdgeConfigLoader.values(prefix, env, fail);
     const orgId = values.ORG_ID ?? source.defaultOrgId ?? undefined;
-    // The kernel brings its own module; a module file beside it is a contradiction.
-    const engine = values.ENGINE ?? "agentsafe";
+    // A deployment that names a module file and no engine was set up for the
+    // old default: it keeps the agentsafe engine, inferred from the file and
+    // logged as deprecated, never moved to the kernel, whose keys differ.
+    const engineInferred = values.ENGINE === undefined && values.WASM_PATH !== undefined;
+    const engine = values.ENGINE ?? (engineInferred ? "agentsafe" : DEFAULT_EDGE_ENGINE);
+    // The kernel brings its own module; a module file beside it, named, is a contradiction.
     if (engine === "kernel" && values.WASM_PATH !== undefined) {
       fail(name("WASM_PATH"), `only with ${name("ENGINE")}=agentsafe`);
     }
@@ -260,6 +277,7 @@ export class EdgeConfigLoader {
     const records = EdgeConfigLoader.records(source, values, bundleSource);
     return {
       engine,
+      engineInferred,
       wasmPath: values.WASM_PATH ?? "",
       bundleJwksPath: values.BUNDLE_JWKS_PATH ?? null,
       orgId: orgId ?? "",

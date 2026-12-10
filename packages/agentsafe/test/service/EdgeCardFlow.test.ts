@@ -47,6 +47,7 @@ function build(env: Record<string, string> = {}, loadPg?: LoadPg) {
     DOWNSTREAM_OPERATION: "card_purchase",
     EXECUTOR_ACTOR_ID: "synthetic-shopping-agent",
     EXECUTOR_DECISION_AUTHORITY: "edge",
+    EXECUTOR_EDGE_ENGINE: "agentsafe",
     EXECUTOR_EDGE_WASM_PATH: "/opt/decionis/policy_core_edge.wasm",
     EXECUTOR_EDGE_ORG_ID: "org-synthetic",
     EXECUTOR_EDGE_BUNDLE_SOURCE: "file",

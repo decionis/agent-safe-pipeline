@@ -306,6 +306,16 @@ export class EdgeRuntime {
             abi: module.abiVersion,
           });
     const runtime = new EdgeRuntime(options, module, source, key, recordKey);
+    if (edge.engine === "agentsafe") {
+      // Once, at start: the engine `kernel` replaces, and what chose it.
+      options.events.emit({
+        event: "EDGE_ENGINE_DEPRECATED",
+        engine: "agentsafe",
+        setting: `${prefix(options)}_${edge.engineInferred ? "WASM_PATH" : "ENGINE"}`,
+        inferred: edge.engineInferred,
+        replacement: "kernel",
+      });
+    }
     if (edge.engine === "kernel") {
       // Once, at start: which keys a bundle must be signed with. Kids only.
       options.events.emit(
@@ -348,9 +358,11 @@ export class EdgeRuntime {
   }
 
   /**
-   * The engine the configuration names, or a refusal to start naming the
-   * variable that selected it and why: never a deployment that quietly
-   * decides with the other engine or hosted instead.
+   * The engine the configuration names (`kernel` when it names none), or a
+   * refusal to start naming the variable that selects it and why: never a
+   * deployment that quietly decides with the other engine or hosted instead.
+   * A kernel that cannot be loaded is `CONFIG_INVALID: *_EDGE_ENGINE (code)`,
+   * whether the engine was named or is the default.
    */
   private static engine(
     options: EdgeRuntimeOptions,
@@ -373,7 +385,12 @@ export class EdgeRuntime {
           error instanceof PolicyKernelUnavailable || error instanceof EdgeModuleError
             ? error.code
             : "EDGE_MODULE_INVALID";
-        throw new Error(`CONFIG_INVALID: ${prefix(options)}_${setting} (${code})`);
+        // The single executable does not carry the kernel: say what to do instead.
+        const detail =
+          code === "EDGE_KERNEL_NOT_IN_EXECUTABLE"
+            ? `${code}: the single executable does not carry @decionis/policy-kernel; set ${prefix(options)}_ENGINE=agentsafe with ${prefix(options)}_WASM_PATH, or run the npm package or the container image`
+            : code;
+        throw new Error(`CONFIG_INVALID: ${prefix(options)}_${setting} (${detail})`);
       }
     }
     try {

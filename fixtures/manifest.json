@@ -2691,6 +2691,12 @@
       "containsCustomerData": false
     },
     {
+      "path": "packages/pipeline/test/decision/edge/EngineParity.test.ts",
+      "family": "Unit-test fixture",
+      "source": "synthetic",
+      "containsCustomerData": false
+    },
+    {
       "path": "packages/pipeline/test/decision/edge/KernelVerdict.test.ts",
       "family": "Unit-test fixture",
       "source": "synthetic",

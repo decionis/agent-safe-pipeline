@@ -142,6 +142,8 @@ await esbuild.build({
   define: {
     __AGENTSAFE_VERSION__: JSON.stringify(runtimeManifest.version),
     __AGENT_SAFE_PIPELINE_VERSION__: JSON.stringify(pipelineManifest.version),
+    // The runtime says so when the edge kernel, which this bundle does not carry, is asked for.
+    __AGENTSAFE_EXECUTABLE__: "true",
     "import.meta.url": JSON.stringify("file:///agentsafe/bundle"),
   },
 });
