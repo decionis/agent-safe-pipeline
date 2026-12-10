@@ -7,7 +7,7 @@ import {
 } from "@decionis/agent-safe-pipeline";
 
 /** The kernel release this engine is pinned to. Its keys are the keys a bundle must be signed with. */
-export const POLICY_KERNEL_VERSION = "0.3.0";
+export const POLICY_KERNEL_VERSION = "0.3.1";
 
 /** Defined `true` at bundle time by the single-executable build; absent everywhere else. */
 declare const __AGENTSAFE_EXECUTABLE__: boolean | undefined;

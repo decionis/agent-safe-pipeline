@@ -133,7 +133,7 @@ the bundle window, single use, records and the failure policy do not change.
 
 | Engine                   | What decides                                                                                                                                                                                                                      |
 | ------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `kernel` (default)       | `@decionis/policy-kernel` 0.3.0, the Decionis policy kernel. It brings its own module (ABI 12), so leave `AGENTSAFE_EDGE_WASM_PATH` unset: the gateway refuses to start with both.                                                |
+| `kernel` (default)       | `@decionis/policy-kernel` 0.3.1, the Decionis policy kernel. It brings its own module (ABI 12), so leave `AGENTSAFE_EDGE_WASM_PATH` unset: the gateway refuses to start with both.                                                |
 | `agentsafe` (deprecated) | The module file you place at `AGENTSAFE_EDGE_WASM_PATH` (ABI 3 to 12), hosted by AgentSafe. When you name it, or give a module file and no engine, for one more release; an `EDGE_ENGINE_DEPRECATED` line says so at every start. |
 
 ### Upgrading to the kernel default
@@ -172,7 +172,7 @@ at your next start depends on what you set:
 With `kernel`:
 
 - **The package comes with the runtime.** `@decionis/policy-kernel` is a dependency of
-  `@decionis/agentsafe`, pinned exactly to 0.3.0. If it is missing, or another version is
+  `@decionis/agentsafe`, pinned exactly to 0.3.1. If it is missing, or another version is
   installed, the gateway refuses to start with
   `CONFIG_INVALID: AGENTSAFE_EDGE_ENGINE (EDGE_KERNEL_MISSING)` or `(EDGE_KERNEL_VERSION)`, whether
   you named the engine or it is the default. It never falls back to the other engine, or to
@@ -186,6 +186,10 @@ With `kernel`:
   records `ALLOW`. If it answers `HOLD`, the gateway records `ESCALATE` and hands the intent to
   Decionis. Any other word is a result the gateway cannot read: no verdict, so
   `AGENTSAFE_EDGE_ON_UNAVAILABLE` and the failure policy apply.
+- **A bundle its digest does not cover whole is refused.** Since kernel 0.3.1, a bundle with a
+  member named `__proto__` or a non-finite number (`1e400`) is refused as `bundle_malformed` before
+  the digest check: the digest's canonical form leaves the one out and writes the other as `null`,
+  and Decionis never signs such a bundle.
 - **A malformed bundle is refused as malformed.** The kernel's loader looks up the `kid` before
   its module reads the token, so a token with no `kid`, another `alg` or `typ`, a `crit` header
   or the wrong number of parts would be refused as `bundle_key_unknown`. The gateway reports
@@ -221,7 +225,7 @@ With `kernel`:
     `(no such file)`, `(no keys)` or `(key 2 (my-kid): duplicate kid)`. It never falls back to the
     pinned keys.
   - **The kernel must support it.** The kernel module must declare the `trust_anchors`
-    capability (0.3.0 does). A module that does not would ignore your keys and verify against
+    capability (0.3.0 and later do). A module that does not would ignore your keys and verify against
     its pinned ones, so the gateway refuses to start with
     `(EDGE_KERNEL_TRUST_ANCHORS_UNSUPPORTED)`. If the kernel itself rejects the set, the reason is
     `(EDGE_KERNEL_TRUST_ANCHORS_REFUSED)`.

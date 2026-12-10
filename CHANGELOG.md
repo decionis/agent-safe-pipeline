@@ -8,7 +8,7 @@ Each entry names what an adopter can rely on and what they must do, if anything.
 ### Runtime and library: the policy kernel is the default edge engine; `agentsafe` is deprecated
 
 An edge deployment (`EXECUTOR_DECISION_AUTHORITY=edge`, `authority.kind: edge`) that names no
-engine and no module file now decides with `kernel`, `@decionis/policy-kernel` 0.3.0, instead of
+engine and no module file now decides with `kernel`, `@decionis/policy-kernel` 0.3.1, instead of
 `agentsafe`. `agentsafe` stays for this one release, named (`*_EDGE_ENGINE=agentsafe`) or inferred
 from a module file given with no engine (`*_EDGE_WASM_PATH`), and logs `EDGE_ENGINE_DEPRECATED` on
 the security stream once at start, with the setting that chose it: for example
@@ -18,7 +18,7 @@ It is planned to be removed in the release after this one.
 Before the flip, every edge decision test and fixture ran through both engines on the same core
 (the kernel package's test build, hosted by `EdgeModule` and by `KernelEdgeEngine`), and the new
 `EngineParity.test.ts` compares their verdicts, reason codes, whole results and `EDGE_DECISION` /
-`EDGE_UNAVAILABLE` records: 137 load cases, 31 decide cases and 15 gate and record comparisons
+`EDGE_UNAVAILABLE` records: 137 load cases, 31 decide cases and 18 gate and record comparisons
 always, plus 175 issuer-signed bundle comparisons and 819 decide-corpus comparisons with
 `AGENTSAFE_EDGE_CONFORMANCE`. One difference was found and fixed: the kernel's loader looks the
 `kid` up before its module reads the token, so a malformed token (no `kid`, another `alg` or
@@ -57,10 +57,16 @@ once and the kernel engine one kernel per bundle; the host holds at most two.
 (it was optional), pinned exactly. The library keeps it as a development dependency only:
 `KernelEdgeEngine` takes the kernel from its host.
 
-**Kernel version.** The pin stays exactly `@decionis/policy-kernel` 0.3.0. It moves to 0.3.1, which
-refuses a bundle with a `__proto__` member or a non-finite number before the digest check (Decionis
-Core #1852), once 0.3.1 is published. No bundle in the tests or the Core corpus carries either, so no
-existing outcome changes with it.
+**Kernel version.** The kernel is pinned exactly to `@decionis/policy-kernel` 0.3.1 (the runtime's
+dependency, the library's development dependency and the `EDGE_KERNEL_VERSION` check; the
+`EDGE_KERNEL_TRUST` line reports `kernel_version: "0.3.1"`). 0.3.1 refuses a bundle with a
+`__proto__` member or a non-finite number before the digest check (Decionis Core #1852), on both
+engines, since the `agentsafe` engine's tests host the same module; such a bundle loaded on 0.3.0.
+No bundle in the existing tests or the Core corpus carries either, so no existing outcome changed;
+a parity case now pins the refusal. Its loader still looks the `kid` up before its module reads
+the token, so `KernelEdgeEngine` keeps answering a malformed token `bundle_malformed` itself:
+without that, 95 of the 137 load cases would differ on 0.3.1. With it, every parity comparison,
+the Core corpus included, is the same on both engines.
 
 See [upgrading to the kernel default](docs/gateway/edge-authority.md#upgrading-to-the-kernel-default).
 

@@ -1,3 +1,4 @@
+import { sign } from "node:crypto";
 import { PolicyKernelTesting, TESTING_WASM_PATH } from "@decionis/policy-kernel/testing";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { DecionisGate } from "../../../src/decision/DecionisGate.js";
@@ -320,6 +321,56 @@ describe("engine parity: agentsafe (EdgeModule) and kernel (KernelEdgeEngine) on
     for (const [id, input] of Object.entries(cases)) load(pair, differences, id, input);
     expect(differences.found).toEqual([]);
     expect(differences.compared).toBe(Object.keys(cases).length);
+  });
+
+  it("refuses a bundle its digest does not cover whole, on both engines (kernel 0.3.1)", () => {
+    // The digest's canonical form drops a `__proto__` member and writes a
+    // non-finite number as null, so it would not cover either: the module
+    // refuses both as malformed before it compares digests.
+    const resign = (token: string, edit: (payload: string) => string): string => {
+      const [header, payload] = token.split(".");
+      const edited = Buffer.from(
+        edit(Buffer.from(payload ?? "", "base64url").toString("utf8")),
+        "utf8",
+      ).toString("base64url");
+      const input = `${header}.${edited}`;
+      return `${input}.${sign(null, Buffer.from(input, "ascii"), testKey()).toString("base64url")}`;
+    };
+    const signedWith = (payload: Record<string, unknown>): string =>
+      signBundle({ ...PAYMENTS.bundle, payload } as typeof PAYMENTS.bundle, {
+        orgId: PAYMENTS.org_id,
+        jti: "parity-digest",
+        nbf,
+        exp,
+      });
+    const proto = signedWith(JSON.parse('{"__proto__": {"limit": 1}}') as Record<string, unknown>);
+    const infinite = resign(signedWith({ limit: null }), (payload) =>
+      payload.replace('"limit":null', '"limit":1e400'),
+    );
+    const pair = engines();
+    const differences = new Differences();
+    for (const [id, signed_bundle] of Object.entries({ proto, infinite })) {
+      const input = { signed_bundle, org_id: PAYMENTS.org_id, now: NOW_ISO };
+      load(pair, differences, id, input);
+      expect(
+        outcome(() => pair.kernel.loadBundle(input)),
+        id,
+      ).toEqual({
+        ok: false,
+        code: "bundle_malformed",
+      });
+    }
+    expect(differences.found).toEqual([]);
+    // The same bundle without either loads: the refusal is the content's.
+    expect(
+      outcome(() =>
+        pair.kernel.loadBundle({
+          signed_bundle: signedWith({ limit: 1 }),
+          org_id: PAYMENTS.org_id,
+          now: NOW_ISO,
+        }),
+      ),
+    ).toMatchObject({ ok: true });
   });
 
   it("decides the same actions with the same verdict, reason codes and result", () => {

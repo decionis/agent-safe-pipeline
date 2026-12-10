@@ -36,7 +36,7 @@ one ([Entitlement warnings](#entitlement-warnings)). See [OPEN-CORE.md](../OPEN-
 
 ## How a bank runs it
 
-1. Choose the engine. By default the executor decides with `@decionis/policy-kernel` 0.3.0,
+1. Choose the engine. By default the executor decides with `@decionis/policy-kernel` 0.3.1,
    installed with `@decionis/agentsafe`, which brings its own module: there is nothing to mount, and
    a kernel that cannot be loaded refuses the start (`CONFIG_INVALID: EXECUTOR_EDGE_ENGINE (…)`).
    The deprecated `agentsafe` engine, for one more release, is chosen by
