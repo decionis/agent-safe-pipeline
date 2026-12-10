@@ -39,8 +39,9 @@ one ([Entitlement warnings](#entitlement-warnings)). See [OPEN-CORE.md](../OPEN-
 1. Choose the engine. By default the executor decides with `@decionis/policy-kernel` 0.3.0,
    installed with `@decionis/agentsafe`, which brings its own module: there is nothing to mount, and
    a kernel that cannot be loaded refuses the start (`CONFIG_INVALID: EXECUTOR_EDGE_ENGINE (…)`).
-   The deprecated `agentsafe` engine, for one more release, needs `EXECUTOR_EDGE_ENGINE=agentsafe`
-   and the module from Decionis under the edge licence, mounted read-only (for example
+   The deprecated `agentsafe` engine, for one more release, is chosen by
+   `EXECUTOR_EDGE_ENGINE=agentsafe` or inferred from a module file given with no engine; it needs
+   the module from Decionis under the edge licence, mounted read-only (for example
    `/opt/decionis/policy_core_edge.wasm`). That host speaks module ABIs 3 to 12
    (`EDGE_MODULE_ABI`) and refuses to start on anything else: a file it cannot read, bytes that are
    not WebAssembly, an ABI below 3 or one above 12. See
@@ -53,7 +54,7 @@ one ([Entitlement warnings](#entitlement-warnings)). See [OPEN-CORE.md](../OPEN-
    | ----------------------------------- | ------------------------------------------------------------------------------------------------------------------------ |
    | `EXECUTOR_DECISION_AUTHORITY`       | `edge`                                                                                                                   |
    | `EXECUTOR_EDGE_ENGINE`              | `kernel` (default) or `agentsafe` (deprecated): see [the decision engine](gateway/edge-authority.md#the-decision-engine) |
-   | `EXECUTOR_EDGE_WASM_PATH`           | `agentsafe` engine only, named: the module, an absolute path                                                             |
+   | `EXECUTOR_EDGE_WASM_PATH`           | `agentsafe` engine only (named, or inferred from this file): the module, an absolute path                                |
    | `EXECUTOR_EDGE_BUNDLE_JWKS_PATH`    | `kernel` engine only: a JWKS file that replaces the kernel's pinned keys, read at start                                  |
    | `EXECUTOR_EDGE_ORG_ID`              | the Decionis organisation the bundles are issued to                                                                      |
    | `EXECUTOR_EDGE_BUNDLE_SOURCE`       | `url` (default) or `file`                                                                                                |

@@ -253,7 +253,7 @@ describe("the gateway on the edge engines with the network to Decionis cut", () 
     });
   });
 
-  it("decides on the kernel when no engine is named, and logs the agentsafe engine's deprecation", async () => {
+  it("decides on the kernel when nothing is named, and logs why the agentsafe engine is used", async () => {
     const deprecated = (io: CollectedIo) =>
       io.err
         .filter((line) => line.includes('"event":"EDGE_ENGINE_DEPRECATED"'))
@@ -270,14 +270,36 @@ describe("the gateway on the edge engines with the network to Decionis cut", () 
       expect.objectContaining({
         engine: "agentsafe",
         setting: "AGENTSAFE_EDGE_ENGINE",
+        inferred: false,
         replacement: "kernel",
       }),
     ]);
-    // A module file with no engine named: set up for the old default, refused.
+    // A module file with no engine named, set up for the old default: the
+    // agentsafe engine, inferred from the file and logged as such.
+    const inferred = await gateway({
+      AGENTSAFE_EDGE_ENGINE: "",
+      AGENTSAFE_EDGE_WASM_PATH: TESTING_WASM_PATH,
+    });
+    expect(await send(inferred.gateway, "/orders", 500, "orders.create")).toMatchObject({
+      decision: "ALLOW",
+      forwarded: 1,
+    });
+    expect(inferred.io.err.some((line) => line.includes('"event":"EDGE_KERNEL_TRUST"'))).toBe(
+      false,
+    );
+    expect(deprecated(inferred.io)).toEqual([
+      expect.objectContaining({
+        engine: "agentsafe",
+        setting: "AGENTSAFE_EDGE_WASM_PATH",
+        inferred: true,
+        replacement: "kernel",
+      }),
+    ]);
+    // The kernel, named, beside a module file: contradictory, refused.
     await expect(
-      gateway({ AGENTSAFE_EDGE_ENGINE: "", AGENTSAFE_EDGE_WASM_PATH: TESTING_WASM_PATH }),
+      gateway({ AGENTSAFE_EDGE_ENGINE: "kernel", AGENTSAFE_EDGE_WASM_PATH: TESTING_WASM_PATH }),
     ).rejects.toThrow(
-      "CONFIG_INVALID: AGENTSAFE_EDGE_WASM_PATH (the default engine is now kernel: set AGENTSAFE_EDGE_ENGINE=agentsafe to keep the module file, or unset it)",
+      "CONFIG_INVALID: AGENTSAFE_EDGE_WASM_PATH (only with AGENTSAFE_EDGE_ENGINE=agentsafe)",
     );
     // The default engine with no kernel to load: refused, never the module host.
     await expect(

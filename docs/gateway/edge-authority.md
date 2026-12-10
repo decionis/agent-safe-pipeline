@@ -131,30 +131,38 @@ The gateway's runtime key (`DECIONIS_API_KEY`) needs `native:records` for the in
 would give for the same binding and bundle, and the gateway treats their answers the same way:
 the bundle window, single use, records and the failure policy do not change.
 
-| Engine                   | What decides                                                                                                                                                                                     |
-| ------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `kernel` (default)       | `@decionis/policy-kernel` 0.3.0, the Decionis policy kernel. It brings its own module (ABI 12), so leave `AGENTSAFE_EDGE_WASM_PATH` unset: the gateway refuses to start with both.               |
-| `agentsafe` (deprecated) | The module file you place at `AGENTSAFE_EDGE_WASM_PATH` (ABI 3 to 12), hosted by AgentSafe. Only when you name it, for one more release; a `EDGE_ENGINE_DEPRECATED` line says so at every start. |
+| Engine                   | What decides                                                                                                                                                                                                                      |
+| ------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `kernel` (default)       | `@decionis/policy-kernel` 0.3.0, the Decionis policy kernel. It brings its own module (ABI 12), so leave `AGENTSAFE_EDGE_WASM_PATH` unset: the gateway refuses to start with both.                                                |
+| `agentsafe` (deprecated) | The module file you place at `AGENTSAFE_EDGE_WASM_PATH` (ABI 3 to 12), hosted by AgentSafe. When you name it, or give a module file and no engine, for one more release; an `EDGE_ENGINE_DEPRECATED` line says so at every start. |
 
 ### Upgrading to the kernel default
 
 The default changed from `agentsafe` to `kernel` in the release after runtime 0.9.0. What happens
 at your next start depends on what you set:
 
-| You set                                                    | What happens                                                                                                                                                                                                                                                                        |
-| ---------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Nothing (no engine, no module file)                        | The kernel decides.                                                                                                                                                                                                                                                                 |
-| `AGENTSAFE_EDGE_ENGINE=kernel`                             | The kernel decides, as before.                                                                                                                                                                                                                                                      |
-| `AGENTSAFE_EDGE_ENGINE=agentsafe` and a module file        | The agentsafe engine decides, as before, and the security stream logs `EDGE_ENGINE_DEPRECATED` once at start (`engine: "agentsafe"`, `setting: "AGENTSAFE_EDGE_ENGINE"`, `replacement: "kernel"`).                                                                                  |
-| `AGENTSAFE_EDGE_WASM_PATH` without `AGENTSAFE_EDGE_ENGINE` | **The gateway refuses to start**: `CONFIG_INVALID: AGENTSAFE_EDGE_WASM_PATH (the default engine is now kernel: set AGENTSAFE_EDGE_ENGINE=agentsafe to keep the module file, or unset it)`. It is never moved to the kernel, whose keys differ, or kept on agentsafe without asking. |
+| You set                                                       | What happens                                                                                                                                                                                                                          |
+| ------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Nothing (no engine, no module file)                           | The kernel decides.                                                                                                                                                                                                                   |
+| `AGENTSAFE_EDGE_ENGINE=kernel`                                | The kernel decides, as before.                                                                                                                                                                                                        |
+| `AGENTSAFE_EDGE_ENGINE=agentsafe` and a module file           | The agentsafe engine decides, as before. The security stream logs, once at start, `{"event":"EDGE_ENGINE_DEPRECATED","engine":"agentsafe","setting":"AGENTSAFE_EDGE_ENGINE","inferred":false,"replacement":"kernel"}`.                |
+| `AGENTSAFE_EDGE_WASM_PATH` only (no engine)                   | Set up for the old default: the agentsafe engine decides, as before, inferred from the module file, never moved to the kernel, whose keys differ. The line says why: `"setting":"AGENTSAFE_EDGE_WASM_PATH","inferred":true`.          |
+| `AGENTSAFE_EDGE_ENGINE=kernel` and `AGENTSAFE_EDGE_WASM_PATH` | A contradiction: the gateway refuses to start, `CONFIG_INVALID: AGENTSAFE_EDGE_WASM_PATH (only with AGENTSAFE_EDGE_ENGINE=agentsafe)`.                                                                                                |
+| Nothing, in the single executable                             | The executable does not carry the kernel: the gateway refuses to start, `CONFIG_INVALID: AGENTSAFE_EDGE_ENGINE (EDGE_KERNEL_NOT_IN_EXECUTABLE: …)`, saying to name `agentsafe` with a module file or to run the npm package or image. |
 
-- **To keep the old engine for now**, add `AGENTSAFE_EDGE_ENGINE=agentsafe` beside your
-  `AGENTSAFE_EDGE_WASM_PATH`. The executor's variable is `EXECUTOR_EDGE_ENGINE`.
+- **To keep the old engine for now**, keep your `AGENTSAFE_EDGE_WASM_PATH`; naming
+  `AGENTSAFE_EDGE_ENGINE=agentsafe` beside it says so explicitly. The executor's variables are
+  `EXECUTOR_EDGE_ENGINE` and `EXECUTOR_EDGE_WASM_PATH`.
 - **When it goes away.** The `agentsafe` engine stays selectable for this one release and is
   planned to be removed in the release after it. From then, `AGENTSAFE_EDGE_ENGINE=agentsafe` and
   `AGENTSAFE_EDGE_WASM_PATH` will refuse the start. Move to the kernel before then: review
   [its trust model](#the-kernels-trust-model), unset the module file, and set the engine to
   `kernel` (or leave it unset).
+- **The single executable** (the Homebrew formula, the installer, the Linux packages) does not
+  carry the kernel. Until the `agentsafe` engine is removed, run edge mode there with
+  `AGENTSAFE_EDGE_ENGINE=agentsafe` and a module file. After that, edge mode needs the npm
+  package (`@decionis/agentsafe`) or the container image; the single executable keeps running the
+  hosted and local authorities.
 - **Parity.** Before the default changed, every edge decision test and the Core conformance
   corpus ran through both engines on the same core (`EngineParity.test.ts` in the library), with
   the same verdicts, reason codes, results and `EDGE_DECISION` records. The one difference by
@@ -163,13 +171,13 @@ at your next start depends on what you set:
 
 With `kernel`:
 
-- **Install the package.** `@decionis/policy-kernel` is an optional dependency of
-  `@decionis/agentsafe`, pinned to 0.3.0, and npm installs it by default. If it is missing (for
-  example after `npm install --omit=optional`), or another version is installed, the gateway
-  refuses to start with `CONFIG_INVALID: AGENTSAFE_EDGE_ENGINE (EDGE_KERNEL_MISSING)` or
-  `(EDGE_KERNEL_VERSION)`, whether you named the engine or it is the default. It never falls back
-  to the other engine, or to hosted. The single executable does not carry it, so use the npm
-  package or the container image, or name the deprecated `agentsafe` engine while it lasts.
+- **The package comes with the runtime.** `@decionis/policy-kernel` is a dependency of
+  `@decionis/agentsafe`, pinned exactly to 0.3.0. If it is missing, or another version is
+  installed, the gateway refuses to start with
+  `CONFIG_INVALID: AGENTSAFE_EDGE_ENGINE (EDGE_KERNEL_MISSING)` or `(EDGE_KERNEL_VERSION)`, whether
+  you named the engine or it is the default. It never falls back to the other engine, or to
+  hosted. In the single executable, which does not carry it, the reason is
+  `EDGE_KERNEL_NOT_IN_EXECUTABLE` and says what to do instead.
 - **Bundles are verified against the kernel's own keys, or yours.** See
   [the kernel's trust model](#the-kernels-trust-model).
 - **Bundles are fetched for ABI 12.** Decionis issues a bundle the kernel reads, or refuses with

@@ -726,6 +726,7 @@ describe("ExecutorConfigLoader", () => {
     expect(config.decision).toEqual({ authority: "edge" });
     expect(config.edge).toEqual({
       engine: "agentsafe",
+      engineInferred: false,
       wasmPath: "/opt/edge/core.wasm",
       bundleJwksPath: null,
       orgId: "org-synthetic",
@@ -747,6 +748,7 @@ describe("ExecutorConfigLoader", () => {
       }).edge,
     ).toEqual({
       engine: "agentsafe",
+      engineInferred: false,
       wasmPath: "/opt/edge/core.wasm",
       bundleJwksPath: null,
       orgId: "org-synthetic",
@@ -779,7 +781,7 @@ describe("ExecutorConfigLoader", () => {
     }
   });
 
-  it("selects the decision engine: the policy kernel by default, or AgentSafe's own module host by name", () => {
+  it("selects the decision engine: the policy kernel by default, AgentSafe's own module host by name or module file", () => {
     const edge: Record<string, string> = {
       ...offlineEnvironment(),
       EXECUTOR_DECISION_AUTHORITY: "edge",
@@ -800,10 +802,25 @@ describe("ExecutorConfigLoader", () => {
         EXECUTOR_EDGE_WASM_PATH: "/opt/edge/core.wasm",
       }).edge,
     ).toMatchObject({ engine: "agentsafe", wasmPath: "/opt/edge/core.wasm" });
-    // A module file with no engine named was set up for the old default:
-    // refused, never moved to the kernel or kept on agentsafe unasked.
-    expect(refusal({ ...edge, EXECUTOR_EDGE_WASM_PATH: "/opt/edge/core.wasm" })).toBe(
-      "CONFIG_INVALID: EXECUTOR_EDGE_WASM_PATH (the default engine is now kernel: set EXECUTOR_EDGE_ENGINE=agentsafe to keep the module file, or unset it)",
+    // A module file with no engine named was set up for the old default: it
+    // keeps the agentsafe engine, inferred, never moved to the kernel.
+    expect(
+      ExecutorConfigLoader.load({ ...edge, EXECUTOR_EDGE_WASM_PATH: "/opt/edge/core.wasm" }).edge,
+    ).toMatchObject({
+      engine: "agentsafe",
+      engineInferred: true,
+      wasmPath: "/opt/edge/core.wasm",
+    });
+    expect(ExecutorConfigLoader.load(edge).edge).toMatchObject({ engineInferred: false });
+    // Inferred from the module file, the agentsafe engine still refuses trust anchors.
+    expect(
+      refusal({
+        ...edge,
+        EXECUTOR_EDGE_WASM_PATH: "/opt/edge/core.wasm",
+        EXECUTOR_EDGE_BUNDLE_JWKS_PATH: "/etc/agent-safe/bundle-jwks.json",
+      }),
+    ).toBe(
+      "CONFIG_INVALID: EXECUTOR_EDGE_BUNDLE_JWKS_PATH (only with EXECUTOR_EDGE_ENGINE=kernel)",
     );
     expect(refusal({ ...edge, EXECUTOR_EDGE_ENGINE: "agentsafe" })).toBe(
       "CONFIG_INVALID: EXECUTOR_EDGE_WASM_PATH",

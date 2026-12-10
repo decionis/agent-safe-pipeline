@@ -8,11 +8,12 @@ Each entry names what an adopter can rely on and what they must do, if anything.
 ### Runtime and library: the policy kernel is the default edge engine; `agentsafe` is deprecated
 
 An edge deployment (`EXECUTOR_DECISION_AUTHORITY=edge`, `authority.kind: edge`) that names no
-engine now decides with `kernel`, `@decionis/policy-kernel` 0.3.0, instead of `agentsafe`.
-`agentsafe` stays selectable for this one release, only by name (`EXECUTOR_EDGE_ENGINE=agentsafe`
-or `AGENTSAFE_EDGE_ENGINE=agentsafe`), and logs `EDGE_ENGINE_DEPRECATED` on the security stream
-once at start (`engine`, `setting`, `replacement: "kernel"`). It is planned to be removed in the
-release after this one.
+engine and no module file now decides with `kernel`, `@decionis/policy-kernel` 0.3.0, instead of
+`agentsafe`. `agentsafe` stays for this one release, named (`*_EDGE_ENGINE=agentsafe`) or inferred
+from a module file given with no engine (`*_EDGE_WASM_PATH`), and logs `EDGE_ENGINE_DEPRECATED` on
+the security stream once at start, with the setting that chose it: for example
+`{"event":"EDGE_ENGINE_DEPRECATED","engine":"agentsafe","setting":"EXECUTOR_EDGE_WASM_PATH","inferred":true,"replacement":"kernel"}`.
+It is planned to be removed in the release after this one.
 
 Before the flip, every edge decision test and fixture ran through both engines on the same core
 (the kernel package's test build, hosted by `EdgeModule` and by `KernelEdgeEngine`), and the new
@@ -32,17 +33,29 @@ once and the kernel engine one kernel per bundle; the host holds at most two.
 - **Nothing set**: the kernel decides. It verifies bundles against the production keys its release
   pins (or your `*_EDGE_BUNDLE_JWKS_PATH`), not the keys of a module file; review
   [the kernel's trust model](docs/gateway/edge-authority.md#the-kernels-trust-model).
-- **`*_EDGE_ENGINE=agentsafe`**: unchanged, with the deprecation line.
-- **`*_EDGE_WASM_PATH` without `*_EDGE_ENGINE`** (set up for the old default): the process refuses
-  to start, `CONFIG_INVALID: *_EDGE_WASM_PATH (the default engine is now kernel: set
-*_EDGE_ENGINE=agentsafe to keep the module file, or unset it)`. To pin the old engine for this
-  release, add `*_EDGE_ENGINE=agentsafe`; to move, unset the module file.
+- **`*_EDGE_ENGINE=kernel`**: unchanged.
+- **`*_EDGE_ENGINE=agentsafe`** with a module file: unchanged, with the deprecation line
+  (`inferred: false`).
+- **`*_EDGE_WASM_PATH` only** (set up for the old default): unchanged, on the agentsafe engine
+  inferred from the file, with the deprecation line (`setting: "*_EDGE_WASM_PATH"`,
+  `inferred: true`). It is never moved to the kernel, whose keys differ. To move, unset the module
+  file.
+- **`*_EDGE_ENGINE=kernel` with `*_EDGE_WASM_PATH`**: a contradiction, refused at start as before,
+  `CONFIG_INVALID: *_EDGE_WASM_PATH (only with *_EDGE_ENGINE=agentsafe)`.
 - **Fail closed.** A kernel that cannot be loaded refuses the start,
   `CONFIG_INVALID: *_EDGE_ENGINE (EDGE_KERNEL_MISSING | EDGE_KERNEL_VERSION | …)`, whether the
-  engine was named or is the default: never the `agentsafe` engine, never hosted. The single
-  executable does not carry the kernel, so on it name `agentsafe` for this release, or use the npm
-  package or the container image. The #470 rules hold on both engines: fail-open never overrides a
-  verdict, and money-out fails closed.
+  engine was named or is the default: never the `agentsafe` engine, never hosted. The #470 rules
+  hold on both engines: fail-open never overrides a verdict, and money-out fails closed.
+- **The single executable** does not carry the kernel. Started on the kernel, it refuses with
+  `CONFIG_INVALID: *_EDGE_ENGINE (EDGE_KERNEL_NOT_IN_EXECUTABLE: …)`, which says to set
+  `*_EDGE_ENGINE=agentsafe` with a module file or to run the npm package or the container image;
+  its build marks the bundle (`__AGENTSAFE_EXECUTABLE__`) so the runtime can tell. Until the
+  `agentsafe` engine is removed, run edge mode there with `*_EDGE_ENGINE=agentsafe` and a module
+  file; after that, edge mode needs the npm package or the container image.
+
+**Dependency.** `@decionis/policy-kernel` is now a regular dependency of `@decionis/agentsafe`
+(it was optional), pinned exactly. The library keeps it as a development dependency only:
+`KernelEdgeEngine` takes the kernel from its host.
 
 **Kernel version.** The pin stays exactly `@decionis/policy-kernel` 0.3.0. It moves to 0.3.1, which
 refuses a bundle with a `__proto__` member or a non-finite number before the digest check (Decionis

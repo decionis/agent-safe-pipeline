@@ -255,6 +255,9 @@ importers:
       '@decionis/agent-safe-pipeline':
         specifier: workspace:^
         version: link:../pipeline
+      '@decionis/policy-kernel':
+        specifier: 0.3.0
+        version: 0.3.0
       '@decionis/presence-node':
         specifier: ^0.2.0
         version: 0.2.0
@@ -274,9 +277,6 @@ importers:
       '@aws-sdk/credential-providers':
         specifier: ^3.1183.0
         version: 3.1183.0
-      '@decionis/policy-kernel':
-        specifier: 0.3.0
-        version: 0.3.0
       pg:
         specifier: ^8.23.1
         version: 8.23.1

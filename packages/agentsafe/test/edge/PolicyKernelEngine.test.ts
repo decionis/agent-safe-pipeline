@@ -352,10 +352,61 @@ describe("EdgeRuntime on the kernel engine", () => {
         event: "EDGE_ENGINE_DEPRECATED",
         engine: "agentsafe",
         setting: "EXECUTOR_EDGE_ENGINE",
+        inferred: false,
         replacement: "kernel",
       }),
     ]);
     expect(events(lines, "EDGE_KERNEL_TRUST")).toEqual([]);
+  });
+
+  it("infers the agentsafe engine from a module file with no engine named, and says so", () => {
+    const lines: string[] = [];
+    const loadKernel = vi.fn(() => {
+      throw new PolicyKernelUnavailable("EDGE_KERNEL_MISSING");
+    });
+    const edge = runtime(
+      { EXECUTOR_EDGE_ENGINE: undefined, EXECUTOR_EDGE_WASM_PATH: "/opt/edge/core.wasm" },
+      { loadModule: () => EdgeModule.fromFile(TESTING_WASM_PATH), loadKernel },
+      lines,
+    );
+    expect(edge?.module).toBeInstanceOf(EdgeModule);
+    edge?.stop();
+    expect(loadKernel).not.toHaveBeenCalled();
+    expect(events(lines, "EDGE_ENGINE_DEPRECATED")).toEqual([
+      expect.objectContaining({
+        event: "EDGE_ENGINE_DEPRECATED",
+        engine: "agentsafe",
+        setting: "EXECUTOR_EDGE_WASM_PATH",
+        inferred: true,
+        replacement: "kernel",
+      }),
+    ]);
+    // The kernel, named, beside a module file is a contradiction.
+    expect(() =>
+      runtime({ EXECUTOR_EDGE_ENGINE: "kernel", EXECUTOR_EDGE_WASM_PATH: "/opt/edge/core.wasm" }),
+    ).toThrow("CONFIG_INVALID: EXECUTOR_EDGE_WASM_PATH (only with EXECUTOR_EDGE_ENGINE=agentsafe)");
+  });
+
+  it("in the single executable, which does not carry the kernel, says what to do instead", () => {
+    const missing = () => {
+      throw new Error("Cannot find module '@decionis/policy-kernel'");
+    };
+    expect(() => PolicyKernelEngine.load(missing, null, true)).toThrow(
+      new PolicyKernelUnavailable("EDGE_KERNEL_NOT_IN_EXECUTABLE"),
+    );
+    expect(() => PolicyKernelEngine.load(missing, null, false)).toThrow(
+      new PolicyKernelUnavailable("EDGE_KERNEL_MISSING"),
+    );
+    // Outside the executable's bundle, the build's marker is absent.
+    expect(PolicyKernelEngine.inExecutable()).toBe(false);
+    expect(() =>
+      runtime(
+        { EXECUTOR_EDGE_ENGINE: undefined },
+        { loadKernel: (trustAnchors) => PolicyKernelEngine.load(missing, trustAnchors, true) },
+      ),
+    ).toThrow(
+      "CONFIG_INVALID: EXECUTOR_EDGE_ENGINE (EDGE_KERNEL_NOT_IN_EXECUTABLE: the single executable does not carry @decionis/policy-kernel; set EXECUTOR_EDGE_ENGINE=agentsafe with EXECUTOR_EDGE_WASM_PATH, or run the npm package or the container image)",
+    );
   });
 
   /** The trust line the runtime logs at start. */

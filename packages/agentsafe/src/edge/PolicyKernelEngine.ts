@@ -9,6 +9,9 @@ import {
 /** The kernel release this engine is pinned to. Its keys are the keys a bundle must be signed with. */
 export const POLICY_KERNEL_VERSION = "0.3.0";
 
+/** Defined `true` at bundle time by the single-executable build; absent everywhere else. */
+declare const __AGENTSAFE_EXECUTABLE__: boolean | undefined;
+
 /** What this file reads of `@decionis/policy-kernel`. */
 interface KernelPackage {
   readonly KERNEL_WASM_PATH: string;
@@ -29,6 +32,8 @@ export class PolicyKernelUnavailable extends Error {
   public constructor(
     public readonly code:
       | "EDGE_KERNEL_MISSING"
+      /** The package is missing because this is the single executable, which does not carry it. */
+      | "EDGE_KERNEL_NOT_IN_EXECUTABLE"
       | "EDGE_KERNEL_VERSION"
       /** Trust anchors were given, and the kernel module does not declare `trust_anchors`. */
       | "EDGE_KERNEL_TRUST_ANCHORS_UNSUPPORTED"
@@ -49,9 +54,8 @@ export class PolicyKernelUnavailable extends Error {
 }
 
 /**
- * The `kernel` edge engine, the default: `@decionis/policy-kernel` (an
- * optional dependency, installed by default, pinned to
- * {@link POLICY_KERNEL_VERSION}) behind `KernelEdgeEngine`.
+ * The `kernel` edge engine, the default: `@decionis/policy-kernel` (a
+ * dependency, pinned to {@link POLICY_KERNEL_VERSION}) behind `KernelEdgeEngine`.
  *
  * Key trust. By default a bundle loads only when its `kid` is an Ed25519 key
  * of the JWKS the kernel package pins (`keys/policy-bundle-jwks.json`) and the
@@ -69,15 +73,16 @@ export class PolicyKernelUnavailable extends Error {
  *
  * The package is loaded only when an edge deployment starts on this engine,
  * with a specifier a bundler leaves alone: a hosted deployment, or one that
- * names the deprecated `agentsafe` engine, never loads it. Where it is
- * missing (`npm install --omit=optional`, or the single executable, which
- * does not carry it) the process refuses to start rather than deciding with
- * the other engine or hosted.
+ * uses the deprecated `agentsafe` engine, never loads it. Where it is
+ * missing the process refuses to start rather than deciding with the other
+ * engine or hosted; in the single executable, which does not carry it, the
+ * refusal says so (`EDGE_KERNEL_NOT_IN_EXECUTABLE`).
  */
 export class PolicyKernelEngine {
   public static load(
     require: (specifier: string) => unknown = PolicyKernelEngine.require(),
     trustAnchors: KernelJwks | null = null,
+    executable: boolean = PolicyKernelEngine.inExecutable(),
   ): KernelEdgeEngine {
     let kernel: KernelPackage;
     let version: unknown;
@@ -86,7 +91,9 @@ export class PolicyKernelEngine {
       kernel = require(name) as KernelPackage;
       version = (require(`${name}/package.json`) as { readonly version?: unknown }).version;
     } catch {
-      throw new PolicyKernelUnavailable("EDGE_KERNEL_MISSING");
+      throw new PolicyKernelUnavailable(
+        executable ? "EDGE_KERNEL_NOT_IN_EXECUTABLE" : "EDGE_KERNEL_MISSING",
+      );
     }
     if (version !== POLICY_KERNEL_VERSION) throw new PolicyKernelUnavailable("EDGE_KERNEL_VERSION");
     let bytes: Uint8Array;
@@ -137,6 +144,14 @@ export class PolicyKernelEngine {
       // The loader's key match is against the anchors too: a pinned kid is not in them.
       jwks: trustAnchors,
     });
+  }
+
+  /**
+   * Whether this is the single executable (either layout): its build defines
+   * `__AGENTSAFE_EXECUTABLE__`, which is absent everywhere else.
+   */
+  public static inExecutable(): boolean {
+    return typeof __AGENTSAFE_EXECUTABLE__ === "boolean" && __AGENTSAFE_EXECUTABLE__;
   }
 
   private static require(): (specifier: string) => unknown {
