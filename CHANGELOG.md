@@ -8,7 +8,7 @@ Each entry names what an adopter can rely on and what they must do, if anything.
 ### Runtime and library: the policy kernel is the default edge engine; `agentsafe` is deprecated
 
 An edge deployment (`EXECUTOR_DECISION_AUTHORITY=edge`, `authority.kind: edge`) that names no
-engine and no module file now decides with `kernel`, `@decionis/policy-kernel` 0.3.1, instead of
+engine and no module file now decides with `kernel`, `@decionis/policy-kernel` 0.3.2, instead of
 `agentsafe`. `agentsafe` stays for this one release, named (`*_EDGE_ENGINE=agentsafe`) or inferred
 from a module file given with no engine (`*_EDGE_WASM_PATH`), and logs `EDGE_ENGINE_DEPRECATED` on
 the security stream once at start, with the setting that chose it: for example
@@ -57,16 +57,16 @@ once and the kernel engine one kernel per bundle; the host holds at most two.
 (it was optional), pinned exactly. The library keeps it as a development dependency only:
 `KernelEdgeEngine` takes the kernel from its host.
 
-**Kernel version.** The kernel is pinned exactly to `@decionis/policy-kernel` 0.3.1 (the runtime's
+**Kernel version.** The kernel is pinned exactly to `@decionis/policy-kernel` 0.3.2 (the runtime's
 dependency, the library's development dependency and the `EDGE_KERNEL_VERSION` check; the
-`EDGE_KERNEL_TRUST` line reports `kernel_version: "0.3.1"`). 0.3.1 refuses a bundle with a
+`EDGE_KERNEL_TRUST` line reports `kernel_version: "0.3.2"`). Since 0.3.1 it refuses a bundle with a
 `__proto__` member or a non-finite number before the digest check (Decionis Core #1852), on both
 engines, since the `agentsafe` engine's tests host the same module; such a bundle loaded on 0.3.0.
 No bundle in the existing tests or the Core corpus carries either, so no existing outcome changed;
-a parity case now pins the refusal. Its loader still looks the `kid` up before its module reads
-the token, so `KernelEdgeEngine` keeps answering a malformed token `bundle_malformed` itself:
-without that, 95 of the 137 load cases would differ on 0.3.1. With it, every parity comparison,
-the Core corpus included, is the same on both engines.
+a parity case now pins the refusal. 0.3.1's loader looked the `kid` up before its module read the
+token; 0.3.2's module reads the token first and answers a malformed token `bundle_malformed`
+itself, as Core does. `KernelEdgeEngine` keeps its own check for a host's kernel that does not.
+Every parity comparison, the Core corpus included, is the same on both engines.
 
 See [upgrading to the kernel default](docs/gateway/edge-authority.md#upgrading-to-the-kernel-default).
 

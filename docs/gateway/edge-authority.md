@@ -133,7 +133,7 @@ the bundle window, single use, records and the failure policy do not change.
 
 | Engine                   | What decides                                                                                                                                                                                                                      |
 | ------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `kernel` (default)       | `@decionis/policy-kernel` 0.3.1, the Decionis policy kernel. It brings its own module (ABI 12), so leave `AGENTSAFE_EDGE_WASM_PATH` unset: the gateway refuses to start with both.                                                |
+| `kernel` (default)       | `@decionis/policy-kernel` 0.3.2, the Decionis policy kernel. It brings its own module (ABI 12), so leave `AGENTSAFE_EDGE_WASM_PATH` unset: the gateway refuses to start with both.                                                |
 | `agentsafe` (deprecated) | The module file you place at `AGENTSAFE_EDGE_WASM_PATH` (ABI 3 to 12), hosted by AgentSafe. When you name it, or give a module file and no engine, for one more release; an `EDGE_ENGINE_DEPRECATED` line says so at every start. |
 
 ### Upgrading to the kernel default
@@ -172,7 +172,7 @@ at your next start depends on what you set:
 With `kernel`:
 
 - **The package comes with the runtime.** `@decionis/policy-kernel` is a dependency of
-  `@decionis/agentsafe`, pinned exactly to 0.3.1. If it is missing, or another version is
+  `@decionis/agentsafe`, pinned exactly to 0.3.2. If it is missing, or another version is
   installed, the gateway refuses to start with
   `CONFIG_INVALID: AGENTSAFE_EDGE_ENGINE (EDGE_KERNEL_MISSING)` or `(EDGE_KERNEL_VERSION)`, whether
   you named the engine or it is the default. It never falls back to the other engine, or to
@@ -190,11 +190,11 @@ With `kernel`:
   member named `__proto__` or a non-finite number (`1e400`) is refused as `bundle_malformed` before
   the digest check: the digest's canonical form leaves the one out and writes the other as `null`,
   and Decionis never signs such a bundle.
-- **A malformed bundle is refused as malformed.** The kernel's loader looks up the `kid` before
-  its module reads the token, so a token with no `kid`, another `alg` or `typ`, a `crit` header
-  or the wrong number of parts would be refused as `bundle_key_unknown`. The gateway reports
-  `bundle_malformed` for it, as Core's `load_bundle` and the `agentsafe` engine do. Either way
-  the bundle is not loaded.
+- **A malformed bundle is refused as malformed.** A token with no `kid`, another `alg` or `typ`,
+  a `crit` header or the wrong number of parts is refused as `bundle_malformed`, as Core's
+  `load_bundle` and the `agentsafe` engine do. Kernel 0.3.2 reads the token before it looks up
+  the `kid`; 0.3.1 did not and answered `bundle_key_unknown`, so the gateway checks the token
+  itself as well. Either way the bundle is not loaded.
 - **Fail-closed cases are unchanged.** An `ESCALATE`, an intent only Decionis can decide, an intent
   already run and a decision that could not be recorded are refused on every route, `failOpen` or
   not, and a route that releases money fails closed (`test/gateway/EdgeKernelGateway.test.ts` runs

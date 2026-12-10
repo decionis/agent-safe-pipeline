@@ -63,7 +63,7 @@
   },
   "dependencies": {
     "@decionis/agent-safe-pipeline": "workspace:^",
-    "@decionis/policy-kernel": "0.3.1",
+    "@decionis/policy-kernel": "0.3.2",
     "@decionis/presence-node": "^0.2.0",
     "jose": "^6.2.10",
     "yaml": "^2.9.0",
