@@ -15,16 +15,23 @@ export type EdgeRecordsConfig =
     };
 
 /**
- * What decides at the edge. `agentsafe` (the default): AgentSafe's own host
- * of the module file named by `*_WASM_PATH`. `kernel`: `@decionis/policy-kernel`,
+ * What decides at the edge. `kernel` (the default): `@decionis/policy-kernel`,
  * which brings its own module (ABI 12) and its own pinned keys, or the
- * operator's JWKS named by `*_BUNDLE_JWKS_PATH` in their place.
+ * operator's JWKS named by `*_BUNDLE_JWKS_PATH` in their place. `agentsafe`
+ * (deprecated, only when named): AgentSafe's own host of the module file
+ * named by `*_WASM_PATH`, kept for one release as an explicit fallback.
  */
 export type EdgeEngineName = "agentsafe" | "kernel";
 
+/** The engine a deployment that names none decides with. */
+export const DEFAULT_EDGE_ENGINE: EdgeEngineName = "kernel";
+
 /** The edge evaluator's settings; present exactly when the authority decides at the edge. */
 export interface EdgeConfig {
-  /** What decides: AgentSafe's own host (the default) or `@decionis/policy-kernel`. */
+  /**
+   * What decides: `@decionis/policy-kernel` (the default) or, named by the
+   * deployment, AgentSafe's own host (deprecated).
+   */
   readonly engine: EdgeEngineName;
   /**
    * The module file (ABI 3 to 12) for the `agentsafe` engine; the process
@@ -204,10 +211,18 @@ export class EdgeConfigLoader {
     }
     const values = EdgeConfigLoader.values(prefix, env, fail);
     const orgId = values.ORG_ID ?? source.defaultOrgId ?? undefined;
-    // The kernel brings its own module; a module file beside it is a contradiction.
-    const engine = values.ENGINE ?? "agentsafe";
+    // The kernel brings its own module; a module file beside it is a
+    // contradiction. A deployment that names a module file and no engine was
+    // set up for the old default: it is refused, never moved to the kernel
+    // (whose keys differ) or kept on the agentsafe engine without asking.
+    const engine = values.ENGINE ?? DEFAULT_EDGE_ENGINE;
     if (engine === "kernel" && values.WASM_PATH !== undefined) {
-      fail(name("WASM_PATH"), `only with ${name("ENGINE")}=agentsafe`);
+      fail(
+        name("WASM_PATH"),
+        values.ENGINE === undefined
+          ? `the default engine is now kernel: set ${name("ENGINE")}=agentsafe to keep the module file, or unset it`
+          : `only with ${name("ENGINE")}=agentsafe`,
+      );
     }
     // Trust anchors replace the kernel's pinned keys; the agentsafe engine's
     // module checks its own, so the file there would be ignored: refused.

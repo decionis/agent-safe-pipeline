@@ -2,8 +2,9 @@ import { mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { KernelEdgeEngine, type KernelJwks } from "@decionis/agent-safe-pipeline";
-import { PolicyKernelTesting } from "@decionis/policy-kernel/testing";
+import { PolicyKernelTesting, TESTING_WASM_PATH } from "@decionis/policy-kernel/testing";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { PolicyKernelUnavailable } from "../../src/edge/PolicyKernelEngine.js";
 import { Gateway } from "../../src/gateway/Gateway.js";
 import type { InterceptedRequest } from "../../src/gateway/InterceptedRequest.js";
 import { closedPort } from "../support/Environment.js";
@@ -21,6 +22,10 @@ import {
  * and the gateway on failOpen. #470 holds on it: an ESCALATE is refused on
  * every route, a route that releases money fails closed, and only an outcome
  * with no verdict at all is left to the failure policy.
+ *
+ * The same rules run on the `agentsafe` engine, on the kernel package's test
+ * build as its module file (the same core), and the two gateways' answers and
+ * `EDGE_DECISION` lines are compared.
  */
 const TENANT_ID = "00000000-0000-4000-8000-00000000000a";
 const AMOUNT = "context.agent_safe.action.parameters.body.amount_minor";
@@ -117,7 +122,7 @@ const testingKernel = (): KernelEdgeEngine =>
     jwks: PolicyKernelTesting.jwks(),
   });
 
-describe("the gateway on the kernel engine with the network to Decionis cut", () => {
+describe("the gateway on the edge engines with the network to Decionis cut", () => {
   const upstream = new UpstreamDouble();
   const opened: Gateway[] = [];
 
@@ -125,7 +130,7 @@ describe("the gateway on the kernel engine with the network to Decionis cut", ()
     overrides: Record<string, string> = {},
     kernel: ((trustAnchors: KernelJwks | null) => KernelEdgeEngine) | null = testingKernel,
   ): Promise<{ gateway: Gateway; io: CollectedIo }> {
-    const env = {
+    const env: Record<string, string> = {
       DECIONIS_API_KEY: "synthetic-runtime-key",
       DECIONIS_API_URL: `${LOOPBACK_ORIGIN}:${await closedPort()}`,
       DECIONIS_ALLOW_INSECURE_LOOPBACK: "true",
@@ -138,6 +143,15 @@ describe("the gateway on the kernel engine with the network to Decionis cut", ()
       AGENTSAFE_EDGE_SINGLE_REPLICA: "true",
       ...overrides,
     };
+    // An empty value leaves the variable unset: the default engine.
+    for (const [key, value] of Object.entries(env)) if (value === "") delete env[key];
+    // The agentsafe engine hosts the kernel's test build: the same core, as a module file.
+    if (
+      env["AGENTSAFE_EDGE_ENGINE"] === "agentsafe" &&
+      env["AGENTSAFE_EDGE_WASM_PATH"] === undefined
+    ) {
+      env["AGENTSAFE_EDGE_WASM_PATH"] = TESTING_WASM_PATH;
+    }
     const io = collectedIo();
     const created = await Gateway.create(
       testConfig(upstream.baseUrl, {
@@ -169,66 +183,167 @@ describe("the gateway on the kernel engine with the network to Decionis cut", ()
     };
   }
 
-  let edge: { gateway: Gateway; io: CollectedIo };
-
   beforeAll(async () => {
     await upstream.start();
-    edge = await gateway();
   });
   afterAll(async () => {
     for (const each of opened) await each.close();
     await upstream.stop();
   });
 
-  it("decides an ALLOW in the kernel and forwards it once", async () => {
-    const answer = await send(edge.gateway, "/orders", 500, "orders.create");
-    expect(answer).toMatchObject({ decision: "ALLOW", execution: "FORWARDED", forwarded: 1 });
-    expect(lines(edge.io, "EDGE_DECISION").at(-1)).toMatchObject({
-      verdict: "ALLOW",
-      delegated: false,
-      kid: "decionis-policy-bundle-test-1",
-      evaluation_digest: expect.stringMatching(/^sha256:[0-9a-f]{64}$/),
+  describe.each(["kernel", "agentsafe"] as const)("on the %s engine", (engine) => {
+    let edge: { gateway: Gateway; io: CollectedIo };
+
+    beforeAll(async () => {
+      edge = await gateway({ AGENTSAFE_EDGE_ENGINE: engine });
+    });
+
+    it("decides an ALLOW and forwards it once", async () => {
+      const answer = await send(edge.gateway, "/orders", 500, "orders.create");
+      expect(answer).toMatchObject({ decision: "ALLOW", execution: "FORWARDED", forwarded: 1 });
+      expect(lines(edge.io, "EDGE_DECISION").at(-1)).toMatchObject({
+        verdict: "ALLOW",
+        delegated: false,
+        kid: "decionis-policy-bundle-test-1",
+        evaluation_digest: expect.stringMatching(/^sha256:[0-9a-f]{64}$/),
+      });
+    });
+
+    it("decides a BLOCK and forwards nothing", async () => {
+      const answer = await send(edge.gateway, "/orders", 500_000, "orders.create");
+      expect(answer.forwarded).toBe(0);
+      expect(answer.body).toMatchObject({ verdict: "BLOCK", execution: "NOT_FORWARDED" });
+    });
+
+    it("refuses an ESCALATE on a fail-closed route and on a route left on failOpen", async () => {
+      const ungoverned = lines(edge.io, "EXECUTION_UNGOVERNED").length;
+      for (const [path, action] of [
+        ["/orders", "orders.create"],
+        ["/notes", "notes.create"],
+      ] as const) {
+        const answer = await send(edge.gateway, path, 50_000, action);
+        expect(lines(edge.io, "EDGE_DECISION").at(-1)).toMatchObject({
+          verdict: "ESCALATE",
+          delegated: true,
+        });
+        expect(answer).toMatchObject({ status: 503, execution: "NOT_FORWARDED", forwarded: 0 });
+        expect(answer.body).toMatchObject({
+          reason_codes: ["EDGE_ESCALATION_UNAVAILABLE", "AUTHORITY_UNAVAILABLE"],
+        });
+      }
+      expect(lines(edge.io, "EXECUTION_UNGOVERNED")).toHaveLength(ungoverned);
+    });
+
+    it("fails a route that releases money closed after an edge ALLOW", async () => {
+      const allowed = await send(edge.gateway, "/payments", 500, "payment.release");
+      expect(allowed).toMatchObject({ status: 503, execution: "NOT_FORWARDED", forwarded: 0 });
+      expect(allowed.body).toMatchObject({ state: "EXPOSURE_UNAVAILABLE", verdict: "ALLOW" });
+    });
+
+    it("leaves an outcome with no verdict to the failure policy", async () => {
+      // A bundle issued to another organisation never loads: nothing is decided here.
+      const blind = await gateway({
+        AGENTSAFE_EDGE_ENGINE: engine,
+        AGENTSAFE_EDGE_BUNDLE_FILE: bundleFile("another-organisation"),
+      });
+      const opened = await send(blind.gateway, "/notes", 50_000, "notes.create");
+      expect(opened).toMatchObject({ execution: "FORWARDED_UNGOVERNED", forwarded: 1 });
+      const closed = await send(blind.gateway, "/orders", 500, "orders.create");
+      expect(closed).toMatchObject({ status: 503, execution: "NOT_FORWARDED", forwarded: 0 });
     });
   });
 
-  it("decides a BLOCK in the kernel and forwards nothing", async () => {
-    const answer = await send(edge.gateway, "/orders", 500_000, "orders.create");
-    expect(answer.forwarded).toBe(0);
-    expect(answer.body).toMatchObject({ verdict: "BLOCK", execution: "NOT_FORWARDED" });
+  it("decides on the kernel when no engine is named, and logs the agentsafe engine's deprecation", async () => {
+    const deprecated = (io: CollectedIo) =>
+      io.err
+        .filter((line) => line.includes('"event":"EDGE_ENGINE_DEPRECATED"'))
+        .map((line) => JSON.parse(line) as Record<string, unknown>);
+    const unnamed = await gateway({ AGENTSAFE_EDGE_ENGINE: "" });
+    expect(await send(unnamed.gateway, "/orders", 500, "orders.create")).toMatchObject({
+      decision: "ALLOW",
+      forwarded: 1,
+    });
+    expect(unnamed.io.err.some((line) => line.includes('"event":"EDGE_KERNEL_TRUST"'))).toBe(true);
+    expect(deprecated(unnamed.io)).toEqual([]);
+    const named = await gateway({ AGENTSAFE_EDGE_ENGINE: "agentsafe" });
+    expect(deprecated(named.io)).toEqual([
+      expect.objectContaining({
+        engine: "agentsafe",
+        setting: "AGENTSAFE_EDGE_ENGINE",
+        replacement: "kernel",
+      }),
+    ]);
+    // A module file with no engine named: set up for the old default, refused.
+    await expect(
+      gateway({ AGENTSAFE_EDGE_ENGINE: "", AGENTSAFE_EDGE_WASM_PATH: TESTING_WASM_PATH }),
+    ).rejects.toThrow(
+      "CONFIG_INVALID: AGENTSAFE_EDGE_WASM_PATH (the default engine is now kernel: set AGENTSAFE_EDGE_ENGINE=agentsafe to keep the module file, or unset it)",
+    );
+    // The default engine with no kernel to load: refused, never the module host.
+    await expect(
+      gateway({ AGENTSAFE_EDGE_ENGINE: "" }, () => {
+        throw new PolicyKernelUnavailable("EDGE_KERNEL_MISSING");
+      }),
+    ).rejects.toThrow("CONFIG_INVALID: AGENTSAFE_EDGE_ENGINE (EDGE_KERNEL_MISSING)");
   });
 
-  it("refuses an ESCALATE on a fail-closed route and on a route left on failOpen", async () => {
-    const ungoverned = lines(edge.io, "EXECUTION_UNGOVERNED").length;
-    for (const [path, action] of [
-      ["/orders", "orders.create"],
-      ["/notes", "notes.create"],
-    ] as const) {
-      const answer = await send(edge.gateway, path, 50_000, action);
-      expect(lines(edge.io, "EDGE_DECISION").at(-1)).toMatchObject({
-        verdict: "ESCALATE",
-        delegated: true,
+  it("decides alike on both engines: the same answers and the same EDGE_DECISION lines", async () => {
+    const kernel = await gateway({ AGENTSAFE_EDGE_ENGINE: "kernel" });
+    const agentsafe = await gateway({ AGENTSAFE_EDGE_ENGINE: "agentsafe" });
+    const requests = [
+      ["/orders", 500, "orders.create"],
+      ["/orders", 500_000, "orders.create"],
+      ["/orders", 50_000, "orders.create"],
+      ["/notes", 50_000, "notes.create"],
+      ["/payments", 500, "payment.release"],
+    ] as const;
+    // What a line says of the decision. Each gateway captured its own intent
+    // (its own id and capture time), so the ids, the evaluation digest over
+    // that binding, the line's time and its chain hash are its own: the pipeline's
+    // EngineParity suite compares those on one shared intent.
+    const decided = (line: Record<string, unknown>) => {
+      expect(line["evaluation_digest"]).toMatch(/^sha256:[0-9a-f]{64}$/);
+      const own = [
+        "intent_id",
+        "intent_hash",
+        "decision_id",
+        "evaluation_digest",
+        "at",
+        "hash",
+        "prev_hash",
+      ];
+      return Object.fromEntries(Object.entries(line).filter(([key]) => !own.includes(key)));
+    };
+    for (const [path, amount, action] of requests) {
+      const k = await send(kernel.gateway, path, amount, action);
+      const a = await send(agentsafe.gateway, path, amount, action);
+      expect(
+        {
+          ...a,
+          body: {
+            ...a.body,
+            intent_hash: null,
+            intent_id: null,
+            decision_id: null,
+            dossier_id: null,
+          },
+        },
+        `${path} ${amount}`,
+      ).toEqual({
+        ...k,
+        body: {
+          ...k.body,
+          intent_hash: null,
+          intent_id: null,
+          decision_id: null,
+          dossier_id: null,
+        },
       });
-      expect(answer).toMatchObject({ status: 503, execution: "NOT_FORWARDED", forwarded: 0 });
-      expect(answer.body).toMatchObject({
-        reason_codes: ["EDGE_ESCALATION_UNAVAILABLE", "AUTHORITY_UNAVAILABLE"],
-      });
+      expect(decided(lines(agentsafe.io, "EDGE_DECISION").at(-1) ?? {})).toEqual(
+        decided(lines(kernel.io, "EDGE_DECISION").at(-1) ?? {}),
+      );
     }
-    expect(lines(edge.io, "EXECUTION_UNGOVERNED")).toHaveLength(ungoverned);
-  });
-
-  it("fails a route that releases money closed after a kernel ALLOW", async () => {
-    const allowed = await send(edge.gateway, "/payments", 500, "payment.release");
-    expect(allowed).toMatchObject({ status: 503, execution: "NOT_FORWARDED", forwarded: 0 });
-    expect(allowed.body).toMatchObject({ state: "EXPOSURE_UNAVAILABLE", verdict: "ALLOW" });
-  });
-
-  it("leaves an outcome with no verdict to the failure policy", async () => {
-    // A bundle issued to another organisation never loads: nothing is decided here.
-    const blind = await gateway({ AGENTSAFE_EDGE_BUNDLE_FILE: bundleFile("another-organisation") });
-    const opened = await send(blind.gateway, "/notes", 50_000, "notes.create");
-    expect(opened).toMatchObject({ execution: "FORWARDED_UNGOVERNED", forwarded: 1 });
-    const closed = await send(blind.gateway, "/orders", 500, "orders.create");
-    expect(closed).toMatchObject({ status: 503, execution: "NOT_FORWARDED", forwarded: 0 });
+    expect(lines(agentsafe.io, "EDGE_DECISION")).toHaveLength(requests.length);
   });
 
   it("on the published kernel, trusts only its pinned production keys", async () => {

@@ -306,6 +306,15 @@ export class EdgeRuntime {
             abi: module.abiVersion,
           });
     const runtime = new EdgeRuntime(options, module, source, key, recordKey);
+    if (edge.engine === "agentsafe") {
+      // Once, at start: the deployment named the engine `kernel` replaces.
+      options.events.emit({
+        event: "EDGE_ENGINE_DEPRECATED",
+        engine: "agentsafe",
+        setting: `${prefix(options)}_ENGINE`,
+        replacement: "kernel",
+      });
+    }
     if (edge.engine === "kernel") {
       // Once, at start: which keys a bundle must be signed with. Kids only.
       options.events.emit(
@@ -348,9 +357,11 @@ export class EdgeRuntime {
   }
 
   /**
-   * The engine the configuration names, or a refusal to start naming the
-   * variable that selected it and why: never a deployment that quietly
-   * decides with the other engine or hosted instead.
+   * The engine the configuration names (`kernel` when it names none), or a
+   * refusal to start naming the variable that selects it and why: never a
+   * deployment that quietly decides with the other engine or hosted instead.
+   * A kernel that cannot be loaded is `CONFIG_INVALID: *_EDGE_ENGINE (code)`,
+   * whether the engine was named or is the default.
    */
   private static engine(
     options: EdgeRuntimeOptions,

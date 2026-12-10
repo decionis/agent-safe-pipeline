@@ -717,6 +717,7 @@ describe("ExecutorConfigLoader", () => {
     const edge = {
       ...offlineEnvironment(),
       EXECUTOR_DECISION_AUTHORITY: "edge",
+      EXECUTOR_EDGE_ENGINE: "agentsafe",
       EXECUTOR_EDGE_WASM_PATH: "/opt/edge/core.wasm",
       EXECUTOR_EDGE_ORG_ID: "org-synthetic",
       EXECUTOR_EDGE_SINGLE_REPLICA: "true",
@@ -778,23 +779,35 @@ describe("ExecutorConfigLoader", () => {
     }
   });
 
-  it("selects the decision engine: AgentSafe's own module host by default, or the policy kernel", () => {
+  it("selects the decision engine: the policy kernel by default, or AgentSafe's own module host by name", () => {
     const edge: Record<string, string> = {
       ...offlineEnvironment(),
       EXECUTOR_DECISION_AUTHORITY: "edge",
       EXECUTOR_EDGE_ORG_ID: "org-synthetic",
       EXECUTOR_EDGE_SINGLE_REPLICA: "true",
     };
-    expect(
-      ExecutorConfigLoader.load({ ...edge, EXECUTOR_EDGE_WASM_PATH: "/opt/edge/core.wasm" }).edge,
-    ).toMatchObject({ engine: "agentsafe", wasmPath: "/opt/edge/core.wasm" });
+    // Nothing named: the kernel, which needs no module file.
+    expect(ExecutorConfigLoader.load(edge).edge).toMatchObject({
+      engine: "kernel",
+      wasmPath: "",
+      bundleJwksPath: null,
+    });
+    // The deprecated engine, named: kept, with its module file.
     expect(
       ExecutorConfigLoader.load({
         ...edge,
         EXECUTOR_EDGE_ENGINE: "agentsafe",
         EXECUTOR_EDGE_WASM_PATH: "/opt/edge/core.wasm",
       }).edge,
-    ).toMatchObject({ engine: "agentsafe" });
+    ).toMatchObject({ engine: "agentsafe", wasmPath: "/opt/edge/core.wasm" });
+    // A module file with no engine named was set up for the old default:
+    // refused, never moved to the kernel or kept on agentsafe unasked.
+    expect(refusal({ ...edge, EXECUTOR_EDGE_WASM_PATH: "/opt/edge/core.wasm" })).toBe(
+      "CONFIG_INVALID: EXECUTOR_EDGE_WASM_PATH (the default engine is now kernel: set EXECUTOR_EDGE_ENGINE=agentsafe to keep the module file, or unset it)",
+    );
+    expect(refusal({ ...edge, EXECUTOR_EDGE_ENGINE: "agentsafe" })).toBe(
+      "CONFIG_INVALID: EXECUTOR_EDGE_WASM_PATH",
+    );
     // The kernel brings its own module: no module file is needed, and one beside it is refused.
     expect(
       ExecutorConfigLoader.load({ ...edge, EXECUTOR_EDGE_ENGINE: "kernel" }).edge,
@@ -807,18 +820,22 @@ describe("ExecutorConfigLoader", () => {
         EXECUTOR_EDGE_BUNDLE_JWKS_PATH: "/etc/agent-safe/bundle-jwks.json",
       }).edge,
     ).toMatchObject({ engine: "kernel", bundleJwksPath: "/etc/agent-safe/bundle-jwks.json" });
-    for (const engine of [{}, { EXECUTOR_EDGE_ENGINE: "agentsafe" }]) {
-      expect(
-        refusal({
-          ...edge,
-          ...engine,
-          EXECUTOR_EDGE_WASM_PATH: "/opt/edge/core.wasm",
-          EXECUTOR_EDGE_BUNDLE_JWKS_PATH: "/etc/agent-safe/bundle-jwks.json",
-        }),
-      ).toBe(
-        "CONFIG_INVALID: EXECUTOR_EDGE_BUNDLE_JWKS_PATH (only with EXECUTOR_EDGE_ENGINE=kernel)",
-      );
-    }
+    expect(
+      ExecutorConfigLoader.load({
+        ...edge,
+        EXECUTOR_EDGE_BUNDLE_JWKS_PATH: "/etc/agent-safe/bundle-jwks.json",
+      }).edge,
+    ).toMatchObject({ engine: "kernel", bundleJwksPath: "/etc/agent-safe/bundle-jwks.json" });
+    expect(
+      refusal({
+        ...edge,
+        EXECUTOR_EDGE_ENGINE: "agentsafe",
+        EXECUTOR_EDGE_WASM_PATH: "/opt/edge/core.wasm",
+        EXECUTOR_EDGE_BUNDLE_JWKS_PATH: "/etc/agent-safe/bundle-jwks.json",
+      }),
+    ).toBe(
+      "CONFIG_INVALID: EXECUTOR_EDGE_BUNDLE_JWKS_PATH (only with EXECUTOR_EDGE_ENGINE=kernel)",
+    );
     expect(
       refusal({
         ...edge,
@@ -833,7 +850,6 @@ describe("ExecutorConfigLoader", () => {
         EXECUTOR_EDGE_WASM_PATH: "/opt/edge/core.wasm",
       }),
     ).toBe("CONFIG_INVALID: EXECUTOR_EDGE_WASM_PATH (only with EXECUTOR_EDGE_ENGINE=agentsafe)");
-    expect(refusal(edge)).toBe("CONFIG_INVALID: EXECUTOR_EDGE_WASM_PATH");
     expect(refusal({ ...edge, EXECUTOR_EDGE_ENGINE: "wasm" })).toBe(
       "CONFIG_INVALID: EXECUTOR_EDGE_ENGINE",
     );
@@ -846,6 +862,7 @@ describe("ExecutorConfigLoader", () => {
     const edge: Record<string, string> = {
       ...offlineEnvironment(),
       EXECUTOR_DECISION_AUTHORITY: "edge",
+      EXECUTOR_EDGE_ENGINE: "agentsafe",
       EXECUTOR_EDGE_WASM_PATH: "/opt/edge/core.wasm",
       EXECUTOR_EDGE_ORG_ID: "org-synthetic",
     };
@@ -902,6 +919,7 @@ describe("ExecutorConfigLoader", () => {
     const edge: Record<string, string> = {
       ...offlineEnvironment(),
       EXECUTOR_DECISION_AUTHORITY: "edge",
+      EXECUTOR_EDGE_ENGINE: "agentsafe",
       EXECUTOR_EDGE_WASM_PATH: "/opt/edge/core.wasm",
       EXECUTOR_EDGE_ORG_ID: "org-synthetic",
       EXECUTOR_EDGE_SINGLE_REPLICA: "true",
@@ -975,6 +993,7 @@ describe("ExecutorConfigLoader", () => {
     const edge: Record<string, string> = {
       ...offlineEnvironment(),
       EXECUTOR_DECISION_AUTHORITY: "edge",
+      EXECUTOR_EDGE_ENGINE: "agentsafe",
       EXECUTOR_EDGE_WASM_PATH: "/opt/edge/core.wasm",
       EXECUTOR_EDGE_ORG_ID: "org-synthetic",
       EXECUTOR_EDGE_SINGLE_REPLICA: "true",

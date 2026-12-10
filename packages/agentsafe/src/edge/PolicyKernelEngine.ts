@@ -49,8 +49,9 @@ export class PolicyKernelUnavailable extends Error {
 }
 
 /**
- * The `kernel` edge engine: `@decionis/policy-kernel` (an optional dependency,
- * pinned to {@link POLICY_KERNEL_VERSION}) behind `KernelEdgeEngine`.
+ * The `kernel` edge engine, the default: `@decionis/policy-kernel` (an
+ * optional dependency, installed by default, pinned to
+ * {@link POLICY_KERNEL_VERSION}) behind `KernelEdgeEngine`.
  *
  * Key trust. By default a bundle loads only when its `kid` is an Ed25519 key
  * of the JWKS the kernel package pins (`keys/policy-bundle-jwks.json`) and the
@@ -66,10 +67,12 @@ export class PolicyKernelUnavailable extends Error {
  * capability would ignore them and verify against its pinned keys, so the
  * anchors are refused with such a module rather than passed to it.
  *
- * The package is loaded only when the engine is selected, with a specifier a
- * bundler leaves alone: a deployment on the default engine never loads it, and
- * the single executable, which does not carry it, refuses the `kernel` engine
- * at start rather than deciding some other way.
+ * The package is loaded only when an edge deployment starts on this engine,
+ * with a specifier a bundler leaves alone: a hosted deployment, or one that
+ * names the deprecated `agentsafe` engine, never loads it. Where it is
+ * missing (`npm install --omit=optional`, or the single executable, which
+ * does not carry it) the process refuses to start rather than deciding with
+ * the other engine or hosted.
  */
 export class PolicyKernelEngine {
   public static load(
