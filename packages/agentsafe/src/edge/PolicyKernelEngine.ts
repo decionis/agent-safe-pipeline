@@ -7,7 +7,7 @@ import {
 } from "@decionis/agent-safe-pipeline";
 
 /** The kernel release this engine is pinned to. Its keys are the keys a bundle must be signed with. */
-export const POLICY_KERNEL_VERSION = "0.3.0";
+export const POLICY_KERNEL_VERSION = "0.3.1";
 
 /** What this file reads of `@decionis/policy-kernel`. */
 interface KernelPackage {

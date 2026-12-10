@@ -257,7 +257,7 @@ describe("the gateway on the kernel engine with the network to Decionis cut", ()
     expect(trust).toEqual([
       expect.objectContaining({
         source: "trust_anchors",
-        kernel_version: "0.3.0",
+        kernel_version: "0.3.1",
         path,
         kids: [operator.kid],
       }),

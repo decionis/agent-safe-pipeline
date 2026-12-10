@@ -134,12 +134,12 @@ the bundle window, single use, records and the failure policy do not change.
 | Engine                | What decides                                                                                                                                                                       |
 | --------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `agentsafe` (default) | The module file you place at `AGENTSAFE_EDGE_WASM_PATH` (ABI 3 to 12), hosted by AgentSafe. Nothing changes if you do not set the variable.                                        |
-| `kernel`              | `@decionis/policy-kernel` 0.3.0, the Decionis policy kernel. It brings its own module (ABI 12), so leave `AGENTSAFE_EDGE_WASM_PATH` unset: the gateway refuses to start with both. |
+| `kernel`              | `@decionis/policy-kernel` 0.3.1, the Decionis policy kernel. It brings its own module (ABI 12), so leave `AGENTSAFE_EDGE_WASM_PATH` unset: the gateway refuses to start with both. |
 
 With `kernel`:
 
 - **Install the package.** `@decionis/policy-kernel` is an optional dependency of
-  `@decionis/agentsafe`, pinned to 0.3.0. If it is missing, or another version is installed, the
+  `@decionis/agentsafe`, pinned to 0.3.1. If it is missing, or another version is installed, the
   gateway refuses to start with `CONFIG_INVALID: AGENTSAFE_EDGE_ENGINE (EDGE_KERNEL_MISSING)` or
   `(EDGE_KERNEL_VERSION)`. It never falls back to the other engine. The single executable does not
   carry it, so use the npm package or the container image.
@@ -180,7 +180,7 @@ With `kernel`:
     `(no such file)`, `(no keys)` or `(key 2 (my-kid): duplicate kid)`. It never falls back to the
     pinned keys.
   - **The kernel must support it.** The kernel module must declare the `trust_anchors`
-    capability (0.3.0 does). A module that does not would ignore your keys and verify against
+    capability (available since 0.3.0). A module that does not would ignore your keys and verify against
     its pinned ones, so the gateway refuses to start with
     `(EDGE_KERNEL_TRUST_ANCHORS_UNSUPPORTED)`. If the kernel itself rejects the set, the reason is
     `(EDGE_KERNEL_TRUST_ANCHORS_REFUSED)`.

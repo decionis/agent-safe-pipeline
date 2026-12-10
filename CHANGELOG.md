@@ -30,7 +30,8 @@ other than an Ed25519 public key, or a private key refuses the start with
 keys. The variable is refused with the `agentsafe` engine. It is also refused with a kernel module
 that does not declare the `trust_anchors` capability (`EDGE_KERNEL_TRUST_ANCHORS_UNSUPPORTED`),
 because such a module would ignore the keys. The kernel engine now pins
-`@decionis/policy-kernel` 0.3.0, the first release with that capability. At start, an
+`@decionis/policy-kernel` 0.3.1, which refuses bundles whose digest does not cover their full
+contents. Trust-anchor support began in 0.3.0. At start, an
 `EDGE_KERNEL_TRUST` security line names the active trust: `pinned`, or `trust_anchors` with the
 file's path, plus the kernel version and the kids, never key material. The library adds
 `KernelEdgeEngine.trustedKids`. **Nothing to do**; without the variable the pinned keys apply as
@@ -39,7 +40,7 @@ before ([the kernel's trust model](docs/gateway/edge-authority.md#the-kernels-tr
 ### Runtime and library: decide at the edge through the Decionis policy kernel (off by default)
 
 `EXECUTOR_EDGE_ENGINE` and `AGENTSAFE_EDGE_ENGINE` choose what decides at the edge: `agentsafe`
-(the default, unchanged) or `kernel`, which decides through `@decionis/policy-kernel` 0.3.0. The
+(the default, unchanged) or `kernel`, which decides through `@decionis/policy-kernel` 0.3.1. The
 kernel brings its own module (ABI 12), so `*_EDGE_WASM_PATH` is not needed with it, and is refused
 beside it. The kernel verifies bundles against the production keys its release pins, not the keys
 in a module file you place: review that before switching. The bundle window, single use, records
