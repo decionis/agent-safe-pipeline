@@ -114,7 +114,15 @@ export class KernelEdgeEngine implements EdgeEngine {
         now: input.now,
       });
     } catch (error) {
-      return this.refused(error);
+      const refusal = this.refused(error);
+      // The kernel's loader looks the kid up before its module reads the
+      // token, so a token Core refuses as malformed (no kid, say) would come
+      // back as an unknown key. Core checks the token first: so does this.
+      return !refusal.ok &&
+        refusal.code === "bundle_key_unknown" &&
+        KernelEdgeEngine.malformed(input.signed_bundle)
+        ? { ok: false, code: "bundle_malformed" }
+        : refusal;
     }
     this.next += 1;
     const handle = this.next;
@@ -185,6 +193,45 @@ export class KernelEdgeEngine implements EdgeEngine {
     if (!(error instanceof Error) || error.name !== "PolicyKernelError") return null;
     const code = (error as { readonly code?: unknown }).code;
     return typeof code === "string" && code.length > 0 ? code : null;
+  }
+
+  /**
+   * Whether `token` fails what Core's `load_bundle` checks before it looks
+   * at the key (`crates/policy-core/src/edge/jws.rs`): three non-empty parts,
+   * a header in strict, unpadded base64url that is a JSON object with `alg`
+   * `EdDSA`, the bundle `typ`, no `crit` and a non-empty string `kid`. The
+   * payload and the signature are read only after the key. Asked only of a
+   * token the kernel already refused, so it changes a refusal's code and
+   * nothing else.
+   */
+  private static malformed(token: string): boolean {
+    const parts = token.split(".");
+    if (parts.length !== 3 || parts.some((part) => part.length === 0)) return true;
+    const encoded = parts[0] ?? "";
+    // Canonical: only the base64url alphabet, and the encoding of what it decodes to.
+    if (
+      !/^[\w-]+$/.test(encoded) ||
+      Buffer.from(encoded, "base64url").toString("base64url") !== encoded
+    ) {
+      return true;
+    }
+    let header: unknown;
+    try {
+      header = JSON.parse(
+        new TextDecoder("utf-8", { fatal: true }).decode(Buffer.from(encoded, "base64url")),
+      );
+    } catch {
+      return true;
+    }
+    if (header === null || typeof header !== "object" || Array.isArray(header)) return true;
+    const fields = header as Readonly<Record<string, unknown>>;
+    return (
+      fields["alg"] !== "EdDSA" ||
+      fields["typ"] !== "decionis-policy-bundle+jwt" ||
+      Object.hasOwn(fields, "crit") ||
+      typeof fields["kid"] !== "string" ||
+      fields["kid"].length === 0
+    );
   }
 
   /** The kernel's answer with its verdict word mapped onto the wire; unchanged when already there. */
