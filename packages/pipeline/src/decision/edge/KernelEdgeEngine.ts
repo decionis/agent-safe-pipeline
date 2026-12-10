@@ -118,9 +118,9 @@ export class KernelEdgeEngine implements EdgeEngine {
       // The kernel's loader looks the kid up before its module reads the
       // token, so a token Core refuses as malformed (no kid, say) would come
       // back as an unknown key. Core checks the token first: so does this.
-      // Still needed with @decionis/policy-kernel 0.3.1, whose loader keeps
-      // that order; harmless once a kernel checks the token first, and still
-      // needed for any kernel that does not.
+      // @decionis/policy-kernel 0.3.2 checks the token first itself (0.3.1
+      // did not), so with it this never changes an answer; kept for a host's
+      // kernel that does not.
       return !refusal.ok &&
         refusal.code === "bundle_key_unknown" &&
         KernelEdgeEngine.malformed(input.signed_bundle)
