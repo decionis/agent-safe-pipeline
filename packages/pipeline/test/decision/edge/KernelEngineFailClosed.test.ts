@@ -1,4 +1,4 @@
-import { PolicyKernelTesting } from "@decionis/policy-kernel/testing";
+import { PolicyKernelTesting, TESTING_WASM_PATH } from "@decionis/policy-kernel/testing";
 import { z } from "zod";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
@@ -13,6 +13,8 @@ import {
   type EdgeDecisionAuthorityOptions,
   type EdgeDecisionRecord,
 } from "../../../src/decision/edge/EdgeDecisionAuthority.js";
+import type { EdgeEngine } from "../../../src/decision/edge/EdgeEngine.js";
+import { EdgeModule } from "../../../src/decision/edge/EdgeModule.js";
 import {
   KernelEdgeEngine,
   type PolicyKernelLike,
@@ -34,7 +36,8 @@ import { FixedSource, PAYMENTS, paymentsRead } from "../../support/EdgeCorpus.js
  * (`*_requires_hosted`), an intent already claimed and a decision that could
  * not be recorded are each refused after their verdict (`verdictReached`),
  * so no failure policy opens them. Only an outcome with no verdict at all is
- * left to the failure policy. The kernel is the real one, test build.
+ * left to the failure policy. The kernel is the real one, test build; the
+ * rules are checked on the `agentsafe` engine too, on the same module.
  */
 const NOW = Date.parse("2026-10-01T12:00:00.000Z");
 
@@ -70,12 +73,16 @@ async function setup(
     record?: EdgeDecisionAuthorityOptions["record"];
     shareReplay?: boolean;
     kernel?: () => PolicyKernelLike;
+    engine?: "kernel" | "agentsafe";
   } = {},
 ) {
-  const module = new KernelEdgeEngine({
-    create: options.kernel ?? (() => PolicyKernelTesting.create()),
-    jwks: PolicyKernelTesting.jwks(),
-  });
+  const module: EdgeEngine =
+    options.engine === "agentsafe"
+      ? EdgeModule.fromFile(TESTING_WASM_PATH)
+      : new KernelEdgeEngine({
+          create: options.kernel ?? (() => PolicyKernelTesting.create()),
+          jwks: PolicyKernelTesting.jwks(),
+        });
   const bundles = new EdgeBundleManager({
     module,
     source: new FixedSource(options.read ?? paymentsRead(NOW)),
@@ -107,7 +114,7 @@ async function setup(
   return { authority, records, executor };
 }
 
-describe("the kernel engine never lets fail-open override a verdict", () => {
+describe("the edge engines never let fail-open override a verdict", () => {
   beforeEach(() => {
     vi.useFakeTimers({ toFake: ["Date"] });
     vi.setSystemTime(NOW);
@@ -116,71 +123,75 @@ describe("the kernel engine never lets fail-open override a verdict", () => {
     vi.useRealTimers();
   });
 
-  it("refuses a local ESCALATE Decionis cannot be asked about", async () => {
-    const { authority, records } = await setup();
-    expect(await authority.evaluate(transfer(50_000))).toMatchObject({
-      verdict: "BLOCK",
-      failClosed: true,
-      verdictReached: true,
-      reasonCodes: ["EDGE_ESCALATION_UNAVAILABLE", "AUTHORITY_UNAVAILABLE"],
-      authorization: null,
+  describe.each(["kernel", "agentsafe"] as const)("on the %s engine", (engine) => {
+    it("refuses a local ESCALATE Decionis cannot be asked about", async () => {
+      const { authority, records } = await setup({ engine });
+      expect(await authority.evaluate(transfer(50_000))).toMatchObject({
+        verdict: "BLOCK",
+        failClosed: true,
+        verdictReached: true,
+        reasonCodes: ["EDGE_ESCALATION_UNAVAILABLE", "AUTHORITY_UNAVAILABLE"],
+        authorization: null,
+      });
+      expect(records[0]).toMatchObject({ verdict: "ESCALATE", delegated: true });
     });
-    expect(records[0]).toMatchObject({ verdict: "ESCALATE", delegated: true });
-  });
 
-  it("refuses an intent the kernel says only Decionis can decide, either way", async () => {
-    const presence = { presence: { verified: true } };
-    const hosted = await setup();
-    expect(await hosted.authority.evaluate(transfer(250, presence))).toMatchObject({
-      verdictReached: true,
-      reasonCodes: ["EDGE_ESCALATION_UNAVAILABLE", "AUTHORITY_UNAVAILABLE"],
+    it("refuses an intent the kernel says only Decionis can decide, either way", async () => {
+      const presence = { presence: { verified: true } };
+      const hosted = await setup({ engine });
+      expect(await hosted.authority.evaluate(transfer(250, presence))).toMatchObject({
+        verdictReached: true,
+        reasonCodes: ["EDGE_ESCALATION_UNAVAILABLE", "AUTHORITY_UNAVAILABLE"],
+      });
+      expect(hosted.records[0]).toMatchObject({
+        event: "EDGE_UNAVAILABLE",
+        module_code: "presence_claim_requires_hosted",
+      });
+      const block = await setup({ engine, onUnavailable: "block" });
+      expect(await block.authority.evaluate(transfer(250, presence))).toMatchObject({
+        verdict: "BLOCK",
+        verdictReached: true,
+        reasonCodes: ["EDGE_MODULE_REFUSED"],
+      });
     });
-    expect(hosted.records[0]).toMatchObject({
-      event: "EDGE_UNAVAILABLE",
-      module_code: "presence_claim_requires_hosted",
-    });
-    const block = await setup({ onUnavailable: "block" });
-    expect(await block.authority.evaluate(transfer(250, presence))).toMatchObject({
-      verdict: "BLOCK",
-      verdictReached: true,
-      reasonCodes: ["EDGE_MODULE_REFUSED"],
-    });
-  });
 
-  it("refuses a claimed intent and an unrecorded decision after their verdicts", async () => {
-    const claimed = await setup({ shareReplay: true });
-    const captured = transfer(250);
-    const allowed = await claimed.authority.evaluate(captured);
-    expect(allowed.verdict).toBe("ALLOW");
-    expect((await claimed.executor.run(captured, allowed)).outcome).toBe("COMPLETED");
-    expect(await claimed.authority.evaluate(captured)).toMatchObject({
-      verdictReached: true,
-      reasonCodes: ["INTENT_ALREADY_CONSUMED"],
+    it("refuses a claimed intent and an unrecorded decision after their verdicts", async () => {
+      const claimed = await setup({ engine, shareReplay: true });
+      const captured = transfer(250);
+      const allowed = await claimed.authority.evaluate(captured);
+      expect(allowed.verdict).toBe("ALLOW");
+      expect((await claimed.executor.run(captured, allowed)).outcome).toBe("COMPLETED");
+      expect(await claimed.authority.evaluate(captured)).toMatchObject({
+        verdictReached: true,
+        reasonCodes: ["INTENT_ALREADY_CONSUMED"],
+      });
+      const unrecorded = await setup({
+        engine,
+        record: () => {
+          throw new Error("evidence stream down");
+        },
+      });
+      expect(await unrecorded.authority.evaluate(transfer(250))).toMatchObject({
+        verdict: "BLOCK",
+        verdictReached: true,
+        reasonCodes: ["EDGE_RECORD_UNAVAILABLE"],
+      });
     });
-    const unrecorded = await setup({
-      record: () => {
-        throw new Error("evidence stream down");
-      },
-    });
-    expect(await unrecorded.authority.evaluate(transfer(250))).toMatchObject({
-      verdict: "BLOCK",
-      verdictReached: true,
-      reasonCodes: ["EDGE_RECORD_UNAVAILABLE"],
-    });
-  });
 
-  it("leaves an outcome with no verdict to the failure policy", async () => {
-    const noBundle = await setup({ read: { ok: false, code: "BUNDLE_HTTP_503" } });
-    const decision = await noBundle.authority.evaluate(transfer(250));
-    expect(decision).toMatchObject({ failClosed: true, reasonCodes: ["AUTHORITY_UNAVAILABLE"] });
-    expect(decision.verdictReached).toBeUndefined();
-    const blocked = await setup({
-      read: { ok: false, code: "BUNDLE_HTTP_503" },
-      onUnavailable: "block",
+    it("leaves an outcome with no verdict to the failure policy", async () => {
+      const noBundle = await setup({ engine, read: { ok: false, code: "BUNDLE_HTTP_503" } });
+      const decision = await noBundle.authority.evaluate(transfer(250));
+      expect(decision).toMatchObject({ failClosed: true, reasonCodes: ["AUTHORITY_UNAVAILABLE"] });
+      expect(decision.verdictReached).toBeUndefined();
+      const blocked = await setup({
+        engine,
+        read: { ok: false, code: "BUNDLE_HTTP_503" },
+        onUnavailable: "block",
+      });
+      const refused = await blocked.authority.evaluate(transfer(250));
+      expect(refused).toMatchObject({ reasonCodes: ["EDGE_BUNDLE_UNAVAILABLE"] });
+      expect(refused.verdictReached).toBeUndefined();
     });
-    const refused = await blocked.authority.evaluate(transfer(250));
-    expect(refused).toMatchObject({ reasonCodes: ["EDGE_BUNDLE_UNAVAILABLE"] });
-    expect(refused.verdictReached).toBeUndefined();
   });
 
   describe("with the kernel's own words", () => {

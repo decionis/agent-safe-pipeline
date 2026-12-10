@@ -55,8 +55,9 @@ refused. The Decionis key itself never goes in the file: `DECIONIS_API_KEY`, `DE
 (the only form accepted in production), or `agentsafe login`.
 
 `authority.kind` is otherwise inferred: `local` from `authority.endpoint: local`, `decionis` from a
-key. `edge` is only ever chosen by name, and needs the key, the organization and
-`AGENTSAFE_EDGE_WASM_PATH`. It decides with the Decionis edge module in this process and asks
+key. `edge` is only ever chosen by name, and needs the key and the organization. It decides with
+the Decionis policy kernel in this process (or, named and deprecated, the module file at
+`AGENTSAFE_EDGE_WASM_PATH`: see [the decision engine](./edge-authority.md#the-decision-engine)) and asks
 Decionis only for an escalation or an intent the module cannot decide. A route may override
 `authority.failurePolicy` ([per route](./failure-policy.md#per-route)), except that a route that
 releases money always fails closed.

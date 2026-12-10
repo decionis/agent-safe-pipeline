@@ -199,6 +199,22 @@ export const SecurityEventSchema = z.discriminatedUnion("event", [
     policy_version: identifier,
   }),
   z.strictObject({
+    // At start, on the deprecated `agentsafe` edge engine, removed in a
+    // later release, when `kernel` (the default) is the only engine. The
+    // setting that chose it: the engine, named, or the module file, from
+    // which it was inferred.
+    event: z.literal("EDGE_ENGINE_DEPRECATED"),
+    engine: z.literal("agentsafe"),
+    setting: z.enum([
+      "EXECUTOR_EDGE_ENGINE",
+      "AGENTSAFE_EDGE_ENGINE",
+      "EXECUTOR_EDGE_WASM_PATH",
+      "AGENTSAFE_EDGE_WASM_PATH",
+    ]),
+    inferred: z.boolean(),
+    replacement: z.literal("kernel"),
+  }),
+  z.strictObject({
     // At start, the keys the kernel engine verifies a bundle against: the
     // pinned keys of the kernel release, or an operator's trust anchors that
     // replace them (with the file they were read from). Kids only.

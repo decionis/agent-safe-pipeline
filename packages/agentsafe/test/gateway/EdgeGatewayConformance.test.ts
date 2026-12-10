@@ -1,6 +1,7 @@
 import { existsSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { TESTING_WASM_PATH } from "@decionis/policy-kernel/testing";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { Gateway } from "../../src/gateway/Gateway.js";
 import type { InterceptedRequest } from "../../src/gateway/InterceptedRequest.js";
@@ -15,16 +16,16 @@ import {
 } from "../support/GatewayHarness.js";
 
 /**
- * The gateway against the real Decionis edge module. The module is
- * proprietary and never committed here, so this suite runs only when both
- * are given, as the pipeline's conformance suite does:
+ * The gateway against the real Decionis edge module, on the `agentsafe`
+ * engine, as the pipeline's conformance suite runs it:
  *
- * - `AGENTSAFE_EDGE_WASM`: an edge build with the public test keys;
- * - `AGENTSAFE_EDGE_CONFORMANCE`: that checkout's `conformance/policy-core`.
+ * - `AGENTSAFE_EDGE_WASM`: an edge build with the public test keys, or by
+ *   default the kernel package's test build, which is one;
+ * - `AGENTSAFE_EDGE_CONFORMANCE`: a Core checkout's `conformance/policy-core`.
  *
- * Without them it is skipped, and says why in its name.
+ * Without the corpus it is skipped, and says why in its name.
  */
-const WASM = process.env["AGENTSAFE_EDGE_WASM"] ?? "";
+const WASM = process.env["AGENTSAFE_EDGE_WASM"] || TESTING_WASM_PATH;
 const CORPUS = process.env["AGENTSAFE_EDGE_CONFORMANCE"] ?? "";
 const available = WASM !== "" && CORPUS !== "" && existsSync(WASM) && existsSync(CORPUS);
 
@@ -87,6 +88,7 @@ describe.skipIf(!available)(
         DECIONIS_TENANT_ID: entry.org_id,
         DECIONIS_TIMEOUT_MS: "500",
         AGENTSAFE_AUTHORITY: "edge",
+        AGENTSAFE_EDGE_ENGINE: "agentsafe",
         AGENTSAFE_EDGE_WASM_PATH: WASM,
         AGENTSAFE_EDGE_BUNDLE_SOURCE: "file",
         AGENTSAFE_EDGE_BUNDLE_FILE: file,

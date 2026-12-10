@@ -57,6 +57,7 @@ function build(
       options.escalation ?? "NONE",
     ),
     EXECUTOR_DECISION_AUTHORITY: "edge",
+    EXECUTOR_EDGE_ENGINE: "agentsafe",
     EXECUTOR_EDGE_WASM_PATH: "/opt/decionis/policy_core_edge.wasm",
     EXECUTOR_EDGE_ORG_ID: "org-synthetic",
     EXECUTOR_EDGE_BUNDLE_SOURCE: "file",

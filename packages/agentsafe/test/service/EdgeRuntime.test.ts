@@ -95,6 +95,7 @@ function harness(
   const full: Record<string, string> = {
     ...offlineEnvironment(),
     EXECUTOR_DECISION_AUTHORITY: "edge",
+    EXECUTOR_EDGE_ENGINE: "agentsafe",
     EXECUTOR_EDGE_WASM_PATH: "/opt/decionis/policy_core_edge.wasm",
     EXECUTOR_EDGE_ORG_ID: "org-synthetic",
     EXECUTOR_EDGE_SINGLE_REPLICA: "true",

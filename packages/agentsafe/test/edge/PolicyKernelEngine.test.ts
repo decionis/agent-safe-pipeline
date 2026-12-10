@@ -2,14 +2,14 @@ import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
-import { EdgeModuleError, KernelEdgeEngine } from "@decionis/agent-safe-pipeline";
+import { EdgeModule, EdgeModuleError, KernelEdgeEngine } from "@decionis/agent-safe-pipeline";
 import {
   PolicyKernelTesting,
   TEST_JWKS_PATH,
   TEST_KID,
   TESTING_WASM_PATH,
 } from "@decionis/policy-kernel/testing";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { HashChain } from "../../src/audit/HashChain.js";
 import { EVIDENCE_STREAM } from "../../src/audit/HashChainedAuditSink.js";
 import { ExecutorConfigLoader } from "../../src/config/ExecutorConfig.js";
@@ -202,24 +202,27 @@ describe("PolicyKernelEngine", () => {
 });
 
 describe("EdgeRuntime on the kernel engine", () => {
+  /** `env` over an edge deployment on the kernel; a variable given as undefined is left unset. */
   function runtime(
-    env: Record<string, string>,
+    env: Record<string, string | undefined>,
     options: Partial<EdgeRuntimeOptions> = {},
     lines: string[] = [],
   ) {
     const directory = mkdtempSync(join(tmpdir(), "edge-runtime-kernel-"));
     const bundle = join(directory, "bundle.jws");
     writeFileSync(bundle, "placed.by.operator");
-    const full: Record<string, string> = {
-      ...offlineEnvironment(),
-      EXECUTOR_DECISION_AUTHORITY: "edge",
-      EXECUTOR_EDGE_ENGINE: "kernel",
-      EXECUTOR_EDGE_ORG_ID: "org-synthetic",
-      EXECUTOR_EDGE_SINGLE_REPLICA: "true",
-      EXECUTOR_EDGE_BUNDLE_SOURCE: "file",
-      EXECUTOR_EDGE_BUNDLE_FILE: bundle,
-      ...env,
-    };
+    const full = Object.fromEntries(
+      Object.entries({
+        ...offlineEnvironment(),
+        EXECUTOR_DECISION_AUTHORITY: "edge",
+        EXECUTOR_EDGE_ENGINE: "kernel",
+        EXECUTOR_EDGE_ORG_ID: "org-synthetic",
+        EXECUTOR_EDGE_SINGLE_REPLICA: "true",
+        EXECUTOR_EDGE_BUNDLE_SOURCE: "file",
+        EXECUTOR_EDGE_BUNDLE_FILE: bundle,
+        ...env,
+      }).filter((entry): entry is [string, string] => entry[1] !== undefined),
+    );
     const config = ExecutorConfigLoader.load(full);
     const events = collectedEvents(lines);
     return EdgeRuntime.create({
@@ -282,6 +285,128 @@ describe("EdgeRuntime on the kernel engine", () => {
         },
       ),
     ).toThrow("CONFIG_INVALID: EXECUTOR_EDGE_ENGINE (EDGE_MODULE_INVALID)");
+  });
+
+  /** The lines of one event the runtime logged at start. */
+  function events(lines: string[], event: string): Record<string, unknown>[] {
+    return lines
+      .map((line) => JSON.parse(line) as Record<string, unknown>)
+      .filter((line) => line["event"] === event);
+  }
+
+  it("decides on the kernel when the deployment names no engine, with no deprecation line", () => {
+    const lines: string[] = [];
+    const edge = runtime({ EXECUTOR_EDGE_ENGINE: undefined }, {}, lines);
+    expect(edge?.module).toBeInstanceOf(KernelEdgeEngine);
+    edge?.stop();
+    expect(events(lines, "EDGE_KERNEL_TRUST")).toHaveLength(1);
+    expect(events(lines, "EDGE_ENGINE_DEPRECATED")).toEqual([]);
+  });
+
+  it("refuses to start on the default engine when the kernel cannot be loaded: never the module host", () => {
+    const loadModule = vi.fn(() => EdgeModule.fromFile(TESTING_WASM_PATH));
+    for (const code of ["EDGE_KERNEL_MISSING", "EDGE_KERNEL_VERSION"] as const) {
+      expect(() =>
+        runtime(
+          { EXECUTOR_EDGE_ENGINE: undefined },
+          {
+            loadModule,
+            loadKernel: () => {
+              throw new PolicyKernelUnavailable(code);
+            },
+          },
+        ),
+      ).toThrow(`CONFIG_INVALID: EXECUTOR_EDGE_ENGINE (${code})`);
+    }
+    // The published loader, with the package unresolvable.
+    expect(() =>
+      runtime(
+        { EXECUTOR_EDGE_ENGINE: undefined },
+        {
+          loadModule,
+          loadKernel: (trustAnchors) =>
+            PolicyKernelEngine.load(() => {
+              throw new Error("Cannot find module '@decionis/policy-kernel'");
+            }, trustAnchors),
+        },
+      ),
+    ).toThrow("CONFIG_INVALID: EXECUTOR_EDGE_ENGINE (EDGE_KERNEL_MISSING)");
+    expect(loadModule).not.toHaveBeenCalled();
+  });
+
+  it("keeps the agentsafe engine when the deployment names it, and logs its deprecation once", () => {
+    const lines: string[] = [];
+    const loadKernel = vi.fn(() => {
+      throw new PolicyKernelUnavailable("EDGE_KERNEL_MISSING");
+    });
+    const edge = runtime(
+      { EXECUTOR_EDGE_ENGINE: "agentsafe", EXECUTOR_EDGE_WASM_PATH: "/opt/edge/core.wasm" },
+      { loadModule: () => EdgeModule.fromFile(TESTING_WASM_PATH), loadKernel },
+      lines,
+    );
+    expect(edge?.module).toBeInstanceOf(EdgeModule);
+    edge?.stop();
+    expect(loadKernel).not.toHaveBeenCalled();
+    expect(events(lines, "EDGE_ENGINE_DEPRECATED")).toEqual([
+      expect.objectContaining({
+        event: "EDGE_ENGINE_DEPRECATED",
+        engine: "agentsafe",
+        setting: "EXECUTOR_EDGE_ENGINE",
+        inferred: false,
+        replacement: "kernel",
+      }),
+    ]);
+    expect(events(lines, "EDGE_KERNEL_TRUST")).toEqual([]);
+  });
+
+  it("infers the agentsafe engine from a module file with no engine named, and says so", () => {
+    const lines: string[] = [];
+    const loadKernel = vi.fn(() => {
+      throw new PolicyKernelUnavailable("EDGE_KERNEL_MISSING");
+    });
+    const edge = runtime(
+      { EXECUTOR_EDGE_ENGINE: undefined, EXECUTOR_EDGE_WASM_PATH: "/opt/edge/core.wasm" },
+      { loadModule: () => EdgeModule.fromFile(TESTING_WASM_PATH), loadKernel },
+      lines,
+    );
+    expect(edge?.module).toBeInstanceOf(EdgeModule);
+    edge?.stop();
+    expect(loadKernel).not.toHaveBeenCalled();
+    expect(events(lines, "EDGE_ENGINE_DEPRECATED")).toEqual([
+      expect.objectContaining({
+        event: "EDGE_ENGINE_DEPRECATED",
+        engine: "agentsafe",
+        setting: "EXECUTOR_EDGE_WASM_PATH",
+        inferred: true,
+        replacement: "kernel",
+      }),
+    ]);
+    // The kernel, named, beside a module file is a contradiction.
+    expect(() =>
+      runtime({ EXECUTOR_EDGE_ENGINE: "kernel", EXECUTOR_EDGE_WASM_PATH: "/opt/edge/core.wasm" }),
+    ).toThrow("CONFIG_INVALID: EXECUTOR_EDGE_WASM_PATH (only with EXECUTOR_EDGE_ENGINE=agentsafe)");
+  });
+
+  it("in the single executable, which does not carry the kernel, says what to do instead", () => {
+    const missing = () => {
+      throw new Error("Cannot find module '@decionis/policy-kernel'");
+    };
+    expect(() => PolicyKernelEngine.load(missing, null, true)).toThrow(
+      new PolicyKernelUnavailable("EDGE_KERNEL_NOT_IN_EXECUTABLE"),
+    );
+    expect(() => PolicyKernelEngine.load(missing, null, false)).toThrow(
+      new PolicyKernelUnavailable("EDGE_KERNEL_MISSING"),
+    );
+    // Outside the executable's bundle, the build's marker is absent.
+    expect(PolicyKernelEngine.inExecutable()).toBe(false);
+    expect(() =>
+      runtime(
+        { EXECUTOR_EDGE_ENGINE: undefined },
+        { loadKernel: (trustAnchors) => PolicyKernelEngine.load(missing, trustAnchors, true) },
+      ),
+    ).toThrow(
+      "CONFIG_INVALID: EXECUTOR_EDGE_ENGINE (EDGE_KERNEL_NOT_IN_EXECUTABLE: the single executable does not carry @decionis/policy-kernel; set EXECUTOR_EDGE_ENGINE=agentsafe with EXECUTOR_EDGE_WASM_PATH, or run the npm package or the container image)",
+    );
   });
 
   /** The trust line the runtime logs at start. */

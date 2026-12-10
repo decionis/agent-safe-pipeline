@@ -4,9 +4,10 @@ import type { EdgeEnvelope } from "./EdgeModule.js";
  * What the edge host asks of the engine that decides: load a signed bundle,
  * decide one captured action on it, release it. Two engines implement it:
  *
- * - {@link EdgeModule}, AgentSafe's own host of the Decionis edge module (the
- *   default);
- * - {@link KernelEdgeEngine}, the same decisions through `@decionis/policy-kernel`.
+ * - {@link KernelEdgeEngine}, the decisions through `@decionis/policy-kernel`
+ *   (the runtime's default);
+ * - {@link EdgeModule}, AgentSafe's own host of a Decionis edge module file
+ *   (deprecated in the runtime, selectable by name for one more release).
  *
  * Every call answers an {@link EdgeEnvelope}: a result, or the refusal code
  * the engine gave and nothing else of it. A call that faults throws

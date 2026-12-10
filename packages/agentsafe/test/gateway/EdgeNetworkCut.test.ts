@@ -104,6 +104,7 @@ describe("the gateway at the edge with the network to Decionis cut", () => {
       DECIONIS_TENANT_ID: TENANT_ID,
       DECIONIS_TIMEOUT_MS: "500",
       AGENTSAFE_AUTHORITY: "edge",
+      AGENTSAFE_EDGE_ENGINE: "agentsafe",
       AGENTSAFE_EDGE_WASM_PATH: "/opt/decionis/policy_core_edge.wasm",
       AGENTSAFE_EDGE_SINGLE_REPLICA: "true",
       AGENTSAFE_EVIDENCE_DIR: journal,
