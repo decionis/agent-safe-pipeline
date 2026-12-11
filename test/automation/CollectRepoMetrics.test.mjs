@@ -308,6 +308,45 @@ describe("collectRepoMetrics", () => {
     ]);
   });
 
+  it("reads a releases page far past the default bound, and keeps that bound elsewhere", async () => {
+    const quiet = { write: () => undefined };
+    const notes = "x".repeat(9_000);
+    const uploader = { login: "synthetic-bot", url: "https://api.github.com/users/synthetic-bot" };
+    const page = Array.from({ length: 25 }, (_, release) => ({
+      tag_name: `v0.${String(release)}.0`,
+      draft: false,
+      body: notes,
+      assets: Array.from({ length: 39 }, (_, asset) => ({
+        name: `agentsafe-${String(asset)}.tar.gz`,
+        download_count: 1,
+        uploader,
+      })),
+    }));
+    assert.ok(JSON.stringify(page).length > 100 * 1024);
+    const large = await collectRepoMetrics({
+      repository: REPOSITORY,
+      packages: [],
+      dir: await mkdtemp(join(tmpdir(), "agentsafe-metrics-")),
+      fetchImpl: fetchDouble({
+        [`https://api.github.com/repos/${REPOSITORY}/releases?per_page=100`]: page,
+      }),
+      out: quiet,
+    });
+    assert.deepEqual(large.summary.releases, { releases: 25, assets: 975, downloads: 975 });
+    await assert.rejects(
+      collectRepoMetrics({
+        repository: REPOSITORY,
+        packages: [],
+        dir: await mkdtemp(join(tmpdir(), "agentsafe-metrics-")),
+        fetchImpl: fetchDouble({
+          [`https://api.github.com/repos/${REPOSITORY}`]: { description: notes.repeat(12) },
+        }),
+        out: quiet,
+      }),
+      /GITHUB_API_RESPONSE_TOO_LARGE/,
+    );
+  });
+
   it("refuses a repository or package name it cannot put in a URL", async () => {
     await assert.rejects(
       collectRepoMetrics({ repository: "../evil", dir, fetchImpl: fetchDouble({}) }),

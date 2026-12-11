@@ -46,9 +46,16 @@ export const FILES = {
 };
 /** The most releases read in one collection; the runtime's archives ride on the newest few. */
 const RELEASE_PAGE = 100;
+/**
+ * The bound on the releases answer. Each release carries its notes and every
+ * asset's uploader, so the page grows by roughly 60 KiB a release (25 releases
+ * answered 1.4 MiB on 2026-12-11) and a full page of 100 is near 6 MiB; the
+ * default 100 KiB bound that fits every other answer refused it daily.
+ */
+export const RELEASE_RESPONSE_MAX_BYTES = 16 * 1024 * 1024;
 
 /** One GET, bounded and timed, as JSON; null on a 4xx/5xx so a missing permission is a row not written, not a crash. */
-async function getJson(fetchImpl, url, headers) {
+async function getJson(fetchImpl, url, headers, bounds = {}) {
   const response = await fetchImpl(url, {
     method: "GET",
     headers: {
@@ -62,7 +69,7 @@ async function getJson(fetchImpl, url, headers) {
     await response.body?.cancel().catch(() => undefined);
     return { status: response.status, body: null };
   }
-  return { status: response.status, body: await readBoundedJsonResponse(response) };
+  return { status: response.status, body: await readBoundedJsonResponse(response, bounds) };
 }
 
 function day(value) {
@@ -258,6 +265,7 @@ export async function collectRepoMetrics({
     fetchImpl,
     `${GITHUB_API}/repos/${repository}/releases?per_page=${String(RELEASE_PAGE)}`,
     {},
+    { maxBytes: RELEASE_RESPONSE_MAX_BYTES },
   );
   if (releases.body === null) {
     notes.push(`release downloads unavailable (${releases.status})`);
