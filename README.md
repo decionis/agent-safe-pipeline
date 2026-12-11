@@ -17,6 +17,10 @@ control plane (the Independent Execution Authority, bound to the exact action) f
 forwards exactly the authorized request once on a claimed single-use grant, holds it for a person,
 or refuses it, leaving a chained record of each. It decides nothing itself.
 
+AgentSafe is the open-source runtime for Decionis Control, the Control module of Decionis: the
+hosted service decides ALLOW, ESCALATE or BLOCK, and AgentSafe enforces that decision where the
+action runs.
+
 ```bash
 brew tap decionis/agent-safe https://github.com/decionis/agent-safe-pipeline && brew trust decionis/agent-safe && brew install agentsafe
 

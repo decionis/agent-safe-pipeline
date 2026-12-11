@@ -10,7 +10,8 @@ business model from the code.
 - **Open (Apache-2.0, with one scoped MIT wrapper):** the Execution Authority architecture, the portable
   `agent-safe.intent/1` binding, the trusted execution boundary, the client adapters, the audit
   contract, shadow mode, the conformance vectors, and the runnable examples.
-- **Operated (Decionis, not in this repository):** the policy control plane that evaluates
+- **Operated (Decionis, not in this repository):** Decionis Control (the Control
+  module of Decionis), the policy control plane that evaluates
   intents, issues and atomically consumes execution grants, signs and retains Decision Dossiers,
   and verifies human approval through Presence.
 - **Licensed separately (Decionis, not in this repository):** the edge evaluator, a WebAssembly
