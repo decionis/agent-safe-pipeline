@@ -9,21 +9,29 @@ UAT at `api.uat.koard.com`) and no signed attestation or key set, so the signer 
 keys below are new work. Every rule here is the Decionis verifier's (`PresenceAttestationVerifier.ts`
 and `PresenceProviderKeys.ts` in the Decionis API), not a recommendation.
 
+The pilot's design puts Decionis in the agent's execution path: the bank's AgentSafe holds the
+purchase, Decionis sends Koard the approval request, and Koard returns the signed tap to Decionis
+by intent id. Koard never needs the purchase intent itself, because Decionis and AgentSafe
+already hold it. The Decionis side of that exchange (build 1 in the
+[pilot plan](./pilot-plan.md#builds-needed)) is not built yet; section 4 gives its intended shape
+and the interim path that works today.
+
 ## What Koard builds
 
-1. A listener for the hold: the bank's `authority.escalation_required` event, directly or
-   forwarded by the bank.
-2. The tap ceremony in the issuer app, showing the cardholder the purchase from that event.
+1. A receiver for the approval request: Decionis's `authority.escalation_required` event for
+   holds routed to Koard.
+2. The tap ceremony in the issuer app, showing the cardholder the purchase from that request.
 3. A server-side signer that issues the attestation with an Ed25519 key Koard holds.
 4. A public JWKS with the signer's public keys, and a rotation procedure.
-5. The handoff of the signed token to the issuer app's backend, which presents it to the bank's
-   AgentSafe.
+5. The return of the signed token to Decionis by intent id; on the interim path, to the issuer
+   app's backend instead.
 
 ## 1. When the tap happens, and what it binds
 
-Decionis sends `authority.escalation_required` to the bank's webhook subscriber when an enforced
-purchase is held. Act on it when `verification.provider` is `koard` and `verification.methods`
-contains `CARD_TAP`. The event carries:
+Decionis sends `authority.escalation_required` when an enforced purchase is held. Today it goes
+to the bank's webhook subscriber, which can be Koard's endpoint as the bank's delegate. Act on it
+when `verification.provider` is `koard` and `verification.methods` contains `CARD_TAP`. The event
+carries:
 
 | Field                                       | Use                                                                                |
 | ------------------------------------------- | ---------------------------------------------------------------------------------- |
@@ -35,7 +43,10 @@ contains `CARD_TAP`. The event carries:
 | `decision_id`, `dossier_id`, `reason_codes` | correlation and display only                                                       |
 
 The cardholder must see the amount (with the currency's exponent applied) and the merchant
-before tapping. Koard then establishes, inside its PCI scope, that the tapped card is the card the
+before tapping. The event carries raw parameters, not a display: `amountMinor` must be scaled by
+the currency's exponent (none for JPY, three places for BHD), and a merchant id is not a name. A
+card-purchase display with the merchant's name is build 3 in the pilot plan; until it lands, the
+issuer app renders the parameters with its own merchant lookup. Koard then establishes, inside its PCI scope, that the tapped card is the card the
 issuer's `cardTokenRef` names; the result goes in `presence.token_match`.
 
 ## 2. The token
@@ -87,9 +98,24 @@ binding of the tapped card to the purchase rests on `token_match`.
   admits Koard with `PUT /v1/execution/presence-providers/koard/admission`. A bank may instead pin
   a key itself at `POST /v1/execution/provider-keys` (purpose `presence_attestation`).
 
-## 4. How the token reaches AgentSafe
+## 4. How the token reaches Decionis
 
-Koard returns the token to the issuer app's backend, which presents it to the bank's AgentSafe,
+**The pilot's design: back to Decionis, by intent id.** Koard returns the signed token to
+Decionis, naming the hold by its `intent_id`. Decionis already holds the exact intent (it stores
+every intent by id when it first evaluates it), so it verifies the token against that intent,
+evaluates the bank's policy again, and marks the hold released or refused; the bank's AgentSafe,
+which is waiting on that hold, then holds the grant for the issuer's hook or refuses the purchase.
+This is the pattern Decionis already runs for bank-role approvals (the managed escalation, which
+AgentSafe polls at `GET /v1/authority/escalations/{escalation_id}`); for a provider's tap it is
+build 1 in the [pilot plan](./pilot-plan.md#builds-needed), and today the managed path refuses a
+`CARD_TAP` requirement. To agree with Decionis while it is built: the route, how Koard
+authenticates to it (a credential per provider, beside the token's own signature), and its
+answers. Koard keeps the same token format either way.
+
+**The interim path: through the issuer app.** Until build 1 lands, or for a bank whose agents
+cannot yet use AgentSafe's managed path, the agent platform hands its held purchase (its
+`ESCALATE_PENDING` answer, which carries the full intent) to the issuer app; Koard returns the
+token to the issuer app's backend, which presents it to the bank's AgentSafe,
 `POST /v1/escalations`, as an `OPERATOR` holding the scope `escalations.resume`:
 
 ```json
@@ -98,14 +124,11 @@ Koard returns the token to the issuer app's backend, which presents it to the ba
 
 AgentSafe re-hashes the intent, sends the token to Decionis as evidence and keeps nothing of it.
 The answer is `HELD_FOR_AUTHORIZATION` on `ALLOW`, or a fail-closed `BLOCK` with the refusal code.
-Decionis then emits `authority.escalation_resolved` with the outcome and the proof's facts, never
-the proof. Koard never sends the token to Decionis directly.
+AgentSafe has no lookup of a held purchase by intent id, so on this path whoever presents must
+hold the full intent; the event carries only its id, hash and parameters.
 
-**Open:** the event carries the intent's id and hash, not the full intent `POST /v1/escalations`
-needs. The agent platform holds the full intent (its `ESCALATE_PENDING` answer), and so does the
-issuer's platform on the fraud-queue path (the `PENDING` answer). The pilot has to choose: the
-agent platform passes the intent to the issuer app's backend, the agent platform presents the
-token itself, or AgentSafe adds a lookup of an open intent by id and hash (a new build).
+On both paths Decionis then emits `authority.escalation_resolved` with the outcome and the
+proof's facts, never the proof.
 
 ## 5. Failure, abandonment and expiry
 
@@ -119,6 +142,11 @@ token itself, or AgentSafe adds a lookup of an open intent by id and hash (a new
 - **Abandonment and expiry:** send nothing. The hold expires at `expires_at` (at most five minutes
   after the purchase was captured) with no effect. Never sign once `expires_at` has passed; the
   agent must propose again.
+- **The card team as fallback.** In the pilot's design a declined, failed or expired tap goes to
+  the bank's card business team, whose decision then gates the purchase. Decionis does not do this
+  yet (build 4 in the [pilot plan](./pilot-plan.md#builds-needed)): a failed tap is refused before
+  the bank's policy sees it, and an expired purchase cannot be revived. Koard's part does not
+  change: report a decline or failure as agreed above, and send nothing on abandonment.
 
 ## 6. What never goes in a token, a log or an event
 
@@ -130,8 +158,10 @@ it is shaped like a card number. The purchase's terms are bound by `intent_hash`
 
 - A Decionis test organisation stands in for the bank, with a directory entry pointing at Koard's
   UAT JWKS, and Koard admitted.
-- A bank-side AgentSafe in UAT, configured for enforcement, with an `escalations.resume` operator
-  for the issuer app's backend and a webhook subscriber for Koard.
+- A bank-side AgentSafe in UAT, configured for enforcement, with a webhook subscriber for Koard.
+  UAT starts on the interim path (an `escalations.resume` operator for the issuer app's backend)
+  and moves to the return by intent id when Decionis build 1 and AgentSafe build 2 land; the
+  token is the same on both.
 - Synthetic intents only: token references such as `tok_synthetic_card_a`, merchant ids such as
   `merchant_synthetic_1`, test cards from Koard's UAT environment. No customer data.
 - A policy whose default holds every agent purchase for a Koard tap, plus the rule that releases a
@@ -143,16 +173,16 @@ it is shaped like a card number. The purchase's terms are bound by `intent_hash`
 
 From the joint design's "Koard + issuer app" and "Decionis + bank risk" rows:
 
-| Test                                 | Pass when                                                                                                |
-| ------------------------------------ | -------------------------------------------------------------------------------------------------------- |
-| The purchase shown to the cardholder | amount, currency and merchant on screen match the event's `action.parameters`                            |
-| Proof bound to the card              | the issuer's card gives `token_match: true`; another card gives `false` or no token, and no `ALLOW`      |
-| Signed handoff                       | a valid token through the issuer app's backend yields `HELD_FOR_AUTHORIZATION` and `escalation_resolved` |
-| Failed and abandoned verification    | no `ALLOW`; the hold expires with no effect; a `FAILED` token is `PRESENCE_ATTESTATION_NOT_VERIFIED`     |
-| Expiry                               | a token presented after the intent's `expires_at` is refused (`INTENT_EXPIRED`)                          |
-| Another intent or another bank       | `PRESENCE_ATTESTATION_INTENT_MISMATCH`; `PRESENCE_ATTESTATION_AUDIENCE_MISMATCH`                         |
-| Key rotation and revocation          | a new `kid` verifies within a minute of publication; a removed key is `PRESENCE_ATTESTATION_KEY_UNKNOWN` |
-| No card data                         | a card-number-shaped `sub` is `PRESENCE_ATTESTATION_MALFORMED`; logs and events carry no card number     |
+| Test                                 | Pass when                                                                                                                                                         |
+| ------------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| The purchase shown to the cardholder | amount, currency and merchant on screen match the event's `action.parameters`                                                                                     |
+| Proof bound to the card              | the issuer's card gives `token_match: true`; another card gives `false` or no token, and no `ALLOW`                                                               |
+| Signed handoff                       | a valid token returned to Decionis by intent id (interim: through the issuer app's backend) releases the hold: `HELD_FOR_AUTHORIZATION` and `escalation_resolved` |
+| Failed and abandoned verification    | no `ALLOW`; the hold expires with no effect; a `FAILED` token is `PRESENCE_ATTESTATION_NOT_VERIFIED`                                                              |
+| Expiry                               | a token presented after the intent's `expires_at` is refused (`INTENT_EXPIRED`)                                                                                   |
+| Another intent or another bank       | `PRESENCE_ATTESTATION_INTENT_MISMATCH`; `PRESENCE_ATTESTATION_AUDIENCE_MISMATCH`                                                                                  |
+| Key rotation and revocation          | a new `kid` verifies within a minute of publication; a removed key is `PRESENCE_ATTESTATION_KEY_UNKNOWN`                                                          |
+| No card data                         | a card-number-shaped `sub` is `PRESENCE_ATTESTATION_MALFORMED`; logs and events carry no card number                                                              |
 
 ## Example (synthetic)
 
