@@ -1,8 +1,12 @@
 # Starter rules for a bank's card business team
 
 Plain-English rules a card business team can enter in the Decionis Policy Writer for the joint
-pilot with Koard, where Koard fills the Presence role: the cardholder taps their own card in the
-issuer's app, and Koard signs that tap over the exact purchase. The Policy Writer turns each
+pilot with Koard. There are two presence providers. Koard proves the cardholder's authorization:
+the cardholder taps their own card in the issuer's app, and Koard signs that tap over the exact
+purchase. Decionis Presence proves the business authorization: a member of the card team approves
+a purchase that policy still escalates after the tap. The card team's job is to author and review
+these rules, and to approve those post-tap escalations; it takes no action on a tap that was
+declined, failed or expired, which is a `BLOCK`. The Policy Writer turns each
 sentence into a policy proposal, a second person approves it, and the policy runs in `SHADOW`
 before it enforces anything. The flow these rules govern is [card-authorization.md](./card-authorization.md);
 what Koard builds is the [attestation brief](./koard-attestation-brief.md); the bank-facing plan is
@@ -17,9 +21,9 @@ proposal is approved.
 An agent performed the same, already approved transaction several times. A bank that can only
 bulk-approve or bulk-decline agent traffic either blocks the genuine purchases with the repeats or
 approves the repeats with the genuine purchases. These rules do neither: a repeat is held for the
-cardholder's tap, a high-risk purchase goes to the card business team, a clearly bad purchase is
-refused, a low-risk purchase goes through, and the card team moves each rule up a stage only when
-the evidence supports it.
+cardholder's tap, a clearly bad purchase is refused, a low-risk purchase goes through, and a
+tap-approved purchase still meets the business rules, which may allow it, refuse it or send it to
+the card team. The card team moves each rule up a stage only when the evidence supports it.
 
 ## What the policy sees
 
@@ -64,16 +68,16 @@ Each rule gives the sentence as the card team would write it, the read-back Deci
 the proposal is submitted, the verdict and the stage at which it starts (see the
 [autonomy ladder](#the-autonomy-ladder)). There are four verdict paths:
 
-| Verdict path           | In the policy                                                                                                                                                                                   |
-| ---------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `ALLOW`                | the grant is held for the issuer's hook                                                                                                                                                         |
-| Hold for a Koard tap   | `ESCALATE`, selector `{ "kind": "ROLE", "role_id": "CARDHOLDER" }`, verification `{ "provider": "koard", "methods": ["CARD_TAP"], "level": "STANDARD" }`                                        |
-| Hold for the card team | `ESCALATE`, selector `{ "kind": "ROLE", "role_id": "CARD_OPERATIONS" }` (**[bank names the role]**), verification through Decionis Presence: `{ "methods": ["WEBAUTHN"], "level": "STANDARD" }` |
-| `BLOCK`                | nothing is held; the agent never presents the card                                                                                                                                              |
+| Verdict path                        | In the policy                                                                                                                                                                                   |
+| ----------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `ALLOW`                             | the grant is held for the issuer's hook                                                                                                                                                         |
+| Hold for a Koard tap                | `ESCALATE`, selector `{ "kind": "ROLE", "role_id": "CARDHOLDER" }`, verification `{ "provider": "koard", "methods": ["CARD_TAP"], "level": "STANDARD" }`                                        |
+| After a tap, hold for the card team | `ESCALATE`, selector `{ "kind": "ROLE", "role_id": "CARD_OPERATIONS" }` (**[bank names the role]**), verification through Decionis Presence: `{ "methods": ["WEBAUTHN"], "level": "STANDARD" }` |
+| `BLOCK`                             | nothing is held; the agent never presents the card                                                                                                                                              |
 
-One escalation is either a tap or a team review: Decionis refuses a requirement that mixes a
-provider's `CARD_TAP` with a Presence ceremony. See
-[escalating to the card team](#escalating-to-the-card-team) for what the team path does today.
+One escalation is either a tap or a team approval: Decionis refuses a requirement that mixes a
+provider's `CARD_TAP` with a Presence ceremony. The team is asked only about a purchase the
+cardholder already approved ([rule 10](#10-the-tap-and-what-follows-it)).
 
 ### 1. A repeat on the same card is held for the cardholder
 
@@ -196,74 +200,103 @@ provider's `CARD_TAP` with a Presence ceremony. See
 - **Starts at:** stage 1 at the starting threshold; each widening (a higher amount, more
   merchants, more categories) is a stage 3 move.
 
-### 10. The tap releases the hold; everything else is held
+### 10. The tap, and what follows it
 
-Two rules every version carries. They are structural, so the card team names their owner but
-rarely edits them.
+The cardholder's answer comes first; the business rules still apply after it.
 
-> A purchase the cardholder approved by tapping their own card through Koard goes through, unless
-> one of our refusal rules applies.
+> If the cardholder declines the tap, the tap fails, or nobody taps in time, the purchase is
+> refused.
+
+- **Verdict:** `BLOCK`, with no team step. A declined or failed tap is a signed `FAILED`
+  attestation from Koard; an unanswered one expires with the purchase (at most five minutes).
+- **How it is recorded today:** the effect is already a block, since no grant is ever held and the
+  agent never presents the card. The evidence does not yet say "declined":
+  - A `FAILED` attestation is verified (signature, bank, intent) and then refused before policy
+    runs, as `PRESENCE_ATTESTATION_NOT_VERIFIED`: no new decision or dossier is recorded,
+    `authority.escalation_resolved` reports `REFUSED` with that code, and AgentSafe answers a
+    fail-closed `BLOCK` and records the resumption. The outcome evidence then states the purchase
+    as an escalated hold that nobody answered (`HOLD`, no review, `NOT_EXECUTED`), not as the
+    cardholder's refusal, because only `PRESENCE_DENIED` and `PRESENCE_REJECTED` count as a
+    person refusing. The hold also stays open: a later verified tap for the same purchase, before
+    it expires, would still release it.
+  - An expired purchase is refused by AgentSafe (`INTENT_EXPIRED`) before anything is asked, and
+    is stated the same way: `HOLD`, no review, `NOT_EXECUTED`.
+
+  Making the decline explicit and final is a small change (build 4 in the
+  [pilot plan](./pilot-plan.md#builds-needed)): a `FAILED` tap closes the hold and is recorded as
+  the cardholder's refusal. On the pilot's managed path it falls out of build 1, which maps Koard's
+  decline to the same refusal Decionis Presence reports for a denied approval.
+
+After a verified tap the policy runs again on the same purchase, now with the tap's facts
+(`agent_safe.human_approval.provider` `koard`, `method` `card_tap`, `approver_role`
+`cardholder`). These are the post-tap rules:
+
+> Even after the cardholder taps, we refuse agent purchases at jewellery and precious-metal
+> merchants, and any tap where Koard could not match the tapped card to this card.
+
+- **Read-back:** the tap facts above, and `agent_safe.action.parameters.mcc` in
+  **[bank sets: 5944, 5094]**, or `agent_safe.human_approval.token_match` is `false`.
+- **Verdict:** `BLOCK`.
+
+> A tap-approved agent purchase above USD 1,000.00 also needs card operations' approval.
+
+- **Read-back:** the tap facts above, `currency` is `USD` and `amountMinor` is greater than
+  **[bank sets: 100000]**.
+- **Verdict:** after a tap, hold for the card team. Until build 5 lands, a range enforces this rule
+  as `BLOCK` or keeps it in shadow (see [the card team's role](#the-card-teams-role)).
+
+> Otherwise, a purchase the cardholder approved by tapping their own card goes through.
 
 - **Read-back:** `agent_safe.human_approval.verified` is `true`, `provider` is `koard`, `method` is
   `card_tap`, `approver_role` is `cardholder`, and **[bank decides: `token_match` is `true`]**.
 - **Verdict:** `ALLOW`.
+
+And the rule every version ends with:
 
 > Any agent card purchase that no other rule allows is held for the cardholder's tap.
 
 - **Read-back:** `agent_safe.action.type` is `card.purchase`.
 - **Verdict:** hold for a Koard tap.
 
-The Decionis verifier accepts any well-formed lowercase `method` and `approver_role`; it is this
-rule that requires `card_tap` and `cardholder`. Without it, no tap ever turns a hold into an
-`ALLOW`.
+The Decionis verifier accepts any well-formed lowercase `method` and `approver_role`; it is these
+rules that require `card_tap` and `cardholder`. Without the release rule, no tap ever turns a hold
+into an `ALLOW`.
 
 ### The order the rules run in
 
 Higher priority is checked first, and the first matching rule decides:
 
-1. Refusals: rules 2, 3 and 4 above their refusal thresholds, and rule 7.
-2. The tap releases the hold (rule 10, first sentence).
-3. Holds: rules 1, 2, 3, 4, 5 and 6.
-4. Allows: rules 8 and 9.
-5. The default hold (rule 10, second sentence).
+1. Refusals: rules 2, 3 and 4 above their refusal thresholds, rule 7, and the post-tap refusals.
+2. After a tap: the card team's review (rule 10, second post-tap rule).
+3. After a tap: the release (rule 10, third post-tap rule).
+4. Holds: rules 1, 2, 3, 4, 5 and 6.
+5. Allows: rules 8 and 9.
+6. The default hold.
 
 A tap is presented with the same intent, so the second evaluation sees the same `card_velocity`
-and the same amount. Putting the tap above the holds is what lets it release a repeat; putting it
-below the refusals is what keeps a tap from releasing a refused purchase.
+and the same amount. Putting the post-tap rules above the holds is what lets a tap release a
+repeat; putting them below the refusals is what keeps a tap from releasing a refused purchase.
 
-## Escalating to the card team
+## The card team's role
 
-A rule can send a purchase to the bank's card business team instead of the cardholder, for
-example the hold forms of rules 3 and 4 above a second threshold, or any rule while it is new:
-
-> Agent purchases above USD 1,000.00 are reviewed by card operations before they go through.
-
-- **Read-back:** `currency` is `USD` and `amountMinor` is greater than **[bank sets: 100000]**.
-- **Verdict:** hold for the card team, ranked with the holds and above the tap's hold rules it
-  overlaps, so the higher-risk path wins.
-- **The release rule:** `agent_safe.human_approval.verified` is `true`, `provider` is `presence`,
-  and `approver_role` is the card team's role, then `ALLOW`, ranked beside the tap's release rule.
+The card business team authors these rules in the Policy Writer, reviews them on the evidence
+below, and approves the purchases that policy escalates after a tap. It is a role in the Decionis
+workspace (`^[A-Z][A-Z0-9_]{1,63}$`, such as `CARD_OPERATIONS`) with its members assigned, and
+each approval is a Decionis Presence passkey ceremony: Decionis Presence is the presence provider
+for business authorization, as Koard is for the cardholder's.
 
 What works today, and what does not:
 
-- **The role.** The team is a role in the Decionis workspace (`^[A-Z][A-Z0-9_]{1,63}$`, such as
-  `CARD_OPERATIONS`) with its members assigned, proved by a Decionis Presence passkey ceremony.
-  With AgentSafe in managed escalation, Decionis runs the ceremony for whoever the policy's role
-  names, including an approval chain of up to five tiers; with direct escalation, AgentSafe asks
-  the one approver it is configured with.
-- **The clock.** A card purchase waits at most five minutes today, so the team's answer has to fit
-  inside it. Decionis allows a managed, policy-routed escalation to wait up to seven days, but
-  `agentsafe serve` caps the intent at 300 seconds (build 5 in the
-  [pilot plan](./pilot-plan.md#builds-needed)).
-- **Tap and team in one deployment.** Decionis's managed path refuses a `CARD_TAP` requirement, so
-  until builds 1 and 2 land a deployment that has both tap rules and team rules uses direct
-  escalation, and the team is that one configured approver.
-- **Team after the tap.** Each evaluation carries one approval, so a rule cannot require both a
-  tap and the team; and after a tap, a second hold for the team gets no new handoff from
-  AgentSafe (build 6).
-- **Team when the tap fails.** A declined, failed or expired tap does not reach the policy: a
-  failed attestation is refused before evaluation and an expired purchase cannot be revived. The
-  fallback to the team is build 4.
+- **Tap, then team, on one purchase.** Not yet (build 5). Each evaluation carries one approval,
+  so the team's approval would replace the tap's facts rather than add to them, and a policy
+  could not require both; and after a tap, a second hold for a bank role gets no new handoff from
+  AgentSafe. The first enforced range therefore runs with post-tap rules limited to `ALLOW` and
+  `BLOCK`; the team's post-tap review turns on when build 5 lands.
+- **The team's clock.** The tap fits inside the purchase's five minutes. A team review that may
+  take longer needs a longer window: Decionis allows a managed, policy-routed escalation to wait
+  up to seven days, but `agentsafe serve` caps the intent at 300 seconds (build 6).
+- **Approval chains.** In managed escalation Decionis asks whoever the policy's role names,
+  including an approval chain of up to five tiers and a quorum of two.
 
 ## The autonomy ladder
 
@@ -281,26 +314,27 @@ people's approval.
 
 The same ladder moves each held purchase from people to policy, one rule at a time:
 
-| Who decides                      | When a rule is here                                                                                                                                                |
-| -------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| The card team                    | A new or high-risk rule at stage 1: its holds go to the team, which sees every case and labels what it releases or refuses.                                        |
-| The cardholder's tap only        | Once the team's releases agree with the cardholder's interest (the team's release rate and the outcomes behind it meet the bar), the hold goes to the tap instead. |
-| Policy alone: `ALLOW` or `BLOCK` | Once the taps (or the team) release, or refuse, nearly all of a rule's holds, its threshold moves so those purchases are allowed (stage 3) or refused (stage 2).   |
+| Who decides                      | When a rule is here                                                                                                                                                  |
+| -------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| The cardholder, then the team    | A new or high-risk rule, once build 5 lands: its purchases need the cardholder's tap and then a card team approval, and the team records why it approves or refuses. |
+| The cardholder's tap alone       | Once the team approves nearly all of the rule's tap-approved purchases, and none it approved was later confirmed as a problem, the team step is removed.             |
+| Policy alone: `ALLOW` or `BLOCK` | Once the taps release, or decline, nearly all of a rule's holds, its threshold moves so those purchases are allowed (stage 3) or refused (stage 2) without a person. |
 
-A rule can also move back: a confirmed bad `ALLOW` returns its purchases to the tap or the team.
+A rule can also move back: a confirmed bad `ALLOW` returns its purchases to the tap, or to the tap
+and the team.
 
 ### What moves a rule up
 
 Each figure is per rule, over a window the bank sets, and read from the decision dossiers and the
 outcome evidence (`EXECUTOR_CARD_OUTCOMES`) rather than from a dashboard total.
 
-| Move        | Evidence                                                                                                                                                                                                                                                                                                                                                                       |
-| ----------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| 0 to 1      | At least **[bank sets: 2 weeks and 200 decisions]** in shadow; **shadow agreement** of at least **[bank sets: 95%]** (the rule's verdict matches what the bank did, or what the bank later confirmed was right); a predicted hold volume card operations can absorb.                                                                                                           |
-| Team to tap | At least **[bank sets: 100]** team decisions on the rule; the team released at least **[bank sets: 90%]** of them, and none it released was later confirmed as a problem; for the tap path to be safe, the team's refusals were cases the cardholder would also have refused (the team records why).                                                                           |
-| 1 to 2      | **False-hold rate** (holds the cardholder or the team released, over all holds the rule made) at most **[bank sets: 10%]** for the hold form; for a refusal rule, no would-be refusal released by a cardholder tap that the bank confirms was genuine; **tap completion rate** (holds released, over holds released, refused and unanswered) of at least **[bank sets: 80%]**. |
-| 2 to 3      | No confirmed bad purchase allowed by the rule in **[bank sets: 30 days]**; added latency at the issuer hook inside the agreed budget; the meter's "pending" (unanswered) holds below **[bank sets: 5%]**.                                                                                                                                                                      |
-| Down        | Any confirmed bad `ALLOW`, or a false-hold rate above the bar for **[bank sets: 7 days]**, moves the rule down a stage at once. The stop is always available and needs one operator.                                                                                                                                                                                           |
+| Move              | Evidence                                                                                                                                                                                                                                                                                                                                                                                |
+| ----------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 0 to 1            | At least **[bank sets: 2 weeks and 200 decisions]** in shadow; **shadow agreement** of at least **[bank sets: 95%]** (the rule's verdict matches what the bank did, or what the bank later confirmed was right); a predicted hold volume card operations can absorb.                                                                                                                    |
+| Team to tap alone | At least **[bank sets: 100]** post-tap team decisions on the rule; the team approved at least **[bank sets: 95%]** of them, and none it approved was later confirmed as a problem.                                                                                                                                                                                                      |
+| 1 to 2            | **False-hold rate** (holds the cardholder released by tapping, over all holds the rule made) at most **[bank sets: 10%]** for the hold form; for a refusal rule, no would-be refusal released by a cardholder tap that the bank confirms was genuine; **tap completion rate** (holds released by a tap, over holds released, declined and unanswered) of at least **[bank sets: 80%]**. |
+| 2 to 3            | No confirmed bad purchase allowed by the rule in **[bank sets: 30 days]**; added latency at the issuer hook inside the agreed budget; the meter's "pending" (unanswered) holds below **[bank sets: 5%]**.                                                                                                                                                                               |
+| Down              | Any confirmed bad `ALLOW`, or a false-hold rate above the bar for **[bank sets: 7 days]**, moves the rule down a stage at once. The stop is always available and needs one operator.                                                                                                                                                                                                    |
 
 Two notes on the figures. A hold the cardholder released is, by the outcome meter's own
 definition, a false hold, so for Koard's example (where the cardholder wanted the first purchase
