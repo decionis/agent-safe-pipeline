@@ -5,6 +5,16 @@ the issuer's authorization and result, is [card-authorization.md](./card-authori
 Cards issued on Stripe Issuing reach that hook through the Stripe bridge,
 [stripe-issuing.md](./stripe-issuing.md).
 
+The joint pilot with Koard, where Koard fills the Presence role, has three working documents:
+
+- [Pilot plan](./pilot-plan.md): for a bank's risk, card operations and platform teams; phases,
+  what the bank provides, success measures, limits and prerequisites.
+- [Starter rules for the card business team](./card-team-starter-rules.md): plain-English rules
+  for the Decionis Policy Writer, what each one reads, and the autonomy ladder that moves a rule
+  from shadow to enforcement.
+- [Koard attestation brief](./koard-attestation-brief.md): what Koard builds, the token the
+  Decionis verifier accepts, the published keys, the handoff and the acceptance tests.
+
 The two revised PDFs are generated from editable text and vector diagram code in
 [BuildBankingPdfs.py](../../scripts/docs/BuildBankingPdfs.py):
 
