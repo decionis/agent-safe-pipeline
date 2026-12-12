@@ -150,7 +150,8 @@ It is the execution boundary as a process: the same components as the package RE
 `@decionis/agent-safe-pipeline` shows in one file, with a listener, a configuration contract, an
 escalation resolver for both Presence shapes, and a sealed handler seam.
 
-It is not a hosted service, not the authority (that is the Decionis service, or your own
+It is not a hosted service, not the authority (that is Decionis Control, the hosted service it is
+the open-source runtime for, or your own
 implementation of the two interfaces in
 [OPEN-CORE.md](https://github.com/decionis/agent-safe-pipeline/blob/master/OPEN-CORE.md)), and not
 a substitute for the controls the host owns: executor isolation, agent egress denial, credential
