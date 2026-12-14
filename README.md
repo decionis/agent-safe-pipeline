@@ -18,10 +18,10 @@ exactly what the decision says:
 - `ESCALATE`: holds it until a verified person approves that exact action.
 - `BLOCK`: refuses it. Nothing reaches the target.
 
-Every outcome leaves chained evidence. AgentSafe decides nothing itself. It is the open-source
-runtime for Decionis Control: Decionis decides under the organization's Direction Contract, the
-signed agreement between a person, an agent and live policy, and AgentSafe enforces that decision
-where the action runs.
+Agents act, but the organization they act for answers for what they commit. So AgentSafe
+decides nothing itself. Decionis decides under that organization's Direction Contract, the signed
+agreement between a person, an agent and live policy. AgentSafe, its open-source runtime, enforces
+the decision where the action runs and leaves chained evidence of every outcome.
 
 It binds authority to the exact action, not to the identity that proposed it. The realistic
 adversary is not a forged credential but a valid one: a real agent with a current credential
@@ -294,6 +294,9 @@ dossier identifier is an audit reference, never an execution credential; see
 | Executor evidence bundle (`agent-safe.evidence-bundle/1`) | What one executor process can say about an incident: both hash-chained streams as it still held them, the open attempts, the posture by check, the chain heads, a configuration digest, and every file's own digest                                                                                                                                                                                                                             | Origin, unless a signature over the manifest verifies against a key the reader brought; completeness, since it carries a bounded window and says how many lines it dropped; and it holds no parameter, no provider body, no secret and no digest of one |
 
 ### Verify Decision Dossiers
+
+A dossier is checked against published keys, with no Decionis account, so the counterparty, an
+auditor or an insurer can confirm a decision without trusting the party that made it.
 
 The [`dossiers/`](./dossiers/) corpus holds synthetic `ALLOW`, `BLOCK` and `ESCALATE` proof
 bundles. Its signing key is published on purpose so anyone can regenerate the corpus; it is not a
