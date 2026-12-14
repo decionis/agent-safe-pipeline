@@ -47,6 +47,21 @@ inputs:
     description: "The deployment environment the action lands in, e.g. `production`."
     required: false
     default: ""
+  service:
+    description: "The service the step changes, e.g. `payments`, for the change record."
+    required: false
+    default: ""
+  risk:
+    description: "The change's risk as the workflow states it: `low`, `medium`, `high` or `critical`."
+    required: false
+    default: ""
+  change-record:
+    description: >-
+      `true` (default): the intent names this job attempt as one change
+      (`context.change`), so its decisions form one Decionis change record,
+      sealed and provable offline. `false` sends none.
+    required: false
+    default: "true"
   run:
     description: >-
       The command to gate. It runs through this step, so it cannot run without
@@ -260,6 +275,9 @@ runs:
         GOVERN_RESOURCE: ${{ inputs.resource }}
         GOVERN_PAYLOAD: ${{ inputs.payload }}
         GOVERN_ENVIRONMENT: ${{ inputs.environment }}
+        GOVERN_SERVICE: ${{ inputs.service }}
+        GOVERN_RISK: ${{ inputs.risk }}
+        GOVERN_CHANGE_RECORD: ${{ inputs.change-record }}
         GOVERN_RUN: ${{ inputs.run }}
         GOVERN_SHELL: ${{ inputs.shell }}
         GOVERN_FAIL_ON: ${{ inputs.fail-on }}

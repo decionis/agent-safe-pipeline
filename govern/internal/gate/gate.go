@@ -18,6 +18,7 @@ import (
 	"time"
 
 	"github.com/decionis/agent-safe-pipeline/govern/v2/internal/authority"
+	"github.com/decionis/agent-safe-pipeline/govern/v2/internal/change"
 	"github.com/decionis/agent-safe-pipeline/govern/v2/internal/command"
 	"github.com/decionis/agent-safe-pipeline/govern/v2/internal/host"
 	"github.com/decionis/agent-safe-pipeline/govern/v2/internal/intent"
@@ -51,6 +52,12 @@ type Config struct {
 	Resource    string
 	Parameters  map[string]any
 	Environment string
+	// ChangeRecord sends the job attempt's change subject as context.change,
+	// so its decisions group into one Decionis change record.
+	ChangeRecord bool
+	// Service and Risk are what the workflow states about the change.
+	Service string
+	Risk    string
 	// Command is the gated command line; empty means verdict only.
 	Command string
 	Shell   string
@@ -459,6 +466,15 @@ func (r *run) capture(source *policy.Source) (intent.Captured, error) {
 	environment := r.cfg.Environment
 	if environment == "" {
 		environment = facts.Environment
+	}
+	if r.cfg.ChangeRecord {
+		subject := change.Subject(change.Facts{
+			System: facts.System, Repository: facts.Repository, Actor: facts.Actor, RunID: facts.RunID,
+			RunAttempt: facts.RunAttempt, Workflow: facts.Workflow, Job: facts.Job, RunURL: facts.RunURL,
+		}, change.Stated{Environment: environment, Service: r.cfg.Service, Risk: r.cfg.Risk})
+		if subject != nil {
+			context["change"] = subject
+		}
 	}
 	target := intent.DownstreamTarget{System: facts.System, Operation: r.cfg.ActionType, Environment: environment}
 	if facts.RunURL != "" {

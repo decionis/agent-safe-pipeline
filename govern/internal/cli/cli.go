@@ -119,6 +119,11 @@ Flags (each also reads a variable; flags win):
   --resource <text>             GOVERN_RESOURCE        what it acts on; default: the command
   --payload <json|@file>        GOVERN_PAYLOAD         the action's parameters, a JSON object
   --environment <name>          GOVERN_ENVIRONMENT     the deployment environment
+  --service <name>              GOVERN_SERVICE         the service the step changes, for the change record
+  --risk low|medium|high|critical
+                                GOVERN_RISK            the change's risk, as the workflow states it
+  --no-change-record            GOVERN_CHANGE_RECORD=false
+                                                       send no change subject (GitHub Actions sends one)
   --run <line>                  GOVERN_RUN             the command as one shell line (or use --)
   --shell bash|sh|pwsh|powershell|cmd
                                 GOVERN_SHELL           default bash; powershell on Windows. The arguments
@@ -210,12 +215,12 @@ func runCommand(ctx context.Context, p Process, args []string) int {
 	fs := flag.NewFlagSet("govern run", flag.ContinueOnError)
 	fs.SetOutput(io.Discard)
 	s := settings{flags: map[string]*stringFlag{}, bools: map[string]*boolFlag{}, env: p.Env}
-	for _, name := range []string{"mode", "action", "resource", "payload", "environment", "run", "shell", "fail-on", "escalation", "approver", "approver-role", "policy-file", "workspace", "report", "host", "tenant", "api-url", "timeout", "intent-ttl", "actor-id", "actor-type"} {
+	for _, name := range []string{"mode", "action", "resource", "payload", "environment", "service", "risk", "run", "shell", "fail-on", "escalation", "approver", "approver-role", "policy-file", "workspace", "report", "host", "tenant", "api-url", "timeout", "intent-ttl", "actor-id", "actor-type"} {
 		f := &stringFlag{}
 		s.flags[name] = f
 		fs.Var(f, name, "")
 	}
-	for _, name := range []string{"comment", "no-attribution", "allow-insecure-loopback"} {
+	for _, name := range []string{"comment", "no-attribution", "no-change-record", "allow-insecure-loopback"} {
 		b := &boolFlag{}
 		s.bools[name] = b
 		fs.Var(b, name, "")
@@ -315,6 +320,22 @@ func configure(s settings, rest []string, p Process) (gate.Config, string, error
 	}
 	cfg.Parameters = payload
 	cfg.Environment = strings.TrimSpace(s.value("environment", "GOVERN_ENVIRONMENT"))
+	cfg.Service = strings.TrimSpace(s.value("service", "GOVERN_SERVICE"))
+	cfg.Risk = strings.ToLower(strings.TrimSpace(s.value("risk", "GOVERN_RISK")))
+	switch cfg.Risk {
+	case "", "low", "medium", "high", "critical":
+	default:
+		return cfg, "", errors.New("--risk must be low, medium, high or critical")
+	}
+	if b, ok := s.bools["no-change-record"]; ok && b.set {
+		cfg.ChangeRecord = !b.value
+	} else {
+		record, err := s.boolean("no-change-record", true, "GOVERN_CHANGE_RECORD")
+		if err != nil {
+			return cfg, "", err
+		}
+		cfg.ChangeRecord = record
+	}
 	if shell := strings.ToLower(strings.TrimSpace(s.value("shell", "GOVERN_SHELL"))); shell != "" {
 		if _, ok := command.Shells[shell]; !ok {
 			return cfg, "", errors.New("--shell must be bash, sh, pwsh, powershell or cmd")

@@ -1,0 +1,22 @@
+{
+  "schema": "decionis.change_subject/1",
+  "surface": "github_actions",
+  "change_key": "github:acme/infra:1000001:1:deploy",
+  "target": {
+    "system": "github",
+    "scope": "acme/infra",
+    "environment": "staging"
+  },
+  "requester": {
+    "kind": "workflow",
+    "id": "github:synth-actor",
+    "namespace": "github",
+    "workflow": {
+      "name": "deploy",
+      "run_id": "1000001"
+    }
+  },
+  "links": {
+    "run_url": "https://github.com/acme/infra/actions/runs/1000001"
+  }
+}
