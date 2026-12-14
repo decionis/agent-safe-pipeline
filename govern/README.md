@@ -162,6 +162,9 @@ Every setting is a flag or a variable; flags win. `govern run --help` lists them
 | `--resource`                    | `GOVERN_RESOURCE`                            | What it acts on; default: the command                                                                        |
 | `--payload`                     | `GOVERN_PAYLOAD`                             | A JSON object (or `@file`): the action's parameters                                                          |
 | `--environment`                 | `GOVERN_ENVIRONMENT`                         | The deployment environment; GitLab's `CI_ENVIRONMENT_NAME` otherwise                                         |
+| `--service`                     | `GOVERN_SERVICE`                             | The service the step changes, for the change record                                                          |
+| `--risk`                        | `GOVERN_RISK`                                | `low`, `medium`, `high` or `critical`, as the workflow states it                                             |
+| `--no-change-record`            | `GOVERN_CHANGE_RECORD=false`                 | Send no change subject (see [Change records](#change-records))                                               |
 | `--run` or `-- <command>`       | `GOVERN_RUN`                                 | The gated command                                                                                            |
 | `--shell`                       | `GOVERN_SHELL`                               | `bash` (default; `powershell` on Windows), `sh`, `pwsh`, `powershell`, `cmd`; `--` is quoted for the shell   |
 | `--fail-on`                     | `GOVERN_FAIL_ON`                             | For a step without a command: `block` (default), `escalate`, `block_or_escalate`, `never`                    |
@@ -182,6 +185,15 @@ The command's environment carries `DECIONIS_INTENT_ID`, `DECIONIS_INTENT_HASH`,
 enforcement, `DECIONIS_CLAIM_ATTESTATION`: the authority's own signed statement that this claim was
 made, which a system of record verifies before it acts ([Verifying Provider Profile](../docs/authority/verifying-provider.md)).
 The grant itself never leaves the gate.
+
+### Change records
+
+On GitHub Actions the intent names the job attempt it governs as one change: `context.change`, in
+Decionis' `decionis.change_subject/1`, keyed `github:<repository>:<run id>:<run attempt>:<job>`,
+scoped to the repository with the environment and service you give, and requested by the workflow
+run as GitHub names its actor. Every decision of that attempt groups into one Decionis change
+record, which Decionis seals once the outcome is final and proves offline. The subject sits inside
+the intent, so the intent hash covers it. GitLab, Jenkins and other runners send none today.
 
 ## Outputs
 

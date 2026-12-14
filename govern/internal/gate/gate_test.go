@@ -288,6 +288,33 @@ func TestAShellThatCannotStartFinalizesAsFailed(t *testing.T) {
 	}
 }
 
+func TestTheIntentNamesItsChange(t *testing.T) {
+	double, client := setup(t)
+	cfg := config(authority.Shadow, 100, "")
+	cfg.ChangeRecord, cfg.Environment, cfg.Service, cfg.Risk = true, "production", "payments", "high"
+	h := newFakeHost()
+	h.facts.Actor, h.facts.Workflow = "octocat", "Deploy"
+	Run(context.Background(), cfg, Dependencies{Authority: client, Host: h, Version: "test"})
+	subject, ok := double.Requests[0].Body["context"].(map[string]any)["change"].(map[string]any)
+	if !ok {
+		t.Fatalf("%+v", double.Requests[0].Body["context"])
+	}
+	if subject["change_key"] != "github:decionis/example:7:1:deploy" || subject["risk"] != "high" {
+		t.Fatalf("%+v", subject)
+	}
+	target := subject["target"].(map[string]any)
+	if target["environment"] != "production" || target["service"] != "payments" || target["scope"] != "decionis/example" {
+		t.Fatalf("%+v", target)
+	}
+
+	double, client = setup(t)
+	cfg.ChangeRecord = false
+	Run(context.Background(), cfg, Dependencies{Authority: client, Host: newFakeHost(), Version: "test"})
+	if _, sent := double.Requests[0].Body["context"].(map[string]any)["change"]; sent {
+		t.Fatal("change-record false sends no subject")
+	}
+}
+
 func TestPolicyFileTravelsInTheIntent(t *testing.T) {
 	double, client := setup(t)
 	dir := t.TempDir()

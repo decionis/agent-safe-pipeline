@@ -5,6 +5,17 @@ Each entry names what an adopter can rely on and what they must do, if anything.
 
 ## Unreleased
 
+### Govern: a GitHub Actions job attempt is one Decionis change record
+
+On GitHub Actions, Govern's intent now carries `context.change` (Decionis'
+`decionis.change_subject/1`): the job attempt, keyed `github:<repository>:<run id>:<run attempt>:<job>`,
+scoped to the repository with the environment and the new `service` and `risk` settings, requested
+by the workflow run as GitHub names its actor. Every decision of that attempt groups into one
+Decionis change record, which Decionis seals and proves offline. The subject is inside the intent,
+so the intent hash covers it. **To keep the earlier intent:** `change-record: false`
+(`--no-change-record`, `GOVERN_CHANGE_RECORD=false`). GitLab, Jenkins and other runners send no
+subject.
+
 ### Runtime and library: the policy kernel is the default edge engine; `agentsafe` is deprecated
 
 An edge deployment (`EXECUTOR_DECISION_AUTHORITY=edge`, `authority.kind: edge`) that names no

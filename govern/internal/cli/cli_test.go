@@ -90,6 +90,35 @@ func TestRunEnforcesOnGitHub(t *testing.T) {
 	if target["environment"] != "production" || target["endpoint"] != "https://github.com/decionis/example/actions/runs/99" {
 		t.Fatalf("target %+v", target)
 	}
+	// The job attempt is named as one change, by default.
+	change := request.Body["context"].(map[string]any)["change"].(map[string]any)
+	if change["change_key"] != "github:decionis/example:99:1:deploy" || change["target"].(map[string]any)["environment"] != "production" {
+		t.Fatalf("change %+v", change)
+	}
+}
+
+func TestChangeRecordSettings(t *testing.T) {
+	for _, c := range []struct {
+		args  []string
+		extra map[string]string
+		sent  bool
+	}{
+		{[]string{"run", "--no-change-record"}, nil, false},
+		{[]string{"run"}, map[string]string{"GOVERN_CHANGE_RECORD": "false"}, false},
+		{[]string{"run", "--service", "payments", "--risk", "Critical"}, nil, true},
+	} {
+		double := authoritytest.New()
+		env, _, _ := githubEnvironment(t, double, c.extra)
+		Main(context.Background(), Process{Args: c.args, Env: environment(env), Stdout: &bytes.Buffer{}, Stderr: &bytes.Buffer{}, Version: "t"})
+		change, sent := double.Requests[0].Body["context"].(map[string]any)["change"].(map[string]any)
+		double.Close()
+		if sent != c.sent {
+			t.Fatalf("%v %v: sent %v", c.args, c.extra, sent)
+		}
+		if sent && (change["risk"] != "critical" || change["target"].(map[string]any)["service"] != "payments") {
+			t.Fatalf("%+v", change)
+		}
+	}
 }
 
 func TestRunBlocksOnGitHub(t *testing.T) {
@@ -148,6 +177,8 @@ func TestUsageErrors(t *testing.T) {
 		{[]string{"run", "--", "echo", `say "hi"`}, map[string]string{"DECIONIS_API_KEY": "k", "DECIONIS_TENANT_ID": authoritytest.TenantID, "GOVERN_SHELL": "CMD"}, "cmd cannot carry a double quote"},
 		{[]string{"run", "--mode", "shadow", "--escalation", "managed"}, base, "shadow never holds a step"},
 		{[]string{"run", "--host", "circle"}, base, "--host must be"},
+		{[]string{"run", "--risk", "severe"}, base, "--risk must be low, medium, high or critical"},
+		{[]string{"run"}, map[string]string{"DECIONIS_API_KEY": "k", "DECIONIS_TENANT_ID": authoritytest.TenantID, "GOVERN_CHANGE_RECORD": "maybe"}, "GOVERN_CHANGE_RECORD must be true or false"},
 		{[]string{"run"}, map[string]string{"DECIONIS_API_KEY": "k"}, "DECIONIS_TENANT_ID"},
 		{[]string{"run", "--api-url", "http://api.decionis.example"}, base, "DECIONIS_URL_MUST_USE_HTTPS"},
 		{[]string{"frobnicate"}, base, "unknown command"},
