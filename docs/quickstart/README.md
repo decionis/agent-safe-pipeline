@@ -5,20 +5,19 @@ request be intercepted, decided and either forwarded, held or refused. Nothing h
 account: without a Decionis key the gateway starts a local demo authority in the same process, on
 loopback, with a synthetic policy, and says so on every line.
 
-## From a clone
+## Get the command
 
-Requirements: Node.js 22.14 or later and pnpm 9.
+Requirements: Node.js 22.14 or later. Nothing is installed:
 
 ```bash
-git clone https://github.com/decionis/agent-safe-pipeline.git
-cd agent-safe-pipeline
-pnpm install --frozen-lockfile
-pnpm --filter @decionis/agent-safe-pipeline build && pnpm --filter @decionis/agentsafe build
-alias agentsafe="node $PWD/packages/agentsafe/dist/Cli.js"
+npx @decionis/agentsafe version
+alias agentsafe="npx -y @decionis/agentsafe"
 ```
 
-The installed forms are the same runtime and the same commands: [macOS](../install/macos.md)
-(Homebrew), [Linux](../install/linux.md) (packages and an installer), [Docker](../install/docker.md).
+The alias lets the rest of this page read as written. To keep the command instead, install it:
+[macOS](../install/macos.md) (Homebrew), [Linux](../install/linux.md) (packages and an installer),
+[Docker](../install/docker.md), or `npm install -g @decionis/agentsafe`. Every form is the same
+runtime with the same commands.
 
 ## Test your boundary
 
@@ -143,9 +142,71 @@ what it would have decided, and each line says `Would decide` and `Actual execut
 `agentsafe status` prints the [shadow report](../shadow-mode.md#from-shadow-to-enforcement) so
 far, what enforcement would have held or refused by action, and the gateway prints it when it
 stops. When the decisions look right, `--mode enforcement` makes them binding. A key without an account
-comes from `POST https://api.decionis.com/v1/public/agents/provision` (no signup, 50 decisions a
-month, every dossier marked `provisional_anonymous`); an owned organization's key comes from the
-Decionis console.
+comes from `agentsafe login --provision` (no signup, 50 decisions a month, every dossier marked
+`provisional_anonymous`, shadow only); an owned organization's key comes from the Decionis console.
+
+## Govern your own agent's writes
+
+Everything above used a stand-in upstream. The step that counts is your agent's own writes going
+through the gateway. Point the gateway at the API the agent writes to, and the agent at the
+gateway:
+
+```bash
+agentsafe proxy --upstream https://api.your-service.example --port 8080
+```
+
+Then change the base URL of the agent's HTTP client, or of the tool that makes the call, from the
+API to `http://127.0.0.1:8080`. Nothing else in the agent changes: the gateway forwards the
+client's headers, its `Authorization` included, minus the hop-by-hop ones, and returns the
+upstream's answer for an `ALLOW`. Under a Decionis key it runs in shadow until you pass
+`--mode enforcement`, so the agent's writes go through unchanged while you read
+`agentsafe status`.
+
+Before enforcement, take the credential away from the agent:
+[`gateway.upstreamCredential`](../gateway/configuration.md) makes the gateway hold what the
+upstream accepts and drop any value the caller sent, so the agent cannot go around the gateway
+with a credential it no longer has. Tell the agent how to read the answers: `202` with
+`agentsafe-execution: HELD` means a person decides and the request must not be retried, `403` is a
+refusal, and `503` means Decionis could not be asked and nothing was forwarded.
+
+## Troubleshooting
+
+**`npx` fails, or the command exits before printing anything.** `node --version` must say 22.14
+or later; an older Node.js may fetch the package and then fail to run it.
+
+**`agentsafe proxy` will not start.** If another process holds the port, pass `--port` with a free
+one. `agentsafe doctor` names what else would stop the gateway: the configuration, the upstream,
+Decionis, the credentials and the evidence directory.
+
+**Every line says `local/demo`.** No Decionis key was found, so the demo authority on loopback
+decided with the synthetic policy. `agentsafe login --provision` or `agentsafe login`, then start
+the gateway again.
+
+**A request went through and no decision was printed.** It was not consequential: `GET`, `HEAD`
+and `OPTIONS` pass through untouched, and only `POST`, `PUT`, `PATCH` and `DELETE` are governed.
+[Routes](../gateway/routes.md) name those actions for policy; they do not narrow what is governed.
+
+**The agent's writes do not appear in `agentsafe status`.** The agent is still calling the API
+directly. Check the base URL it actually uses; a client library may read its own environment
+variable for it.
+
+**Enforcement refused nothing.** A provisional workspace decides in shadow only: every request is
+forwarded and the verdict is recorded. Enforcement needs a key from your organization.
+
+**`503` with `Retry-After`.** Decionis could not be asked. The gateway failed closed and forwarded
+nothing; [failure policy](../gateway/failure-policy.md) says what each route does.
+
+## From source
+
+Requirements: Node.js 22.14 or later and pnpm 9.
+
+```bash
+git clone https://github.com/decionis/agent-safe-pipeline.git
+cd agent-safe-pipeline
+pnpm install --frozen-lockfile
+pnpm --filter @decionis/agent-safe-pipeline build && pnpm --filter @decionis/agentsafe build
+alias agentsafe="node $PWD/packages/agentsafe/dist/Cli.js"
+```
 
 ## Where next
 
