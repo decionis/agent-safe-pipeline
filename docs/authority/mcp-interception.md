@@ -42,7 +42,8 @@ AgentSafe surface runs, unchanged.
 
 - **Not an MCP server.** `McpGuard` depends on no MCP SDK. A server hands it a plain
   `{ tool, arguments }` and gets back a verdict; stdio, streamable HTTP and a test all hand over
-  the same thing.
+  the same thing. To govern an MCP server you did not write, the
+  [`agentsafe mcp` design](./mcp-server.md) puts an MCP server built on `McpGuard` in front of it.
 - **Not an MCP registry.** It holds the tools an operator bound, and nothing about discovery,
   publication or distribution.
 - **Not a replacement for MCP authentication.** Whoever the caller is remains MCP's and the host's
