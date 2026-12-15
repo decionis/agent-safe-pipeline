@@ -68,7 +68,10 @@ jobs:
     # test), and a phase that added two files to the gate ran out of time. So
     # each package runs on its own, and agentsafe's list is split three ways
     # (scripts/MutationShard.mjs): every mutant is still run, against the same
-    # break threshold, in parallel.
+    # break threshold, in parallel. On a pull request each shard first asks
+    # scripts/MutationScope.mjs whether the change touches anything its
+    # package's gate depends on, and skips Stryker when it does not; a push to
+    # master always runs the whole gate.
     timeout-minutes: 30
     strategy:
       fail-fast: false
@@ -87,6 +90,8 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+          # The merge commit and its base, which is what the scope compares.
+          fetch-depth: 2
       - name: Install pnpm
         uses: pnpm/action-setup@ea17c68df8912ef543352723c149a84f56e3d413 # v6.1.0
         with:
@@ -99,9 +104,16 @@ jobs:
           node-version: 22.20.0
           cache: pnpm
           cache-dependency-path: pnpm-lock.yaml
+      - name: Decide whether this change touches the gate
+        id: scope
+        env:
+          DIRECTORY: ${{ matrix.directory }}
+        run: node scripts/MutationScope.mjs "$DIRECTORY"
       - name: Install dependencies without lifecycle scripts
+        if: steps.scope.outputs.run == 'true'
         run: pnpm install --frozen-lockfile --ignore-scripts
       - name: Mutation-test this shard of the trust-boundary files
+        if: steps.scope.outputs.run == 'true'
         env:
           DIRECTORY: ${{ matrix.directory }}
           SHARD: ${{ matrix.shard }}
@@ -796,28 +808,42 @@ jobs:
       - name: Check out repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          fetch-depth: 2
           persist-credentials: false
+      # GitHub runs few macOS jobs at a time, and a leg that waits past its
+      # timeout for a runner is cancelled. On a pull request that changes
+      # nothing the runtime build reads, the macOS leg skips its build rather
+      # than hold a runner (scripts/PlatformScope.mjs). Every other leg, and
+      # every push and release, builds.
+      - name: Decide whether this change touches what this job builds
+        id: scope
+        if: runner.os == 'macOS'
+        run: node scripts/PlatformScope.mjs runtime
       # Not standalone: the standalone pnpm is itself a Node single executable,
       # which does not run on Intel macOS; the npm install uses the runner's Node.
       - name: Install pnpm
+        if: steps.scope.outputs.run != 'false'
         uses: pnpm/action-setup@ea17c68df8912ef543352723c149a84f56e3d413 # v6.1.0
         with:
           version: 9.15.3
           run_install: false
           standalone: false
       - name: Set up Node.js
+        if: steps.scope.outputs.run != 'false'
         uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
         with:
           node-version: 22.20.0
           cache: pnpm
           cache-dependency-path: pnpm-lock.yaml
       - name: Install dependencies without lifecycle scripts
+        if: steps.scope.outputs.run != 'false'
         run: pnpm install --frozen-lockfile --ignore-scripts
       # The executable is built from the Node release packaging/sea/node.json
       # pins, downloaded and verified by the build itself, never from the
       # runner's Node; then archived, extracted again, and put through the
       # whole first-five-minutes path by the smoke test.
       - name: Build, archive and smoke-test the executable
+        if: steps.scope.outputs.run != 'false'
         env:
           TARGET: ${{ matrix.target }}
         shell: bash
@@ -973,6 +999,7 @@ jobs:
           [ ! -e "$prefix/bin/agentsafe" ]
           kill "$server"
       - name: Upload runtime artifacts
+        if: steps.scope.outputs.run != 'false'
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
           name: runtime-${{ matrix.target }}
@@ -1018,13 +1045,25 @@ jobs:
       - name: Check out repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          fetch-depth: 2
           persist-credentials: false
+      # GitHub runs few macOS jobs at a time, and a leg that waits past its
+      # timeout for a runner is cancelled. On a pull request that changes
+      # nothing the govern build reads, the macOS leg skips its build rather
+      # than hold a runner (scripts/PlatformScope.mjs). Every other leg, and
+      # every push and release, builds.
+      - name: Decide whether this change touches what this job builds
+        id: scope
+        if: runner.os == 'macOS'
+        run: node scripts/PlatformScope.mjs govern
       - name: Set up Go
+        if: steps.scope.outputs.run != 'false'
         uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
         with:
           go-version-file: govern/go.mod
           cache-dependency-path: govern/go.sum
       - name: Build, archive and smoke-test the binary
+        if: steps.scope.outputs.run != 'false'
         env:
           TARGET: ${{ matrix.target }}
         shell: bash
@@ -1124,6 +1163,7 @@ jobs:
           [ ! -e "$prefix/bin/govern" ]
           kill "$server"
       - name: Upload govern artifacts
+        if: steps.scope.outputs.run != 'false'
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
           name: govern-${{ matrix.target }}
