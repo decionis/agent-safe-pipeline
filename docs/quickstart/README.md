@@ -124,7 +124,9 @@ agentsafe proxy --upstream http://localhost:3000 --port 8080 --verbose
 ```
 
 With `evidence.journalDir` in [`agentsafe.yaml`](../reference/config.md) the lines go to
-`evidence.jsonl` there, and `agentsafe verify chain <that file>` checks the chain offline.
+`evidence.jsonl` there, and `agentsafe verify chain <that file>` checks the chain offline. The
+[glossary](../glossary.md) says in a sentence or two what an intent, a grant, a dossier or a
+`local/demo` line is, and links the page that defines each.
 
 ## Connect Decionis
 
