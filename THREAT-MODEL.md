@@ -129,6 +129,8 @@ states as a requirement of every implementation. [`examples/infra-scale-demo`](.
 runs it; `pnpm examples:prove` runs it in CI; `agentsafe test` shows it as one table on any
 installed runtime. [docs/compromised-principal-test.md](./docs/compromised-principal-test.md) is
 the page to send: the three ways to run it in under a minute, and what each proves and does not.
+[The Compromised Principal Test v1](./spec/compromised-principal/v1/README.md) states the test
+without reference to this repository, so any boundary can run it and report a result.
 
 ## The Changed Conditions Test
 
