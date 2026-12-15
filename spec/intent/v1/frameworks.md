@@ -114,6 +114,11 @@ const captured = new IntentCapture().capture(proposal, {
 // captured.intentHash is what the authority is asked about and what the grant is bound to.
 ```
 
+These lines are what `governTool()` will package, one subpath per framework, so that a developer
+wraps a tool rather than writing them. That page is written ahead of the code:
+[govern an agent framework's tool call](../../../docs/frameworks/govern-tool.md) (a design, not
+yet exported; [ADR 0012](../../../docs/architecture/decisions/0012-govern-tool.md)).
+
 The target is the adapter's to name because the framework does not distinguish it from the
 other arguments; which argument identifies the resource is a property of the tool, not of the
 framework. The framework's call id is kept in the trusted context so the binding correlates with
