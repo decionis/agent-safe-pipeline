@@ -1,0 +1,124 @@
+# ADR 0013: `agentsafe mcp`, an MCP server in front of the agent's MCP servers
+
+Status: proposed, 2026-12-15. This is a design ahead of its implementation. Nothing named here
+ships yet. The [design page](../../authority/mcp-server.md) is written first, as the page a
+developer would read; the implementation follows it, and either changes it in the same pull
+request or keeps to it.
+
+## Problem
+
+MCP is how most agents reach tools, and the agent's configuration names the servers it connects
+to. [`McpGuard`](../../authority/mcp-interception.md) governs a tool only inside a server whose
+author imports it, which leaves out every MCP server the agent's owner did not write: a vendor's,
+an open-source one, one run by another team. For those, the owner today has no place to stand
+between the agent and the tool.
+
+AgentSafe is also absent from the places developers look for MCP tooling, the MCP registries and
+server lists, because it is not an MCP server. Listing it as one would be false until it is.
+
+## Existing implementation
+
+- `McpGuard`, `McpIntentBinder` and `McpToolExecutor` (`packages/agentsafe/src/adapters/mcp/`)
+  bind a `{ tool, arguments }` call to an intent, ask the authority, claim the grant, hold the
+  arguments to their digest and invoke the tool once. They depend on no MCP SDK.
+- `agent-safe.profile.mcp/1` describes consequential tools as data, with vectors.
+- The gateway (`agentsafe proxy`, `agentsafe host`) already admits a caller by credential, holds
+  an upstream credential the agent never sees, runs shadow and enforcement, refuses private
+  egress when hosted, and serves each hosted tenant on `{id}.decionisedge.com`.
+- `examples/mcp-tool-gate` is a stdio MCP server built on `McpGuard` with the MCP TypeScript SDK.
+
+## Options considered
+
+### What the server is
+
+1. **A governed copy of each tool, written per server.** Rejected. It is `McpGuard` again, and it
+   still needs the server's author.
+2. **A proxy: an MCP server to the agent, an MCP client to the real server.** **Chosen.** The
+   agent's code does not change, the upstream server does not change, and the profile is the only
+   new artefact. `McpGuard` is the decision step inside it; the upstream call is the tool's
+   `invoke`.
+
+### Where the hosted one lives
+
+1. **`agents.decionis.com/mcp` or `agents.decionis.ai/mcp`.** Rejected. The server relays tenant
+   traffic and upstream responses. Tenant traffic runs on its own registrable domain,
+   `decionisedge.com`, and not on `decionis.com` or `decionis.ai`, so that nothing a tenant's
+   upstream sends (a cookie, a page) can name a parent that reaches our own sites
+   ([what changes in a relayed response](../../install/hosted.md)).
+2. **`protocol.decionis.com/mcp`.** Rejected. That is the authority. Forwarding calls from the
+   service that decides them would join the two parties the design keeps apart: AgentSafe
+   decides nothing, and Decionis runs nothing.
+3. **`agents.decionisedge.com/mcp`.** Rejected. Every name under `decionisedge.com` is a tenant
+   id (`agents` is a valid one), and one shared origin for every tenant is what that domain
+   exists to prevent.
+4. **The tenant's own hostname, `{id}.decionisedge.com/mcp`.** **Chosen.** It is the gateway the
+   tenant already has, with its key, egress rule, rate limit, records and mode.
+
+### How it speaks MCP
+
+1. **The MCP TypeScript SDK.** Rejected for the runtime. The runtime ships as a single
+   executable with a small, audited dependency set, and the part of MCP the proxy needs
+   (JSON-RPC 2.0 over stdio and streamable HTTP, `initialize`, `tools/list`, `tools/call`,
+   `ping`, one notification) is small. The example keeps the SDK, which is where an SDK belongs.
+2. **An in-repo implementation of that part.** **Chosen**, with conformance vectors for each
+   message and a test against the SDK as a client and as a server, so the two cannot drift
+   unseen.
+
+### Tools nobody described
+
+1. **Forward them.** Rejected. A tool added to an upstream server would be an ungoverned path the
+   moment it appeared.
+2. **Hide and refuse them until a person sorts them** into the profile (governed) or `--read`
+   (forwarded without a decision). **Chosen.** `--discover` prints the skeleton to sort.
+
+## Decision
+
+1. **The command.** `agentsafe mcp --mode SHADOW|ENFORCEMENT --profile <file> [--read <tool>]...`
+   with the upstream server as `-- <command>` (a child process) or `--upstream <url>` (streamable
+   HTTP). The mode has no default, as for `governTool()`.
+2. **One upstream server per instance**, with one profile. An agent with three servers has three
+   entries.
+3. **Only tools.** The proxy advertises the `tools` capability and forwards `initialize`,
+   `tools/list`, `tools/call`, `ping` and `notifications/tools/list_changed`. Resources, prompts,
+   sampling and elicitation are later, each with its own decision about what in it is
+   consequential.
+4. **Outcomes.** A refused, escalated or lost call returns a tool result with `isError: true` and
+   the same `verdict`, `executed`, `retry` and `reason` fields `governTool()` returns.
+5. **Identity.** Actor and tenant come from the command line on stdio, and from the caller's
+   credential on a gateway. The hosted gateway takes `AgentSafe-Tenant-Key` as a configured
+   header; OAuth for hosted MCP clients, through the Decionis authorization server, is a later
+   step with its own ADR.
+6. **Credentials.** The upstream server's credential is AgentSafe's, from its environment or a
+   mounted file, and never the agent's. Hosted, it follows the hosted rules: forwarded in shadow,
+   held by the gateway in enforcement.
+7. **Listing.** The official MCP registry as `com.decionis/agentsafe`, the npm package with the
+   stdio transport. The hosted form is listed where a listing can carry a per-tenant address.
+
+## Delivery
+
+Each step is one pull request, built to this page:
+
+1. This design and ADR.
+2. stdio in front, a child process behind, shadow and enforcement, `--read`, `--discover`, the
+   protocol vectors and the SDK interoperability test.
+3. Streamable HTTP behind (`--upstream`) and in front (`/mcp` on `agentsafe proxy`).
+4. Hosted: `/mcp` on `agentsafe host`, the tenant registry naming an upstream MCP URL, and
+   onboarding in `Tenant.py` (Decionis).
+5. The registry entry, the listings, and the page marked shipped.
+
+## Consequences
+
+- A developer governs an MCP server they did not write by changing one entry in the agent's MCP
+  configuration, plus a profile.
+- AgentSafe becomes an MCP server, so `docs/authority/mcp-interception.md` stops saying it is
+  not one, when step 2 ships.
+- The runtime carries a second protocol implementation to keep current with MCP's revisions. The
+  vectors and the SDK test are what keep it honest.
+- Nothing here phones home.
+
+## What this does not do
+
+- It does not govern a server the agent can also reach directly. `agentsafe probe-containment`
+  remains the check.
+- It does not inspect prompts, tool descriptions or results.
+- It does not replace MCP authentication; it holds the upstream credential so the agent does not.
