@@ -24,6 +24,11 @@ Decision intelligence determines what an AI wants to do. Execution authority det
 it is permitted to happen. The boundary in this repository binds the second to the exact action,
 never to the identity that proposed it, and the test is what that binding is measured by.
 
+The test itself is [The Compromised Principal Test v1](../spec/compromised-principal/v1/README.md):
+eight cases any gateway, product or in-house boundary can run, what passing and failing each one
+means, and what a result has to state. It names no product. This page is how to run it with
+AgentSafe, which is one implementation that passes it.
+
 ## Run it
 
 Three ways, from cheapest to most complete. Nothing real is called by any of them.

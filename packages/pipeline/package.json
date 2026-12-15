@@ -63,6 +63,18 @@
     "./testing": {
       "types": "./dist/testing/Index.d.ts",
       "import": "./dist/testing/Index.js"
+    },
+    "./vercel": {
+      "types": "./dist/vercel/Index.d.ts",
+      "import": "./dist/vercel/Index.js"
+    },
+    "./openai": {
+      "types": "./dist/openai/Index.d.ts",
+      "import": "./dist/openai/Index.js"
+    },
+    "./langchain": {
+      "types": "./dist/langchain/Index.d.ts",
+      "import": "./dist/langchain/Index.js"
     }
   },
   "engines": {
