@@ -30,7 +30,8 @@ AgentSafe is the runtime that installs: `@decionis/agentsafe`, one executable, i
 - CLI, configuration, environment and telemetry references: https://github.com/decionis/agent-safe-pipeline/blob/master/docs/reference/cli.md, https://github.com/decionis/agent-safe-pipeline/blob/master/docs/reference/config.md, https://github.com/decionis/agent-safe-pipeline/blob/master/docs/reference/environment.md, https://github.com/decionis/agent-safe-pipeline/blob/master/docs/reference/telemetry.md
 - Distribution discovery and ADR 0001 (what existed, what was reused, why the gateway is a second ingress and not a second implementation): https://github.com/decionis/agent-safe-pipeline/blob/master/docs/architecture/distribution-discovery.md
 - Evaluation path (which artefact, who owns which control, what each piece of evidence establishes): https://github.com/decionis/agent-safe-pipeline/blob/master/EVALUATION-PATH.md
-- Onboarding (the adopter's journey, walked for AI agent, commerce, banking, proof of human, and autonomous workflows): https://github.com/decionis/agent-safe-pipeline/blob/master/ONBOARDING.md
+- Onboarding (the adopter's journey, walked for AI agent, commerce, banking, proof of human, autonomous workflows and infrastructure): https://github.com/decionis/agent-safe-pipeline/blob/master/ONBOARDING.md
+- Glossary (the words a newcomer meets in the README, the quickstart, ONBOARDING and the CLI's output, in plain terms, each linked to the page that defines it): https://github.com/decionis/agent-safe-pipeline/blob/master/docs/glossary.md
 - Contributor guide: https://github.com/decionis/agent-safe-pipeline/blob/master/CONTRIBUTING.md
 - Architecture: https://github.com/decionis/agent-safe-pipeline/blob/master/ARCHITECTURE.md
 - Threat model: https://github.com/decionis/agent-safe-pipeline/blob/master/THREAT-MODEL.md
