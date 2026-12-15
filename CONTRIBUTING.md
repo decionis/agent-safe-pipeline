@@ -17,7 +17,10 @@ assurance check for trust-boundary changes. On a pull request, CI runs it only f
 gate the change touches: the files Stryker mutates and everything they import, the tests that
 reach them and what those tests import, the workspace packages they use, the parts of the lockfile
 they resolve through, and the gate's own configuration (`scripts/MutationScope.mjs` says which and
-prints why). A push to master always runs the whole gate.
+prints why). A push to master always runs the whole gate. The macOS legs of the Runtime and Govern packaging
+jobs are scoped the same way, by path: on a pull request that changes nothing a build reads, they
+skip the build instead of waiting for one of the few macOS runners (`scripts/PlatformScope.mjs`
+lists the inputs). Linux and Windows legs, pushes and releases always build.
 
 Security-boundary changes must include negative tests and document their fail-open/fail-closed behavior. Cross-repository contract changes must update the Decionis OpenAPI, SDK types, contract tests, and discovery inventory in the same release train.
 

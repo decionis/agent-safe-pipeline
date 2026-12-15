@@ -245,7 +245,7 @@ function lockfileChanges(root) {
 }
 
 /** The pull request's changed paths: the merge commit against its base. */
-function changedPaths(root) {
+export function changedPaths(root) {
   const diff = git(root, ["diff", "--name-only", "--no-renames", "HEAD^1", "HEAD"]);
   return diff === null ? [] : diff.split("\n").filter((line) => line.length > 0);
 }
