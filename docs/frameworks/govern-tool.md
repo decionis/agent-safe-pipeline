@@ -1,10 +1,10 @@
 # Govern an agent framework's tool call
 
-> **Design page, written ahead of the code.** Nothing on this page is exported yet. It is the page
-> a developer would read once `governTool()` ships, written first so the design can be read,
-> argued with and changed before it is built. [ADR 0012](../architecture/decisions/0012-govern-tool.md)
-> records the decisions behind it. Until the implementation lands, the
-> [framework coverage](../../spec/intent/v1/frameworks.md) adapter is the way to do this by hand.
+> **On master; it ships in the next release of `@decionis/agent-safe-pipeline` after 0.6.1.** This
+> page was written before the code, and the code was built to it. Where the build differs, this
+> page now says what was built; [ADR 0012](../architecture/decisions/0012-govern-tool.md) records
+> the decisions and the differences. [`examples/govern-tool-demo`](../../examples/govern-tool-demo)
+> runs every outcome below offline, in each framework's shape.
 
 `governTool()` wraps one consequential tool in the Vercel AI SDK, the OpenAI Agents SDK or
 LangChain. The model still chooses the tool and builds the arguments. What changes is the step
@@ -159,7 +159,10 @@ It is your code's, and the model cannot write it.
 
 1. **Validate.** The tool's own schema checks the arguments, read through the Standard Schema
    interface that Zod 4, Valibot and ArkType implement. An argument the schema dropped is a
-   refusal, not a silent omission. A dropped argument is one the authority never saw.
+   refusal, not a silent omission. A dropped argument is one the authority never saw. Under
+   `/openai` and `/langchain` the wrapper sees what the model sent and checks for one; the Vercel
+   AI SDK hands `execute` only the input it already parsed, so under `/vercel` that check cannot
+   run, and the schema's own strictness is what keeps an argument from being dropped unseen.
 2. **Fill the target.** `shop:order:{orderId}` becomes `shop:order:1001`. A template that names an
    argument the call did not carry is a refusal, never a guess.
 3. **Capture.** The arguments are frozen and hashed whole into an `agent-safe.intent/1` binding
@@ -176,6 +179,14 @@ it what it would have decided. No grant is issued and no call is held or refused
 goes to `onObservation` and to the audit recorder, if you gave one. Run in shadow against real
 traffic until the observations are what you expect, then change the one word. The mode has no
 default, because a default in either direction would surprise someone.
+
+Three things shadow does not do. A call that cannot become an intent (its arguments refused, its
+target or context unresolved) still runs, and nothing is recorded for it, because there was no
+intent to observe. With the executor placement the observation goes to `onObservation` only, not
+to the audit recorder, since the executor keeps its own. And a governor in `SHADOW` in front of an
+executor running in enforcement cannot stop the executor: the executor decides and runs as it is
+configured, and the observation comes back marked `GOVERNOR_MODE_MISMATCH`. Run both in the same
+mode.
 
 ### Two placements
 
@@ -238,12 +249,24 @@ interface ToolGovernorOptions<TContext> {
 }
 ```
 
-Construction throws when:
+The governor it returns exposes `mode` and `placement` (`"inProcess"` or `"executor"`).
 
-- `mode` is missing;
+Construction throws, with the code as the message, when:
+
+- `mode` is missing or not one of the two (`TOOL_GOVERNOR_MODE_REQUIRED`);
+- the placement is not exactly one of `inProcess` and `executor`
+  (`TOOL_GOVERNOR_PLACEMENT_INVALID`);
+- an `inProcess` tenant or actor is neither a value nor a function
+  (`TOOL_GOVERNOR_CONTEXT_INVALID`);
 - an `inProcess` authority is an enforcement authority in `SHADOW`
   (`SHADOW_AUTHORITY_MUST_BE_OBSERVATIONAL`);
-- an `executor` URL is plaintext and not loopback.
+- an `executor` URL does not parse (`TOOL_EXECUTOR_URL_INVALID`), or is plaintext and not loopback
+  (`TOOL_EXECUTOR_URL_MUST_USE_HTTPS`);
+- `onRefusal` is neither `"result"` nor `"throw"` (`TOOL_GOVERNOR_REFUSAL_INVALID`).
+
+`governTool` throws when the governance is incomplete (`TOOL_GOVERNANCE_INVALID`) or the schema
+does not implement Standard Schema (`TOOL_SCHEMA_NOT_STANDARD`, which is also what a `/langchain`
+tool without `governance.schema` gets).
 
 ### `governTool(definition, governance)`
 
@@ -278,15 +301,18 @@ reuses the id must not.
 
 ### Outcomes
 
-| What happened                             | The tool returns                                          | `retry`          |
-| ----------------------------------------- | --------------------------------------------------------- | ---------------- |
-| `ALLOW`, the grant claimed, `execute` ran | `execute`'s own result, unchanged                         | n/a              |
-| `ESCALATE`                                | `{ agentsafe: { verdict: "ESCALATE", executed: false } }` | `after-approval` |
-| `BLOCK`                                   | `{ agentsafe: { verdict: "BLOCK", executed: false } }`    | `never`          |
-| Refused before the authority was asked    | `verdict: null`, `executed: false`                        | `never`          |
-| The authority could not be reached        | `verdict: null`, `executed: false`                        | `later`          |
-| Dispatched, the outcome was lost          | `verdict: "ALLOW"`, `executed: null`                      | `reconcile`      |
-| `SHADOW`, any verdict                     | `execute`'s own result, unchanged                         | n/a              |
+| What happened                             | The tool returns                                          | `retry`                        |
+| ----------------------------------------- | --------------------------------------------------------- | ------------------------------ |
+| `ALLOW`, the grant claimed, `execute` ran | `execute`'s own result, unchanged                         | n/a                            |
+| `ESCALATE`                                | `{ agentsafe: { verdict: "ESCALATE", executed: false } }` | `after-approval`               |
+| `BLOCK`                                   | `{ agentsafe: { verdict: "BLOCK", executed: false } }`    | `never`                        |
+| Refused before the authority was asked    | `verdict: null`, `executed: false`                        | `never`                        |
+| The authority could not be reached        | `verdict: null`, `executed: false`                        | `later`                        |
+| `ALLOW`, the provider refused the attempt | `verdict: "ALLOW"`, `executed: false`                     | `never`                        |
+| Dispatched, the outcome was lost          | `verdict: "ALLOW"`, `executed: null`                      | `reconcile`                    |
+| The executor's answer was lost            | `verdict: null`, `executed: null`                         | `reconcile`                    |
+| The executor refused the request          | `verdict: null`, `executed: false`                        | `later` on `503`, else `never` |
+| `SHADOW`, any verdict                     | `execute`'s own result, unchanged                         | n/a                            |
 
 `executed: null` means the call may have taken effect. Running it again would be a second attempt
 at an effect that may already exist. Reconcile through the provider's idempotency instead
@@ -298,18 +324,22 @@ first and last throws a `GovernedToolRefusal` that carries the same object.
 The wrapper's own codes are below. Every other `reason` is the authority's or the executor's,
 passed through unchanged.
 
-| `reason`                  | Meaning                                                                |
-| ------------------------- | ---------------------------------------------------------------------- |
-| `TOOL_ARGUMENTS_INVALID`  | The schema refused the arguments, or dropped one the model sent        |
-| `TOOL_TARGET_UNRESOLVED`  | The target template names an argument the call did not carry           |
-| `TOOL_CONTEXT_UNRESOLVED` | The tenant or actor function threw, or returned nothing                |
-| `TOOL_ARGUMENTS_MISMATCH` | The arguments' digest changed between the decision and the dispatch    |
-| `GOVERNOR_MODE_MISMATCH`  | The executor answered in a mode other than the governor's; nothing ran |
+| `reason`                    | Meaning                                                                                         |
+| --------------------------- | ----------------------------------------------------------------------------------------------- |
+| `TOOL_ARGUMENTS_INVALID`    | The schema refused the arguments, dropped one the model sent, or they were too large to capture |
+| `TOOL_TARGET_UNRESOLVED`    | The target template names an argument the call did not carry                                    |
+| `TOOL_CONTEXT_UNRESOLVED`   | The tenant, actor or `idempotencyKey` function threw, or returned nothing usable                |
+| `TOOL_ARGUMENTS_MISMATCH`   | The arguments' digest changed between the decision and the dispatch                             |
+| `GOVERNOR_MODE_MISMATCH`    | The executor answered in a mode other than the governor's; nothing ran                          |
+| `AUTHORITY_UNAVAILABLE`     | The authority could not be asked; nothing ran                                                   |
+| `EXECUTOR_UNAVAILABLE`      | The executor could not be reached                                                               |
+| `EXECUTOR_RESPONSE_INVALID` | The executor answered with something that is not its response shape                             |
+| `EXECUTOR_HTTP_<status>`    | The executor answered with that HTTP status                                                     |
 
 ## Troubleshooting
 
 **Every call comes back `TOOL_ARGUMENTS_INVALID`.** A Zod object strips keys it does not name,
-and the wrapper refuses a call whose arguments lost one. The model is sending an argument your
+and under `/openai` and `/langchain` the wrapper refuses a call whose arguments lost one. The model is sending an argument your
 schema does not describe. Describe it, or make the schema `.strict()` so the framework rejects the
 call before it reaches the wrapper. Either way the authority never decides on arguments it did not
 see.
@@ -342,10 +372,10 @@ tool still ran.
 tool.
 
 **The types stop lining up after a framework upgrade.** The subpaths declare only the structural
-shape they read, and do not import the framework. The versions they are checked against will be
-listed here when they ship. Until then, the shapes above are the ones in the
-[framework coverage vectors](../../conformance/frameworks), read on 2026-09-19. A mismatch is a
-correction to report as an issue.
+shape they read, and do not import the framework, so no framework version is pinned. The shapes
+are the ones in the [framework coverage vectors](../../conformance/frameworks), read from each
+framework's documentation and source on 2026-09-19, and the tests drive the subpaths with those
+vectors. A mismatch with a current release is a correction to report as an issue.
 
 ## What this does not do
 

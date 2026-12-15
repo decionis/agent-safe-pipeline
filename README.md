@@ -222,6 +222,12 @@ const decision = await gate.evaluate(captured);
 const result = await executor.run(captured, decision);
 ```
 
+If your agent already runs on the Vercel AI SDK, the OpenAI Agents SDK or LangChain, wrap each
+consequential tool in `governTool()` from the `/vercel`, `/openai` or `/langchain` subpath instead:
+one line per tool, and the framework stays yours. The
+[`governTool()` guide](./docs/frameworks/govern-tool.md) has the outcomes and placements; it is on
+master and ships in the next pipeline release after 0.6.1.
+
 The executor accepts a captured intent and a decision, never an arbitrary callback from the agent.
 A sealed `ActionRegistry` maps action names to trusted handlers and validates parameters before it
 consumes a single-use grant. The demos use a fixture authority that refuses to run under
