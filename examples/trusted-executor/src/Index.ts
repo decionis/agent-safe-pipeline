@@ -1679,9 +1679,21 @@ process.exitCode = failures === 0 ? 0 : 1;
 // the signed Decision Dossier it left. Nothing is executed and no grant is
 // claimed; a provisional key evaluates in shadow only.
 heading("Hosted: the same executor, in shadow, against Decionis");
-const hosted = await resolveHostedCredentials({
-  source: { repo: "decionis/agent-safe-pipeline", example: "trusted-executor", surface: "github" },
-});
+// Hosted calls from this example name it, so Decionis does not count a run of the example as an
+// adopter's first action on their own system. A copy of this template is an adopter's executor:
+// once its package.json names another package, its calls say only which repository it came from.
+const EXAMPLE_PACKAGE = "@decionis/agent-safe-example-trusted-executor";
+const packageName: unknown = (
+  JSON.parse(readFileSync(new URL("../package.json", import.meta.url), "utf8")) as {
+    name?: unknown;
+  }
+).name;
+const HOSTED_SOURCE = {
+  repo: "decionis/agent-safe-pipeline",
+  surface: "github",
+  ...(packageName === EXAMPLE_PACKAGE ? { example: "trusted-executor" } : {}),
+};
+const hosted = await resolveHostedCredentials({ source: HOSTED_SOURCE });
 if (hosted === null) {
   out("    hint: DECIONIS_HOSTED=1 runs this leg for real; no account, no card, one variable");
 } else {
@@ -1709,11 +1721,7 @@ if (hosted === null) {
         tenantId: hosted.credentials.tenantId,
         dossierId,
         allowInsecureLoopback: insecure,
-        source: {
-          repo: "decionis/agent-safe-pipeline",
-          example: "trusted-executor",
-          surface: "github",
-        },
+        source: HOSTED_SOURCE,
       });
       printSignedDossier(summary, {
         out: { write: (chunk: string) => process.stdout.write(`    ${chunk}`) },
