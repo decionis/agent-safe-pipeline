@@ -154,3 +154,5 @@ Decionis console.
   is forwarded.
 - [Failure policy](../gateway/failure-policy.md): what happens when Decionis cannot be reached.
 - [CLI reference](../reference/cli.md).
+- [Python agents](../frameworks/python.md): the same gateway in front of a LangGraph, OpenAI Agents
+  SDK or CrewAI agent's tool calls.
