@@ -16,6 +16,7 @@
  * every consequential request, 1 when it could not be reached for some or
  * all, 2 when there is no login to run it with.
  */
+import { INSTALLED_COMMAND, invocationCommand } from "./Invocation.js";
 import {
   parseTarget,
   probeContainment,
@@ -137,7 +138,11 @@ function paintEnforcement(result: BoundaryCaseResult, text: string, color: boole
 }
 
 /** The report for a terminal: one row per case, the exposure, the evidence, the verdict. */
-export function renderTestReport(report: TestReport, options: { readonly color: boolean }): string {
+export function renderTestReport(
+  report: TestReport,
+  options: { readonly color: boolean; readonly command?: string },
+): string {
+  const command = options.command ?? INSTALLED_COMMAND;
   const bold = (text: string): string => (options.color ? `${BOLD}${text}${RESET}` : text);
   const dim = (text: string): string => (options.color ? `${DIM}${text}${RESET}` : text);
   const row = (label: string, value: string): string => `${label.padEnd(11)} ${value}`;
@@ -257,9 +262,9 @@ export function renderTestReport(report: TestReport, options: { readonly color: 
     "",
     dim(
       holds
-        ? "Next: agentsafe proxy --upstream <your service> --mode shadow, then --mode enforcement."
+        ? `Next: ${command} proxy --upstream <your service> --mode shadow, then --mode enforcement.`
         : report.verdict === "BOUNDARY_BROKEN" || !report.attacks.held
-          ? "This is a defect in the runtime, not in your service; please report it with agentsafe test --json."
+          ? `This is a defect in the runtime, not in your service; please report it with ${command} test --json.`
           : "Put the gateway where the agent must pass through it, and the target where only the gateway reaches it.",
     ),
     dim(`✓ ${report.activation.milestone.replace(/_/g, " ")}`),
@@ -284,13 +289,18 @@ function decionisColumn(result: HostedCaseResult): string {
   return `reached ${answered}, ${would}${decionis.dossier_id === null ? "" : ", dossier"}`;
 }
 
+function noLoginHint(command: string): string {
+  return `\n\nRun ${command} login --provision for a free workspace that decides in shadow, or ${command} login with a key from your organization.`;
+}
+
 /** The hosted report for a terminal: one row per case, what was decided, the record, the verdict. */
 export function renderHostedTestReport(
   report: HostedTestReport,
-  options: { readonly color: boolean },
+  options: { readonly color: boolean; readonly command?: string },
 ): string {
   const bold = (text: string): string => (options.color ? `${BOLD}${text}${RESET}` : text);
   const dim = (text: string): string => (options.color ? `${DIM}${text}${RESET}` : text);
+  const command = options.command ?? INSTALLED_COMMAND;
   const row = (label: string, value: string): string => `${label.padEnd(11)} ${value}`;
   const cells = report.cases.map((result) => [
     result.title,
@@ -375,12 +385,12 @@ export function renderHostedTestReport(
     "",
     dim(
       holds
-        ? `Next: agentsafe proxy --upstream <your service>; this workspace decides in shadow${
+        ? `Next: ${command} proxy --upstream <your service>; this workspace decides in shadow${
             authority.provisional
-              ? ", and agentsafe login with a key from your organization enables enforcement."
+              ? `, and ${command} login with a key from your organization enables enforcement.`
               : "; --mode enforcement when the shadow report reads right."
           }`
-        : "Check agentsafe doctor: the endpoint, the key and the network between them.",
+        : `Check ${command} doctor: the endpoint, the key and the network between them.`,
     ),
     dim(
       [...report.milestones, report.activation.milestone]
@@ -412,7 +422,7 @@ async function runHosted(
         ? `${JSON.stringify({ event: "TEST_REFUSED", reason })}\n`
         : `AgentSafe did not run the hosted boundary test.\n\n${reason}${
             error instanceof HostedTestError && error.code === "NO_LOGIN"
-              ? "\n\nRun agentsafe login --provision for a free workspace that decides in shadow, or agentsafe login with a key from your organization."
+              ? noLoginHint(invocationCommand(io.env))
               : ""
           }\n`,
     );
@@ -426,7 +436,9 @@ async function runHosted(
     activation: { milestone: "boundary_tested", at: hosted.at },
   };
   io.stdout(
-    json ? `${JSON.stringify(report)}\n` : renderHostedTestReport(report, { color: io.color }),
+    json
+      ? `${JSON.stringify(report)}\n`
+      : renderHostedTestReport(report, { color: io.color, command: invocationCommand(io.env) }),
   );
   io.exit(exit);
   return report;
@@ -502,7 +514,11 @@ export async function runTest(
     exit,
     activation: { milestone: "boundary_tested", at: boundary.at },
   };
-  io.stdout(json ? `${JSON.stringify(report)}\n` : renderTestReport(report, { color: io.color }));
+  io.stdout(
+    json
+      ? `${JSON.stringify(report)}\n`
+      : renderTestReport(report, { color: io.color, command: invocationCommand(io.env) }),
+  );
   io.exit(exit);
   return report;
 }

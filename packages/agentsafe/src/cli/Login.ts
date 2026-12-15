@@ -2,6 +2,7 @@ import { ProvisionError, provisionWorkspace } from "@decionis/agent-safe-pipelin
 import { z } from "zod";
 import { DEFAULT_AUTHORITY_ENDPOINT } from "../gateway/GatewayConfig.js";
 import { processSurface } from "../gateway/InstallSurface.js";
+import { invocationCommand } from "./Invocation.js";
 import { packageVersion } from "../Version.js";
 import { optionValue, parseArguments, ArgumentError, type ParsedArguments } from "./Arguments.js";
 import type { CliProcess } from "./CliProcess.js";
@@ -86,7 +87,7 @@ export async function runLogin(
       `Organization ${tenant === "" ? "not set; export DECIONIS_TENANT_ID" : tenant}`,
       "",
       "DECIONIS_API_KEY in the environment takes precedence over this login.",
-      "Next: agentsafe doctor",
+      `Next: ${invocationCommand(io.env)} doctor`,
       "",
     ].join("\n"),
   );
@@ -172,9 +173,9 @@ async function provision(
       "",
       "It decides in shadow: every consequential request is forwarded unchanged, and the verdict",
       "Decionis would have given is recorded and reported. Enforcement needs a key from your",
-      "organization: agentsafe login.",
+      `organization: ${invocationCommand(io.env)} login.`,
       ...(typeof note === "string" && note.length <= 500 ? [`Claim it: ${note}`] : []),
-      "Next: agentsafe doctor",
+      `Next: ${invocationCommand(io.env)} doctor`,
       "",
     ].join("\n"),
   );
