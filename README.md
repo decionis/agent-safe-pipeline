@@ -9,19 +9,24 @@
 
 **Authorize every agent action before it commits.**
 
-AgentSafe is an open-source gateway that sits between your AI agents, workflows or pipelines and
-the APIs they call. For each consequential request (a payment, a refund, a price change, a
-deployment, any other API call), it asks [Decionis](https://decionis.com) for a decision and does
-exactly what the decision says:
+You want your agents to call real APIs: refund the order, scale the service, ship the deploy. You
+don't want to build, and then defend to an auditor, the per-action authorization, the human
+approval and the evidence that letting them do it requires. AgentSafe does that part. All you do
+is point the agent's writes at `agentsafe proxy` instead of at the API.
+
+AgentSafe is an open-source gateway between your agents, workflows or pipelines and the APIs they
+call. For each consequential request (a payment, a refund, a price change, a deployment, any
+other write), it asks [Decionis](https://decionis.com) for a decision and does exactly what the
+decision says:
 
 - `ALLOW`: forwards the exact request once, on a single-use grant.
 - `ESCALATE`: holds it until a verified person approves that exact action.
 - `BLOCK`: refuses it. Nothing reaches the target.
 
-Every outcome leaves chained evidence. AgentSafe decides nothing itself. It is the open-source
-runtime for Decionis Control: Decionis decides under the organization's Direction Contract, the
-signed agreement between a person, an agent and live policy, and AgentSafe enforces that decision
-where the action runs.
+Agents act, but the organization they act for answers for what they commit. So AgentSafe, the
+open-source runtime for Decionis Control, decides nothing itself: Decionis decides under that
+organization's policy, and AgentSafe enforces the decision where the action runs and leaves
+chained evidence of every outcome.
 
 It binds authority to the exact action, not to the identity that proposed it. The realistic
 adversary is not a forged credential but a valid one: a real agent with a current credential
@@ -161,7 +166,8 @@ Agent / Application / Tool
 | `AUTHORITY_UNAVAILABLE` | Decionis could not be asked; fail-closed refuses, fail-open forwards ungoverned and records it | `503` with `Retry-After`, never a `BLOCK`                                                         |
 | `SHADOW`                | Forwarded unchanged while Decionis recorded what it would have decided                         | The upstream's response, `agentsafe-mode: SHADOW`                                                 |
 
-AgentSafe is not a second policy engine. It owns interception, intent normalization, enforcement,
+Decionis decides under the organization's Direction Contract, the signed agreement between a
+person, an agent and live policy. AgentSafe is not a second policy engine. It owns interception, intent normalization, enforcement,
 claim-before-forward, effect evidence, finalization and fail-safe behavior. Decionis owns policy
 evaluation and versioning, `ExecutionBinding` semantics, Presence verification and Decision
 Dossiers. The local demo authority is a loopback double of the Decionis routes and is refused in
@@ -294,6 +300,9 @@ dossier identifier is an audit reference, never an execution credential; see
 | Executor evidence bundle (`agent-safe.evidence-bundle/1`) | What one executor process can say about an incident: both hash-chained streams as it still held them, the open attempts, the posture by check, the chain heads, a configuration digest, and every file's own digest                                                                                                                                                                                                                             | Origin, unless a signature over the manifest verifies against a key the reader brought; completeness, since it carries a bounded window and says how many lines it dropped; and it holds no parameter, no provider body, no secret and no digest of one |
 
 ### Verify Decision Dossiers
+
+A dossier is checked against published keys, with no Decionis account, so the counterparty, an
+auditor or an insurer can confirm a decision without trusting the party that made it.
 
 The [`dossiers/`](./dossiers/) corpus holds synthetic `ALLOW`, `BLOCK` and `ESCALATE` proof
 bundles. Its signing key is published on purpose so anyone can regenerate the corpus; it is not a
