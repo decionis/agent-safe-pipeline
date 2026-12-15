@@ -82,6 +82,7 @@ const EXPECTED_RUNTIME = [
   "GUARDRAIL_UNAVAILABLE_REASONS",
   "GovernedExecutionRunner",
   "GovernedPlanSchema",
+  "GovernedToolRefusal",
   "GuardrailSignalSchema",
   "GuardrailVerdictSchema",
   "HOSTED_HINT",
@@ -171,6 +172,7 @@ const EXPECTED_RUNTIME = [
   "createFixtureAuthorityPair",
   "createGate",
   "createHostedGate",
+  "createToolGovernor",
   "credentialsDirectory",
   "credentialsPath",
   "derivePlanStepFacts",
@@ -227,6 +229,17 @@ for (const name of [
   assert.ok(name in testing, `testing entry is missing ${name}`);
 }
 console.log("Testing entry exports present.");
+
+// --- 1c. The framework tool entries ship with the tarball ---
+for (const entry of ["vercel", "openai", "langchain"]) {
+  const framework = await import(`@decionis/agent-safe-pipeline/${entry}`);
+  assert.strictEqual(
+    typeof framework.governTool,
+    "function",
+    `${entry} entry is missing governTool`,
+  );
+}
+console.log("Framework tool entries present.");
 
 // --- 2. ALLOW path: capture with valid binding ---
 const { CanonicalIntentHasher } = mod;
