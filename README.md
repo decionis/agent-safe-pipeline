@@ -31,10 +31,13 @@ states that failure as a test, and the boundary passes it on every pull request.
 ## Quickstart
 
 ```bash
-brew tap decionis/agent-safe https://github.com/decionis/agent-safe-pipeline && brew trust decionis/agent-safe && brew install agentsafe
-
-agentsafe test
+npx @decionis/agentsafe test
 ```
+
+Nothing is installed; it needs Node.js 22.14 or later. To keep the command, install it
+(`brew tap decionis/agent-safe https://github.com/decionis/agent-safe-pipeline && brew trust decionis/agent-safe && brew install agentsafe`,
+or another way under [Install](#install)); with `npx`, write `npx @decionis/agentsafe` wherever
+this page says `agentsafe`.
 
 `agentsafe test` sends the same consequential requests three ways to a synthetic target that
 records what reaches it: directly, through the gateway in shadow, and through the gateway in
@@ -86,11 +89,12 @@ the whole path and the [CLI reference](./docs/reference/cli.md) lists every comm
 
 ## Install
 
-One runtime, five ways to run it. The release workflow builds and smoke-tests each from the same
+One runtime, six ways to run it. The release workflow builds and smoke-tests each from the same
 code; authority, binding, claim and finalization behave the same in all of them.
 
 | Where       | How                                                                                                                                                                                        | Page                                       |
 | ----------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ------------------------------------------ |
+| Node.js     | `npx @decionis/agentsafe <command>` with nothing installed, or `npm install -g @decionis/agentsafe`; Node.js 22.14 or later                                                                | [Quickstart](./docs/quickstart/README.md)  |
 | macOS       | `brew tap decionis/agent-safe https://github.com/decionis/agent-safe-pipeline && brew trust decionis/agent-safe && brew install agentsafe`                                                 | [macOS](./docs/install/macos.md)           |
 | Linux       | `curl -fsSL https://raw.githubusercontent.com/decionis/agent-safe-pipeline/master/packaging/install.sh \| sh`, or the `.deb` / `.rpm` with a hardened systemd unit                         | [Linux](./docs/install/linux.md)           |
 | Docker      | `ghcr.io/decionis/agentsafe:<version>`, the same digest as `docker.io/decionis/agentsafe:<version>`; distroless, non-root, two architectures                                               | [Docker](./docs/install/docker.md)         |

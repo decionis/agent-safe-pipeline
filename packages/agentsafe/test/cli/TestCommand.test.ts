@@ -253,6 +253,12 @@ describe("agentsafe test", () => {
     expect(colored).toContain(`${ESC}[32m`);
     expect(colored).toContain(`${ESC}[33m`);
     expect(colored).toContain(`${ESC}[2m`);
+    expect(
+      renderTestReport(
+        { ...holding, containment: null, attacks: attacksHeld, exit: 0, activation: tested },
+        { color: false, command: "npx @decionis/agentsafe" },
+      ),
+    ).toContain("Next: npx @decionis/agentsafe proxy --upstream <your service> --mode shadow");
     const through = renderTestReport(
       {
         ...holding,

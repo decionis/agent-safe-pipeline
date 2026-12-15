@@ -11,6 +11,7 @@ import {
 import { optionPort, optionValue, parseArguments, ArgumentError } from "./Arguments.js";
 import type { CliProcess } from "./CliProcess.js";
 import { DEFAULT_CONFIG_FILE } from "./ConfigFile.js";
+import { invocationCommand } from "./Invocation.js";
 
 export const INIT_ARGUMENTS = {
   valued: ["upstream", "port", "mode", "config"],
@@ -169,7 +170,7 @@ export function runInit(io: CliProcess, argv: readonly string[]): InitReport | n
       `Mode         ${mode}`,
       "",
       "Next:",
-      `  agentsafe proxy --config ${target}`,
+      `  ${invocationCommand(io.env)} proxy --config ${target}`,
       `  curl -X POST http://127.0.0.1:${port}/payments -H 'content-type: application/json' -d '{"amount": 500}'`,
       "",
     ].join("\n"),
