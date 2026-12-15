@@ -85,3 +85,26 @@ export * from "./report/DecisionReport.js";
 export * from "./report/DossierReport.js";
 export * from "./report/HostedOutcome.js";
 export * from "./shadow/ShadowPipeline.js";
+export type {
+  StandardSchemaOutput,
+  StandardSchemaResult,
+  StandardSchemaV1,
+} from "./tool/StandardSchema.js";
+export {
+  createToolGovernor,
+  type ExecutorPlacement,
+  type InProcessPlacement,
+  type ToolCall,
+  type ToolGovernance,
+  type ToolGovernor,
+  type ToolGovernorMode,
+  type ToolGovernorOptions,
+  type ToolGovernorPlacement,
+} from "./tool/ToolGovernor.js";
+export {
+  GovernedToolRefusal,
+  type GovernedToolOutcome,
+  type GovernedToolReason,
+  type GovernedToolResult,
+  type GovernedToolRetry,
+} from "./tool/ToolOutcome.js";

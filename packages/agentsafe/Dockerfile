@@ -51,6 +51,7 @@ COPY examples/changed-conditions-demo/package.json ./examples/changed-conditions
 COPY examples/crm-outreach-demo/package.json ./examples/crm-outreach-demo/
 COPY examples/github-deploy-agent/package.json ./examples/github-deploy-agent/
 COPY examples/golden-adversarial-demo/package.json ./examples/golden-adversarial-demo/
+COPY examples/govern-tool-demo/package.json ./examples/govern-tool-demo/
 COPY examples/infra-scale-demo/package.json ./examples/infra-scale-demo/
 COPY examples/local-escalation/package.json ./examples/local-escalation/
 COPY examples/mcp-tool-gate/package.json ./examples/mcp-tool-gate/
