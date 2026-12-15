@@ -377,12 +377,13 @@ before integrating a real downstream API.
 ## Specifications and research
 
 - [Agent-Safe Intent v1](./spec/intent/v1/README.md) (`agent-safe.intent/1`): the binding, its canonical form and hash, a generated JSON Schema, and [framework coverage](./spec/intent/v1/frameworks.md) for OpenAI, the Vercel AI SDK and LangChain.
+- [The Compromised Principal Test v1](./spec/compromised-principal/v1/README.md) (`compromised-principal-test/1`): a valid principal with a valid credential to a permitted API proposes what nobody authorized; eight cases any boundary can run, read at the target, and what a result must state. Vendor-neutral; AgentSafe is one implementation that passes it.
 - [Decision Dossier v1](./spec/dossier/v1): the signed dossier format, written so anyone can build their own checker, with vectors in [`conformance/dossier/`](./conformance/dossier/).
 - [Banking Execution Authority Profile (BEAP)](https://banking.decionis.com) v1.0, mirrored under [`profiles/beap`](./profiles/beap/v1.0). It names `@decionis/agentsafe` as the reference Trusted Executor; [docs/beap-conformance.md](./docs/beap-conformance.md) lists the executor-side subset implemented here. The authority-side half (policy, grants, dossiers) is not in this repository.
 - Jejelowo, Festus. "The Execution Verifiability Gap: Why Model Governance Cannot Authorize Consequential Actions." Decionis Research, version 1.0, 21 August 2026. [Article](https://decionis.com/research/execution-verifiability-gap) · [PDF](https://decionis.com/research/execution-verifiability-gap-v1.0.pdf).
 
-Agent-Safe Intent and BEAP are profiles Decionis publishes and implements, not standards approved
-by any body.
+Agent-Safe Intent, the Compromised Principal Test and BEAP are published by Decionis, not
+standards approved by any body.
 
 ## Repository map
 
