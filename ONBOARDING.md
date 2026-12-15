@@ -1,6 +1,6 @@
 # Onboarding
 
-The adopter's journey through this repository, packaged once and walked five times. The shape is
+The adopter's journey through this repository, packaged once and walked six times. The shape is
 the same whatever the workflow: install, capture the first intent, get a verdict, resolve an
 approval, hold a grant, execute once, keep the outcome and its evidence. Each family below points
 at the example that already runs that journey and at the live property that owns the workflow.
@@ -34,7 +34,7 @@ executor speaks that domain through an adapter: the banking family implements th
 subset of the BEAP profile listed in
 [docs/beap-conformance.md](./docs/beap-conformance.md), which also says what is not claimed.
 
-## Five families
+## Six families
 
 Each row names the example that runs the journey for that family, the live property that owns the
 workflow, what a green run proves, and what it does not. Every property URL resolved on

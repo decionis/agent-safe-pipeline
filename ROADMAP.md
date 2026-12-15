@@ -1,6 +1,6 @@
 # Roadmap
 
-This roadmap is current as of 2026-09-22. It distinguishes work maintainers intend to deliver from
+This roadmap is current as of 2026-12-15. It distinguishes work maintainers intend to deliver from
 ideas that still require design or resourcing. It is not a promise of dates or hosted-service
 availability; priorities can change when security or compatibility work intervenes.
 
@@ -67,6 +67,36 @@ intercept`, the redirect as the `<version>-init` image, a Kubernetes Component a
   runtime metadata; `agentsafe test` now runs six attacks that need an authority before they can be
   attempted, rather than describing them
   ([tag v0.3.5](https://github.com/decionis/agent-safe-pipeline/releases/tag/v0.3.5)).
+- `v0.3.6` (runtime 0.3.0) added the hosted gateway mode, shadow only with operator-only status,
+  and an authenticated relay for hosted connectors; the open host for the Decionis edge evaluator,
+  with shared single use and signed usage reports; and a card purchase's grant held for the
+  issuer's authorization and resumed with a Presence attestation
+  ([tag v0.3.6](https://github.com/decionis/agent-safe-pipeline/releases/tag/v0.3.6)).
+- `v0.3.7` (runtime 0.4.0) routes a card hold to the cardholder's tap, keys holds by card and
+  merchant and shares them across replicas, and evaluates an authorization with no hold at the
+  commit boundary ([tag v0.3.7](https://github.com/decionis/agent-safe-pipeline/releases/tag/v0.3.7)).
+- `v0.3.8` (runtime 0.5.0) carries a producer's signed standing signal with a proposal
+  ([tag v0.3.8](https://github.com/decionis/agent-safe-pipeline/releases/tag/v0.3.8)).
+- `v0.4.0` (runtime 0.6.0) makes one execution contract: every native executor implements
+  `NativeExecutor` (`agent-safe.executors.native/1`) and runs through one runner with one
+  single-use permit, and the library calls the authority's REST resources for grants, claims,
+  receipts and reconciliations
+  ([tag v0.4.0](https://github.com/decionis/agent-safe-pipeline/releases/tag/v0.4.0)).
+- `v0.4.1` puts the policy projection, the policy path Decionis decides an intent under, inside the
+  intent hash ([tag v0.4.1](https://github.com/decionis/agent-safe-pipeline/releases/tag/v0.4.1)).
+- `v0.5.0` (runtime 0.7.0) lets an HTTP route select a published Decionis policy (`policyId`,
+  `policyVersion`), adds dedicated hosted enforcement, writes the action space as a document, and
+  adds the [Changed Conditions Test](./docs/changed-conditions-test.md), governed plans and
+  subject-bound sessions ([tag v0.5.0](https://github.com/decionis/agent-safe-pipeline/releases/tag/v0.5.0)).
+- `v0.6.0` (runtime 0.8.0, Govern 2.1.1) puts cumulative limits on the payments a gateway
+  forwards, previewed read-only in shadow and counted once on a retry; durable holds any replica
+  can resume; an acceptance run signed by the gateway it tested; the deployment fingerprint and
+  action-space drift; and the gateway's read of the target a profiled write names
+  ([tag v0.6.0](https://github.com/decionis/agent-safe-pipeline/releases/tag/v0.6.0)).
+- `v0.6.1` (runtime 0.9.0) adds a route that changes a vendor's bank details
+  (`actionType: VENDOR_BANK_CHANGE`), which moves no money but holds later payments to that vendor
+  under a Decionis cooling-off
+  ([tag v0.6.1](https://github.com/decionis/agent-safe-pipeline/releases/tag/v0.6.1)).
 
 See [GitHub Releases](https://github.com/decionis/agent-safe-pipeline/releases) and the
 [release-verification guide](./CONTRIBUTING.md#releases) for immutable artifacts and verification
@@ -128,13 +158,31 @@ The open issue tracker is the source of truth for scope, acceptance criteria, an
 leaves this section when it is released, rejected with rationale, or explicitly moved back to
 exploration.
 
+## Adoption gate
+
+New provider verifiers, new profiles and new install channels wait for an outside request. Until
+one arrives they stay in **Exploratory**, however small the work looks, because each one is a
+surface the maintainers then keep working for every release.
+
+- **What counts as a request.** An issue or a
+  [Discussion](https://github.com/decionis/agent-safe-pipeline/discussions) opened by someone
+  outside the maintainers ([GOVERNANCE.md](./GOVERNANCE.md)), or their comment on an existing one,
+  that names the verifier, profile or channel and the deployment they would use it in. One such
+  request is enough to move the item to **Committed next work**, linked to it.
+- **What does not count.** A maintainer's own idea, a reaction with no comment, download or traffic
+  numbers, or another project supporting the same thing.
+- **What is not gated.** Security and compatibility work on what already exists: fixing a
+  verifier, profile or channel, keeping one working when its platform changes (a runtime version,
+  a deprecated API, a registry's policy), and any channel a security fix has to ship through.
+
 ## Exploratory
 
 Exploratory items have no delivery commitment. They require protocol, threat-model, or ecosystem
 validation before maintainers accept an implementation plan.
 
 - Cross-language implementations of the canonical intent and execution-evidence contracts.
-- Additional provider adapters and deployment reference architectures.
+- Additional provider adapters and deployment reference architectures, under the
+  [adoption gate](#adoption-gate).
 - Decision-chain visualization and offline audit tooling beyond the current dossier verifier.
 - A future stable `1.0` compatibility contract after real integration feedback.
 

@@ -414,9 +414,11 @@ standards approved by any body.
 - [`ARCHITECTURE.md`](./ARCHITECTURE.md), [`THREAT-MODEL.md`](./THREAT-MODEL.md), [`SECURITY-EVIDENCE.md`](./SECURITY-EVIDENCE.md): trust boundary, abuse analysis and the control-to-evidence map with published gaps.
 - [`FIXTURE-PROVENANCE.md`](./FIXTURE-PROVENANCE.md), [`DEPENDENCY-LICENSES.md`](./DEPENDENCY-LICENSES.md), [`PUBLICATION-SIGNOFFS.md`](./PUBLICATION-SIGNOFFS.md): fixtures, licenses and the human decisions automation cannot make.
 
-New here? [ONBOARDING.md](./ONBOARDING.md) walks the adopter's path for five families (AI agent,
-commerce, banking, proof of human, autonomous workflows). Reviewing? [EVALUATION-PATH.md](./EVALUATION-PATH.md)
-says what to run in what order and what each piece of evidence establishes.
+New here? [ONBOARDING.md](./ONBOARDING.md) walks the adopter's path for six families (AI agent,
+commerce, banking, proof of human, autonomous workflows, infrastructure), and the
+[glossary](./docs/glossary.md) explains each term in a sentence or two and links the page that
+defines it. Reviewing? [EVALUATION-PATH.md](./EVALUATION-PATH.md) says what to run in what order
+and what each piece of evidence establishes.
 
 ## The Decionis CLI
 
