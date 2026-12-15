@@ -1,0 +1,16 @@
+{
+  "name": "@decionis/agent-safe-example-python",
+  "version": "0.1.0",
+  "private": true,
+  "description": "A Python agent's tool calls governed by agentsafe proxy: standard-library tools, the real gateway on loopback, and a target that counts what reached it.",
+  "license": "Apache-2.0",
+  "type": "module",
+  "scripts": {
+    "build": "node ../../scripts/CleanBuildOutput.mjs && tsc -p tsconfig.json",
+    "demo": "pnpm --filter @decionis/agent-safe-pipeline build && pnpm --filter @decionis/agentsafe build && pnpm build && node dist/Index.js",
+    "typecheck": "tsc -p tsconfig.json --noEmit"
+  },
+  "dependencies": {
+    "@decionis/agentsafe": "workspace:*"
+  }
+}

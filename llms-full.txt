@@ -113,6 +113,7 @@ The repository is canonical at https://github.com/decionis/agent-safe-pipeline; 
 - Example: examples/github-deploy-agent
 - Example: examples/procurement-agent
 - Example: examples/mcp-tool-gate
+- Example: examples/python
 - Example: examples/presence-live-approval
 - Example: examples/presence-managed-approval
 
