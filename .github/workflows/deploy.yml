@@ -68,7 +68,10 @@ jobs:
     # test), and a phase that added two files to the gate ran out of time. So
     # each package runs on its own, and agentsafe's list is split three ways
     # (scripts/MutationShard.mjs): every mutant is still run, against the same
-    # break threshold, in parallel.
+    # break threshold, in parallel. On a pull request each shard first asks
+    # scripts/MutationScope.mjs whether the change touches anything its
+    # package's gate depends on, and skips Stryker when it does not; a push to
+    # master always runs the whole gate.
     timeout-minutes: 30
     strategy:
       fail-fast: false
@@ -87,6 +90,8 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+          # The merge commit and its base, which is what the scope compares.
+          fetch-depth: 2
       - name: Install pnpm
         uses: pnpm/action-setup@ea17c68df8912ef543352723c149a84f56e3d413 # v6.1.0
         with:
@@ -99,9 +104,16 @@ jobs:
           node-version: 22.20.0
           cache: pnpm
           cache-dependency-path: pnpm-lock.yaml
+      - name: Decide whether this change touches the gate
+        id: scope
+        env:
+          DIRECTORY: ${{ matrix.directory }}
+        run: node scripts/MutationScope.mjs "$DIRECTORY"
       - name: Install dependencies without lifecycle scripts
+        if: steps.scope.outputs.run == 'true'
         run: pnpm install --frozen-lockfile --ignore-scripts
       - name: Mutation-test this shard of the trust-boundary files
+        if: steps.scope.outputs.run == 'true'
         env:
           DIRECTORY: ${{ matrix.directory }}
           SHARD: ${{ matrix.shard }}

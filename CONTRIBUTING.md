@@ -13,7 +13,11 @@ Installation activates the repository's `simple-git-hooks` pre-commit hook. It c
 `pnpm verify` includes the deterministic performance suite, the wire-contract harness in
 `tests/integration/contract` (also runnable alone with `pnpm test:contract`), and audits of the
 complete development toolchain at moderate severity. `pnpm mutation` remains a separate, required
-assurance check for trust-boundary changes.
+assurance check for trust-boundary changes. On a pull request, CI runs it only for a package whose
+gate the change touches: the files Stryker mutates and everything they import, the tests that
+reach them and what those tests import, the workspace packages they use, the parts of the lockfile
+they resolve through, and the gate's own configuration (`scripts/MutationScope.mjs` says which and
+prints why). A push to master always runs the whole gate.
 
 Security-boundary changes must include negative tests and document their fail-open/fail-closed behavior. Cross-repository contract changes must update the Decionis OpenAPI, SDK types, contract tests, and discovery inventory in the same release train.
 
