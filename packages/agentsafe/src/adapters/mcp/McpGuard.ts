@@ -4,13 +4,18 @@ import {
   SafeExecutor,
   type AuditRecorder,
   type AuthorizationVerifier,
+  type CapturedIntent,
   type DecisionAuthority,
   type ExecutionSignals,
   type DecisionGate,
+  type GovernedToolRetry,
   type IntentActor,
   type JsonObject,
   type McpToolProfile,
   type SafeExecutionResult,
+  type ShadowObservation,
+  type ShadowPipeline,
+  type ShadowProductionOutcome,
 } from "@decionis/agent-safe-pipeline";
 import { dispatchActionHandler } from "../DispatchActionHandler.js";
 import { jcsDigest } from "../JcsDigest.js";
@@ -107,6 +112,56 @@ export type McpOutcome<TResult = unknown> =
       readonly reason: "PROVIDER_OUTCOME_UNKNOWN";
     };
 
+/**
+ * A governed invocation that did not run, in the fields `governTool()` returns
+ * to a model: the verdict (null when no authority decided it), that nothing
+ * ran (`false`) or that nobody can say (`null`), why, and whether trying
+ * again can change the answer.
+ */
+export interface McpRefusalOutcome {
+  readonly verdict: "ALLOW" | "BLOCK" | "ESCALATE" | null;
+  readonly executed: false | null;
+  readonly reason: string;
+  readonly intentHash: string | null;
+  readonly dossierId: string | null;
+  readonly retry: GovernedToolRetry;
+}
+
+/** What `decide` comes to: the tool's result, once, or a refusal a model can read. */
+export type McpDecision<TResult = unknown> =
+  | {
+      readonly executed: true;
+      readonly verdict: "ALLOW";
+      readonly intentHash: string;
+      readonly dossierId: string | null;
+      readonly result: TResult;
+    }
+  | McpRefusalOutcome;
+
+/** What `observe` comes to in shadow: the tool's own outcome, and what would have been decided. */
+export type McpShadowRun<TResult = unknown> =
+  | {
+      /** Refused before an intent existed; the tool ran anyway, as shadow changes nothing. */
+      readonly refused: string;
+      readonly production: ShadowProductionOutcome<TResult>;
+      readonly observation: null;
+    }
+  | {
+      readonly refused: null;
+      readonly production: ShadowProductionOutcome<TResult>;
+      readonly observation: Promise<ShadowObservation>;
+    };
+
+/** An invocation bound and captured, or the code that refused it before the authority. */
+type Prepared =
+  | { readonly refused: string }
+  | {
+      readonly refused: null;
+      readonly captured: CapturedIntent;
+      readonly tool: McpTool;
+      readonly digest: string;
+    };
+
 /** What an intent's dispatch is held to: the tool, and the arguments as bound. */
 interface Held {
   readonly tool: McpTool;
@@ -123,10 +178,11 @@ interface Held {
  *     tool selected → arguments constructed → **guard** → intent →
  *     enforce-and-bind → authority → atomic claim → the tool runs, once
  *
- * It is not an MCP server, an MCP registry, or a replacement for MCP's own
- * authentication. It holds no opinion about transports and depends on no MCP
- * SDK; a server hands it an invocation and gets back a verdict and, when the
- * verdict is ALLOW and the grant was claimed, a result.
+ * It is not itself an MCP server (`agentsafe mcp` is one, built on it), an
+ * MCP registry, or a replacement for MCP's own authentication. It holds no
+ * opinion about transports and depends on no MCP SDK; a server hands it an
+ * invocation and gets back a verdict and, when the verdict is ALLOW and the
+ * grant was claimed, a result.
  *
  * The property worth stating plainly: **arguments that change after the
  * authority is issued invalidate it.** They are inside the canonical intent
@@ -209,6 +265,115 @@ export class McpGuard {
     invocation: McpInvocation,
     session: McpSession = {},
   ): Promise<McpOutcome<TResult>> {
+    const prepared = await this.prepare(invocation, session);
+    if (prepared.refused !== null) {
+      // Refused before the authority was asked: no decision, no dossier.
+      return {
+        executed: false,
+        intentHash: null,
+        verdict: null,
+        dossierId: null,
+        reason: prepared.refused,
+      };
+    }
+    const { captured } = prepared;
+    // Held from capture, before the authority is asked, so there is no window
+    // in which an intent exists without the arguments its dispatch is held to.
+    this.held.set(captured.intent.intentId, { tool: prepared.tool, digest: prepared.digest });
+    let execution: SafeExecutionResult<TResult>;
+    try {
+      const decision = await this.options.authority.evaluate(captured);
+      execution = await this.executor.run<TResult>(captured, decision);
+      return this.outcomeOf(captured.intentHash, decision, execution);
+    } finally {
+      this.held.delete(captured.intent.intentId);
+    }
+  }
+
+  /**
+   * One invocation through the same lifecycle as `guard`, answered in the
+   * fields `governTool()` returns to a model, so a model that reads one reads
+   * the other. An authority that cannot be asked is `AUTHORITY_UNAVAILABLE`,
+   * `retry: "later"`, and the tool does not run.
+   */
+  public async decide<TResult = unknown>(
+    invocation: McpInvocation,
+    session: McpSession = {},
+  ): Promise<McpDecision<TResult>> {
+    const prepared = await this.prepare(invocation, session);
+    if (prepared.refused !== null) {
+      return {
+        verdict: null,
+        executed: false,
+        reason: prepared.refused,
+        intentHash: null,
+        dossierId: null,
+        retry: "never",
+      };
+    }
+    const { captured } = prepared;
+    const intentHash = captured.intentHash;
+    this.held.set(captured.intent.intentId, { tool: prepared.tool, digest: prepared.digest });
+    try {
+      let decision: DecisionGate;
+      try {
+        decision = await this.options.authority.evaluate(captured);
+      } catch {
+        return {
+          verdict: null,
+          executed: false,
+          reason: "AUTHORITY_UNAVAILABLE",
+          intentHash,
+          dossierId: null,
+          retry: "later",
+        };
+      }
+      const execution = await this.executor.run<TResult>(captured, decision);
+      if (execution.outcome === "COMPLETED") {
+        return {
+          executed: true,
+          verdict: "ALLOW",
+          intentHash,
+          dossierId: decision.dossierId,
+          result: execution.result,
+        };
+      }
+      return McpGuard.refusalOf(intentHash, decision, execution);
+    } finally {
+      this.held.delete(captured.intent.intentId);
+    }
+  }
+
+  /**
+   * Shadow: the tool runs exactly as it would have, through `run`, while the
+   * authority is asked what it would have decided. Nothing is held, claimed
+   * or refused; `governs` still names only the tools a profile declares.
+   */
+  public async observe<TResult = unknown>(
+    invocation: McpInvocation,
+    session: McpSession,
+    pipeline: ShadowPipeline,
+    run: () => Promise<TResult>,
+  ): Promise<McpShadowRun<TResult>> {
+    const prepared = await this.prepare(invocation, session);
+    if (prepared.refused !== null) {
+      let production: ShadowProductionOutcome<TResult>;
+      try {
+        production = { status: "COMPLETED", result: await run() };
+      } catch (error) {
+        production = { status: "FAILED", error };
+      }
+      return { refused: prepared.refused, production, observation: null };
+    }
+    const observed = await pipeline.observe(prepared.captured, run);
+    return { refused: null, production: observed.production, observation: observed.observation };
+  }
+
+  /**
+   * Binds and captures an invocation, or names the refusal that stops it
+   * before the authority is asked.
+   */
+  private async prepare(invocation: McpInvocation, session: McpSession): Promise<Prepared> {
     let bound;
     let binding: McpToolBinding;
     try {
@@ -220,9 +385,9 @@ export class McpGuard {
         ...(session.subject === undefined ? {} : { subject: session.subject }),
       });
     } catch (error) {
-      // Refused before the authority was asked: no decision, no dossier.
-      const code = error instanceof McpBindingError ? error.code : "MCP_INVOCATION_INVALID";
-      return { executed: false, intentHash: null, verdict: null, dossierId: null, reason: code };
+      return {
+        refused: error instanceof McpBindingError ? error.code : "MCP_INVOCATION_INVALID",
+      };
     }
     // Asked by the host about the arguments as the model sent them, before
     // capture, so the verdict is inside the hash the dispatch is held to.
@@ -250,17 +415,79 @@ export class McpGuard {
     });
     const tool = this.tools.get(invocation.tool);
     if (tool === undefined) throw new Error("MCP_TOOL_NOT_REGISTERED");
-    // Held from capture, before the authority is asked, so there is no window
-    // in which an intent exists without the arguments its dispatch is held to.
-    this.held.set(captured.intent.intentId, { tool, digest: bound.argumentsDigest });
-    let execution: SafeExecutionResult<TResult>;
-    try {
-      const decision = await this.options.authority.evaluate(captured);
-      execution = await this.executor.run<TResult>(captured, decision);
-      return this.outcomeOf(captured.intentHash, decision, execution);
-    } finally {
-      this.held.delete(captured.intent.intentId);
+    return { refused: null, captured, tool, digest: bound.argumentsDigest };
+  }
+
+  /**
+   * A decision and an execution that did not complete, for a model: the same
+   * mapping `governTool()` makes, so the two surfaces never disagree.
+   */
+  private static refusalOf(
+    intentHash: string,
+    decision: DecisionGate,
+    execution: Exclude<SafeExecutionResult, { outcome: "COMPLETED" }>,
+  ): McpRefusalOutcome {
+    const dossierId = decision.dossierId;
+    if (execution.outcome === "UNKNOWN_AFTER_DISPATCH") {
+      return {
+        verdict: "ALLOW",
+        executed: null,
+        reason: execution.reason,
+        intentHash,
+        dossierId,
+        retry: "reconcile",
+      };
     }
+    if (execution.outcome === "DEFINITELY_NOT_EXECUTED") {
+      return {
+        verdict: "ALLOW",
+        executed: false,
+        reason: execution.reason,
+        intentHash,
+        dossierId,
+        retry: "never",
+      };
+    }
+    if (execution.outcome === "FAILED_BEFORE_DISPATCH") {
+      return {
+        verdict: "ALLOW",
+        executed: false,
+        reason: execution.code ?? execution.reason,
+        intentHash,
+        dossierId,
+        retry: execution.code === undefined ? "later" : "never",
+      };
+    }
+    const stated = decision.reasonCodes[0] ?? execution.reason;
+    if (decision.failClosed) {
+      return {
+        verdict: null,
+        executed: false,
+        reason: stated,
+        intentHash,
+        dossierId,
+        retry: "later",
+      };
+    }
+    if (decision.verdict === "ALLOW") {
+      // Allowed, and refused at the claim: presenting the grant again changes nothing.
+      return {
+        verdict: "ALLOW",
+        executed: false,
+        reason: execution.reason,
+        intentHash,
+        dossierId,
+        retry: "never",
+      };
+    }
+    return {
+      verdict: decision.verdict,
+      executed: false,
+      reason: stated,
+      intentHash,
+      dossierId,
+      retry: decision.verdict === "ESCALATE" ? "after-approval" : "never",
+    };
   }
 
   private outcomeOf<TResult>(

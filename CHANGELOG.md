@@ -5,6 +5,16 @@ Each entry names what an adopter can rely on and what they must do, if anything.
 
 ## Unreleased
 
+### Runtime: `agentsafe mcp`, an MCP server in front of an MCP server you did not write
+
+`agentsafe mcp --mode SHADOW|ENFORCEMENT --profile <file> [--read <tool>]... -- <command>` speaks
+MCP on stdio to the agent and starts the upstream MCP server as its child. The agent sees the
+profile's governed tools and the `--read` tools; a governed call is decided before it runs and
+forwarded once on `ALLOW`, and `ESCALATE`, `BLOCK` and refusals come back as `isError` tool results
+with `governTool()`'s `verdict`, `executed`, `retry` and `reason`. Any other tool is neither listed
+nor run. `--discover` prints a profile skeleton. stdio only; streamable HTTP and the hosted form
+are later steps of ADR 0013. Nothing to do unless you adopt it.
+
 ### Govern: a GitHub Actions job attempt is one Decionis change record
 
 On GitHub Actions, Govern's intent now carries `context.change` (Decionis'

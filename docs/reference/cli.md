@@ -66,6 +66,33 @@ tenant's gateway prints begins with that tenant's id.
 | `--require-upstream-proof` | every tenant forwards nothing until its upstream's origin serves its [proof](../gateway/configuration.md#the-upstreams-proof); a host built before it refuses to start over it (`UNKNOWN_OPTION`, exit `2`), so take it out before rolling back to such an image                                                        |
 | `--tenant <id>`            | serve that one registry entry and nothing else; else `AGENTSAFE_HOST_TENANT`. The only host an [enforcing tenant](../gateway/configuration.md#hosted-enforcement) runs on: a host without it leaves every enforcing entry to its own host. A host built before it refuses to start over it (`UNKNOWN_OPTION`, exit `2`) |
 
+### `agentsafe mcp --mode <m> --profile <file> [--read <tool>]... -- <command> [args]`
+
+An MCP server on this process's stdin and stdout, in front of one MCP server started as a child
+process ([page](../authority/mcp-server.md), [ADR 0013](../architecture/decisions/0013-mcp-server.md)).
+The agent sees the tools the profile governs and the tools named with `--read`, under the upstream
+server's own names and schemas. A governed call is decided before it runs and forwarded once on
+`ALLOW`; a read is forwarded; any other tool is neither listed nor run (`MCP_TOOL_NOT_BOUND`). In
+`SHADOW` every governed call is forwarded and its decision recorded. stdout is the MCP transport:
+every line for the operator (`MCP_STARTED`, `MCP_CALL`, the evidence chain) is JSON on stderr.
+
+| Option            | Meaning                                                                                                    |
+| ----------------- | ---------------------------------------------------------------------------------------------------------- |
+| `--mode <m>`      | `SHADOW` or `ENFORCEMENT`; required, no default                                                            |
+| `--profile <f>`   | the `agent-safe.profile.mcp/1` profile of the governed tools; required                                     |
+| `--read <tool>`   | forward this tool without a decision; repeat for each; a governed tool is refused (`MCP_READ_GOVERNED`)    |
+| `--actor <id>`    | the intent's actor; else `AGENTSAFE_MCP_ACTOR`, else `mcp-agent`                                           |
+| `--tenant <uuid>` | the Decionis organization when a key is set; else `DECIONIS_TENANT_ID`, else the stored login's            |
+| `--subject <id>`  | the session subject a governed tool's subject argument must name                                           |
+| `--discover`      | list the upstream server's tools, print a profile skeleton (stdout) and a `--read` line (stderr), exit `0` |
+
+With a key (`DECIONIS_API_KEY`, `DECIONIS_API_KEY_FILE` or a login) Decionis decides; a provisional
+workspace's key refuses `ENFORCEMENT` (`MCP_AUTHORITY_SHADOW_ONLY`). With none, the local demo
+authority decides, and `NODE_ENV=production` refuses it (`MCP_AUTHORITY_REQUIRED`). A refusal to
+start is exit `2`; the upstream server exiting, or speaking an MCP revision the proxy does not
+(`MCP_UPSTREAM_PROTOCOL`), is exit `1`; the agent closing stdin, `SIGTERM` or `SIGINT` is exit `0`,
+after the calls in flight have answered.
+
 ### `agentsafe connector`, `agentsafe tunnel`
 
 The [hosted TCP relay](../gateway/hosted-tcp-relay.md) connects a loopback application listener

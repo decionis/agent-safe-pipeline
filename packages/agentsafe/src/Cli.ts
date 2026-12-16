@@ -26,6 +26,7 @@ import process from "node:process";
 import { nodeCliProcess } from "./cli/CliProcess.js";
 import { isGatewayCommand, runGatewayCommand } from "./cli/Commands.js";
 import { runActions } from "./cli/Actions.js";
+import { runMcp } from "./cli/Mcp.js";
 import { runCards } from "./cli/Cards.js";
 import { runProfile } from "./cli/Profile.js";
 import { runRecords } from "./cli/Records.js";
@@ -67,6 +68,7 @@ const COMMANDS = [
   "records",
   "profile",
   "actions",
+  "mcp",
   "tcp-broker",
   "connector",
   "tunnel",
@@ -155,6 +157,8 @@ async function main(): Promise<void> {
     runProfile(nodeCliProcess(), rest);
   } else if (command === "actions") {
     runActions(nodeCliProcess(), rest);
+  } else if (command === "mcp") {
+    await runMcp(nodeCliProcess(), rest);
   } else if (command === "verify-intent") {
     runVerifyIntent(nodeCliProcess(), rest);
   } else if (command === "verify-acceptance") {
