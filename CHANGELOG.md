@@ -5,6 +5,13 @@ Each entry names what an adopter can rely on and what they must do, if anything.
 
 ## Unreleased
 
+### Runtime: listed on the MCP Registry as `com.decionis/agentsafe`
+
+`@decionis/agentsafe` names its MCP Registry entry (`mcpName`), and
+`packages/agentsafe/server.json` describes `agentsafe mcp` to MCP clients: `npx
+@decionis/agentsafe mcp --mode SHADOW --profile <file>`, over stdio. Each release publishes the
+entry once the runtime is on npm. Nothing to do.
+
 ### Distribution: the macOS archives are built on Linux
 
 The darwin-arm64 and darwin-x64 archives and formulas no longer wait for a macOS runner. Govern

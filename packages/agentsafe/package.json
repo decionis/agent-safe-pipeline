@@ -47,6 +47,7 @@
       "import": "./dist/Index.js"
     }
   },
+  "mcpName": "com.decionis/agentsafe",
   "bin": {
     "agentsafe": "./dist/Cli.js"
   },
