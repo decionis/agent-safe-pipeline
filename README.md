@@ -208,8 +208,13 @@ one line per tool, and the framework stays yours. The
 `@decionis/agent-safe-pipeline` 0.7.0.
 
 A Python agent, or one in any other language, sends its writes through `agentsafe proxy` over
-HTTP; [Python agents](./docs/frameworks/python.md) shows it with the standard library only. An MCP
-server you write governs its own tools with [`McpGuard`](./docs/authority/mcp-interception.md).
+HTTP; [Python agents](./docs/frameworks/python.md) shows it with the standard library only.
+
+If your agent's tools come from MCP servers, put [`agentsafe mcp`](./docs/authority/mcp-server.md)
+in front of each one: the agent connects to it instead, sees the same tools, and each consequential
+call is decided before it is forwarded. Only the server entry in the agent's MCP configuration
+changes. It ships in `@decionis/agentsafe` 0.11.0. An MCP server you write governs its own tools
+with [`McpGuard`](./docs/authority/mcp-interception.md).
 
 The executor accepts a captured intent and a decision, never an arbitrary callback from the agent.
 A sealed `ActionRegistry` maps action names to trusted handlers and validates parameters before it
