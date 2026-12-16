@@ -11,3 +11,9 @@ under (see §9 of the [test](./README.md)).
   changes.
 - The cases are the ones `examples/infra-scale-demo` has run since the test was named
   (agent-safe-pipeline #207), written without reference to any authority, wire format or runner.
+
+## 2026-12-16: result template (agent-safe-pipeline #529)
+
+- Added [`result-template.md`](./result-template.md), a fill-in form with a place for each item
+  §6 says a result MUST state, linked from §6. The template is non-normative and adds no
+  requirement.
