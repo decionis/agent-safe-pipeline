@@ -11,6 +11,8 @@ import {
   EdgeDecisionAuthority,
   IntentCapture,
   LocalAuthorizationVerifier,
+  McpProfileError,
+  McpToolProfile,
   PreDispatchRefusal,
   SafeExecutor,
   ShadowPipeline,
@@ -62,6 +64,11 @@ import {
 import { coverageOf } from "../acceptance/Coverage.js";
 import { AUTHORITY_UNREACHABLE, recordingUpstream } from "../acceptance/OutageDoubles.js";
 import { EffectAwareGrantVerifier } from "../adapters/EffectAwareGrantVerifier.js";
+import { McpGuard, type McpSession } from "../adapters/mcp/McpGuard.js";
+import { McpHttpClient } from "../adapters/mcp/McpHttpClient.js";
+import { McpHttpFront } from "../adapters/mcp/McpHttpFront.js";
+import { MAX_MESSAGE_BYTES } from "../adapters/mcp/McpJsonRpc.js";
+import { McpProxy, initializeUpstream, upstreamInvoke } from "../adapters/mcp/McpProxy.js";
 import type { LoadPg } from "../edge/EdgeReplay.js";
 import { EdgeRuntime } from "../service/EdgeRuntime.js";
 import { EffectEvidenceRegister } from "../adapters/EffectEvidenceRegister.js";
@@ -123,6 +130,7 @@ import {
   GATEWAY_TOKEN_HEADER,
   GatewayConfigError,
   GatewayConfigLoader,
+  MCP_UPSTREAM_CREDENTIAL_SECRET,
   SESSION_HEADER,
   SUBJECT_TOKEN_HEADER,
   TENANT_KEY_HEADER,
@@ -255,6 +263,13 @@ export interface GatewayIo {
   readonly color: boolean;
 }
 
+/** What `/mcp` is built from, read at start: see `Gateway.mcpParts`. */
+interface McpParts {
+  readonly profile: McpToolProfile;
+  readonly egress: GuardedFetch;
+  readonly credential: { readonly header: string; readonly value: () => string } | null;
+}
+
 export interface GatewayDependencies {
   readonly env?: Readonly<Record<string, string | undefined>>;
   readonly io?: GatewayIo;
@@ -268,6 +283,8 @@ export interface GatewayDependencies {
   readonly upstreamResolveTxt?: TxtResolver;
   /** The transport under the guard for the identity provider's key set; `node:https` when absent. */
   readonly subjectJwksFetch?: FetchLike;
+  /** The transport under the guard to the `mcp` section's upstream server; `node:http(s)` when absent. */
+  readonly mcpUpstreamFetch?: FetchLike;
   readonly secrets?: SecretStore;
   readonly demoAuthority?: () => Promise<DemoAuthorityHandle>;
   readonly clock?: () => number;
@@ -510,6 +527,9 @@ export class Gateway {
   private readonly acceptanceWrites = new WeakMap<InterceptedRequest, string>();
   /** The cumulative-limit check, when a route releases money; null otherwise. */
   private readonly exposure: ExposureGate | null;
+  /** `/mcp`, when the configuration has an `mcp` section; null otherwise. */
+  public readonly mcp: McpHttpFront | null;
+  private readonly mcpEgress: GuardedFetch | null;
 
   private constructor(
     public readonly config: GatewayConfig,
@@ -545,6 +565,7 @@ export class Gateway {
     private readonly replaced: string | null,
     private readonly acceptance: AcceptanceParts | null,
     exposureLedger: ExposureLedger | null,
+    mcp: McpParts | null,
   ) {
     this.lastShadowReportAt = clock();
     this.digestKey = Gateway.digestKeyOf(config);
@@ -658,6 +679,163 @@ export class Gateway {
             journal.follow(security.chain, security),
           ];
     this.runs = acceptance === null ? null : new AcceptanceRuns(this.acceptanceHost(acceptance));
+    this.mcpEgress = mcp?.egress ?? null;
+    this.mcp =
+      mcp === null || config.mcp === null
+        ? null
+        : this.mcpFront(config.mcp, mcp, { authority: decides, verifier, audit });
+  }
+
+  /**
+   * `/mcp` (ADR 0013): one agent session per `initialize`, each over an
+   * upstream session of its own, decided by this gateway's authority in its
+   * one mode, with its capture, boundary and evidence, as stdio is.
+   */
+  private mcpFront(
+    settings: NonNullable<GatewayConfig["mcp"]>,
+    parts: McpParts,
+    deciding: {
+      readonly authority: DecisionAuthority;
+      readonly verifier: AuthorizationVerifier;
+      readonly audit: AuditRecorder;
+    },
+  ): McpHttpFront {
+    const reads = new Set(settings.reads);
+    return new McpHttpFront({
+      allowedOrigins: new Set(settings.allowedOrigins),
+      credentialHeaders: [TENANT_KEY_HEADER, SESSION_HEADER, SUBJECT_TOKEN_HEADER],
+      maxSessions: settings.maxSessions,
+      idleMs: settings.sessionIdleMs,
+      clock: this.clock,
+      open: async () => {
+        const client = new McpHttpClient({
+          url: settings.upstream,
+          fetch: parts.egress.fetch,
+          timeoutMs: this.config.upstream.timeoutMs,
+          ...(parts.credential === null ? {} : { credential: parts.credential }),
+        });
+        try {
+          await initializeUpstream(client, this.version);
+        } catch (error) {
+          client.close();
+          throw error;
+        }
+        const guard = new McpGuard({
+          tools: parts.profile.tools().map((tool) => ({
+            tool,
+            invoke: upstreamInvoke(client, tool) as (args: JsonObject) => Promise<unknown>,
+          })),
+          profile: parts.profile,
+          authority: deciding.authority,
+          verifier: deciding.verifier,
+          tenantId: this.config.authority.tenantId,
+          actor: this.config.actor,
+          audit: deciding.audit,
+          capture: this.capture,
+          // The intent names this boundary, so the grant is presentable here and nowhere else.
+          signals: {
+            boundary: boundarySignal(this.boundary),
+            ...(this.workload === null ? {} : { workload: this.workload }),
+          },
+          boundaryId: this.boundary.boundaryId,
+          ...(this.workload?.digest === undefined ? {} : { workloadDigest: this.workload.digest }),
+        });
+        const proxy = new McpProxy({
+          mode: this.config.authority.mode,
+          upstream: client,
+          guard,
+          reads,
+          ...(this.shadow === null ? {} : { shadow: this.shadow }),
+          transport: "streamable-http",
+          listChanged: false,
+          serverInfo: { name: "agentsafe", version: this.version },
+          onCall: (event) => {
+            this.report({ ...event, at: new Date(this.clock()).toISOString() });
+          },
+        });
+        return {
+          proxy,
+          close: async () => {
+            client.close();
+            await client.ended();
+          },
+        };
+      },
+    });
+  }
+
+  /**
+   * What `/mcp` needs from outside the gateway, read once at start: the
+   * profile, the guarded egress sealed to the MCP server's origin, and the
+   * credential presented to it. Null when the configuration has no `mcp`.
+   */
+  private static mcpParts(
+    config: GatewayConfig,
+    dependencies: GatewayDependencies,
+    security: SecurityEvents,
+    secrets: SecretStore | null,
+  ): McpParts | null {
+    const settings = config.mcp;
+    if (settings === null) return null;
+    let profile: McpToolProfile;
+    try {
+      profile = McpToolProfile.parse(JSON.parse(readFileSync(settings.profile, "utf8")));
+    } catch (error) {
+      throw new GatewayConfigError(
+        "CONFIG_INVALID",
+        "mcp.profile",
+        error instanceof McpProfileError
+          ? error.detail
+          : "a readable agent-safe.profile.mcp/1 file",
+      );
+    }
+    const governedAndRead = profile.tools().filter((tool) => settings.reads.includes(tool));
+    if (governedAndRead.length > 0) {
+      throw new GatewayConfigError(
+        "CONFIG_INVALID",
+        "mcp.read",
+        "a tool is either governed by the profile or named as a read, not both",
+      );
+    }
+    const egress = new GuardedFetch({
+      policy: new EgressPolicy([
+        { origin: new URL(settings.upstream).origin, pathPrefixes: ["/"], ca: null, pins: [] },
+      ]),
+      events: security,
+      maxResponseBytes: 2 * MAX_MESSAGE_BYTES,
+      timeoutMs: config.upstream.timeoutMs + 1_000,
+      publicOnly: config.upstream.publicOnly,
+      reportTls: false,
+      ...(dependencies.mcpUpstreamFetch === undefined
+        ? {}
+        : { transport: dependencies.mcpUpstreamFetch }),
+      ...(dependencies.upstreamResolve === undefined
+        ? {}
+        : { resolve: dependencies.upstreamResolve }),
+    });
+    const credential =
+      settings.credential === null || secrets === null
+        ? null
+        : {
+            header: settings.credential.header,
+            // Read at the moment of use, so a rotated file takes effect at once.
+            value: () =>
+              secrets.get(MCP_UPSTREAM_CREDENTIAL_SECRET).use((value) => value.toString("utf8")),
+          };
+    return { profile, egress, credential };
+  }
+
+  /**
+   * The caller's subject for an MCP request, as for any governed request:
+   * none when the gateway pins no subjects or the request presents no
+   * session, the subject when its session stands, the refusal otherwise.
+   */
+  public async mcpSubject(
+    headers: Readonly<Record<string, string>>,
+  ): Promise<McpSession | SessionRefusal> {
+    const session = this.sessions === null ? null : await this.sessions.resolve(headers);
+    if (session === null) return {};
+    return typeof session === "string" ? session : { subject: session.subject };
   }
 
   /**
@@ -745,6 +923,12 @@ export class Gateway {
         ...(credential === null
           ? {}
           : { DOWNSTREAM_CREDENTIAL: undefined, DOWNSTREAM_CREDENTIAL_FILE: credential.file }),
+        ...(config.mcp?.credential == null
+          ? {}
+          : {
+              [MCP_UPSTREAM_CREDENTIAL_SECRET]: undefined,
+              [`${MCP_UPSTREAM_CREDENTIAL_SECRET}_FILE`]: config.mcp.credential.file,
+            }),
         ...(gatewayToken === null
           ? {}
           : {
@@ -796,6 +980,18 @@ export class Gateway {
         }
       });
     }
+    if (config.mcp?.credential) {
+      // The MCP server's credential, checked once here as the upstream's is.
+      if (secrets === null || !secrets.has(MCP_UPSTREAM_CREDENTIAL_SECRET)) {
+        throw new SecretError("CONFIG_SECRET_MISSING", MCP_UPSTREAM_CREDENTIAL_SECRET);
+      }
+      secrets.get(MCP_UPSTREAM_CREDENTIAL_SECRET).use((value) => {
+        if (!Upstream.isHeaderValue(value.toString("utf8"))) {
+          throw new SecretError("CONFIG_SECRET_INVALID", MCP_UPSTREAM_CREDENTIAL_SECRET);
+        }
+      });
+    }
+    const mcp = Gateway.mcpParts(config, dependencies, security, secrets);
     const demo =
       config.authority.kind === "LOCAL"
         ? await (dependencies.demoAuthority ?? startDemoAuthority)()
@@ -1099,6 +1295,7 @@ export class Gateway {
       continues?.fingerprint ?? null,
       acceptance,
       exposureLedger,
+      mcp,
     );
     gateway.guardrail =
       dependencies.guardrail === undefined ? Gateway.guardrailOf(config) : dependencies.guardrail;
@@ -1891,6 +2088,8 @@ export class Gateway {
     this.attempts.close();
     if (this.demo !== null) await this.demo.stop();
     this.edge?.stop();
+    await this.mcp?.close();
+    this.mcpEgress?.close();
     this.secrets?.close();
     this.upstream.close();
   }
@@ -2091,6 +2290,7 @@ export class Gateway {
       upstream: { ...config.upstream, proofRequired: false, publicOnly: false },
       interception: { ...config.interception, observeRefusals: false },
       subject: null,
+      mcp: null,
       evidence: { ...config.evidence, enabled: false, journalDir: null },
       output: { format: "JSON", verbose: false },
       acceptance: null,

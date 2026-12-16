@@ -13,14 +13,22 @@ import {
 } from "@decionis/agent-safe-pipeline";
 import { McpGuard } from "../adapters/mcp/McpGuard.js";
 import {
-  LATEST_MCP_PROTOCOL_VERSION,
   LineSplitter,
+  MAX_MESSAGE_BYTES,
   MCP_PROTOCOL_VERSIONS,
 } from "../adapters/mcp/McpJsonRpc.js";
-import { McpPeer, McpPeerLost, McpRpcError } from "../adapters/mcp/McpPeer.js";
+import { McpHttpClient } from "../adapters/mcp/McpHttpClient.js";
+import {
+  McpPeer,
+  McpPeerLost,
+  McpRpcError,
+  McpUpstreamRefused,
+  type McpClient,
+} from "../adapters/mcp/McpPeer.js";
 import {
   McpProxy,
   MAX_TOOL_LIST_PAGES,
+  initializeUpstream,
   upstreamInvoke,
   type McpProxyMode,
 } from "../adapters/mcp/McpProxy.js";
@@ -29,7 +37,14 @@ import { EVIDENCE_STREAM, HashChainedAuditSink } from "../audit/HashChainedAudit
 import { EgressPolicy } from "../egress/EgressPolicy.js";
 import { GuardedFetch } from "../egress/GuardedFetch.js";
 import { startDemoAuthority, type DemoAuthorityHandle } from "../gateway/DemoAuthority.js";
-import { DEFAULT_AUTHORITY_ENDPOINT, LOCAL_TENANT_ID } from "../gateway/GatewayConfig.js";
+import {
+  DEFAULT_AUTHORITY_ENDPOINT,
+  GatewayConfigError,
+  LOCAL_TENANT_ID,
+  checkedUpstreamUrl,
+  credentialHeaderAllowed,
+} from "../gateway/GatewayConfig.js";
+import { Upstream } from "../gateway/Upstream.js";
 import { SecurityEvents } from "../incident/SecurityEvents.js";
 import { packageVersion } from "../Version.js";
 import {
@@ -43,7 +58,16 @@ import type { CliProcess } from "./CliProcess.js";
 import { readCredentials } from "./Credentials.js";
 
 export const MCP_ARGUMENTS = {
-  valued: ["mode", "profile", "read", "actor", "tenant", "subject"],
+  valued: [
+    "mode",
+    "profile",
+    "read",
+    "actor",
+    "tenant",
+    "subject",
+    "upstream",
+    "upstream-credential",
+  ],
   flags: ["discover"],
 } as const;
 
@@ -52,6 +76,13 @@ export const DEFAULT_MCP_ACTOR = "mcp-agent";
 
 /** How long the upstream server has to answer `initialize`, and then each request. */
 export const UPSTREAM_TIMEOUT_MS = 60_000;
+
+/**
+ * The most a streamable-HTTP upstream's answer may hold: one message at the
+ * framing's bound, and room for the notifications an event stream carries
+ * before it.
+ */
+export const UPSTREAM_MAX_RESPONSE_BYTES = 2 * MAX_MESSAGE_BYTES;
 
 /** The ends of a byte stream the command reads lines from and writes lines to. */
 export interface McpStreams {
@@ -66,6 +97,14 @@ export interface McpDependencies {
   readonly spawn?: (command: string, args: readonly string[]) => ChildProcess;
   readonly demoAuthority?: () => Promise<DemoAuthorityHandle>;
   readonly authorityFetch?: typeof fetch;
+  /** The transport under the guarded egress to a `--upstream` server; `node:http(s)` when absent. */
+  readonly upstreamFetch?: typeof fetch;
+}
+
+/** `--upstream-credential <header>=<file>`, checked: the header and the file its value is read from. */
+interface UpstreamCredential {
+  readonly header: string;
+  readonly file: string;
 }
 
 /** A refusal to start: one JSON line on stderr, naming the setting and never a value. */
@@ -162,7 +201,7 @@ function pipeLines(stream: Readable, peer: McpPeer): void {
 }
 
 /** The upstream server's tools, every page, for `--discover`. */
-async function listUpstreamTools(upstream: McpPeer): Promise<Record<string, unknown>[]> {
+async function listUpstreamTools(upstream: McpClient): Promise<Record<string, unknown>[]> {
   const tools: Record<string, unknown>[] = [];
   let cursor: string | undefined;
   for (let page = 0; page < MAX_TOOL_LIST_PAGES; page += 1) {
@@ -233,9 +272,35 @@ export function profileSkeleton(
 }
 
 /**
+ * `--upstream-credential <header>=<file>`: null when absent, the refusal's
+ * event when it cannot be used. The header follows the gateway's rule for an
+ * upstream credential; the file must hold one header value now, and is read
+ * again at each request.
+ */
+function upstreamCredential(
+  io: CliProcess,
+  raw: string | undefined,
+): UpstreamCredential | null | string {
+  if (raw === undefined) return null;
+  const split = raw.indexOf("=");
+  const header = split === -1 ? "" : raw.slice(0, split).trim().toLowerCase();
+  const file = split === -1 ? "" : raw.slice(split + 1).trim();
+  if (header.length === 0 || file.length === 0 || !credentialHeaderAllowed(header, null)) {
+    return "MCP_UPSTREAM_CREDENTIAL_INVALID";
+  }
+  const path = resolve(io.cwd, file);
+  const value = io.files.read(path)?.trim();
+  if (value === undefined) return "MCP_UPSTREAM_CREDENTIAL_UNREADABLE";
+  if (value.length === 0 || !Upstream.isHeaderValue(value))
+    return "MCP_UPSTREAM_CREDENTIAL_INVALID";
+  return { header, file: path };
+}
+
+/**
  * `agentsafe mcp`: an MCP server over this process's stdio, in front of one
- * MCP server started as a child process (ADR 0013). stdout is the MCP
- * transport, so every line for the operator goes to stderr.
+ * MCP server: started as a child process, or reached over streamable HTTP
+ * with `--upstream` (ADR 0013). stdout is the MCP transport, so every line
+ * for the operator goes to stderr.
  */
 export async function runMcp(
   io: CliProcess,
@@ -257,9 +322,40 @@ export async function runMcp(
     throw error;
   }
   const [command, ...commandArgs] = parsed.positionals;
-  if (command === undefined) {
+  const upstreamRaw = optionValue(parsed, "upstream");
+  if (command === undefined && upstreamRaw === undefined) {
     refuse("MCP_UPSTREAM_REQUIRED", {
-      detail: "name the server after --: agentsafe mcp ... -- node server.js",
+      detail:
+        "name the server after --: agentsafe mcp ... -- node server.js, or with --upstream <url>",
+    });
+    return;
+  }
+  if (command !== undefined && upstreamRaw !== undefined) {
+    refuse("MCP_UPSTREAM_AMBIGUOUS", {
+      detail: "name the server after -- or with --upstream, not both",
+    });
+    return;
+  }
+  let upstreamUrl: string | null = null;
+  if (upstreamRaw !== undefined) {
+    try {
+      // The gateway's own rule for an upstream: https, or plain http on loopback.
+      upstreamUrl = checkedUpstreamUrl(upstreamRaw, false, "--upstream");
+    } catch (error) {
+      if (!(error instanceof GatewayConfigError)) throw error;
+      refuse("MCP_UPSTREAM_INVALID", { setting: "--upstream", detail: error.message });
+      return;
+    }
+  }
+  const credential = upstreamCredential(io, optionValue(parsed, "upstream-credential"));
+  if (typeof credential === "string") {
+    refuse(credential, { setting: "--upstream-credential" });
+    return;
+  }
+  if (credential !== null && upstreamUrl === null) {
+    refuse("MCP_UPSTREAM_CREDENTIAL_INVALID", {
+      setting: "--upstream-credential",
+      detail: "only with --upstream; a child process takes its credentials from the environment",
     });
     return;
   }
@@ -304,32 +400,68 @@ export async function runMcp(
     }
   }
 
-  // The upstream server: a child process, spoken to as an MCP client over its stdio.
-  const child = (
-    dependencies.spawn ??
-    ((file, args) =>
-      spawn(file, [...args], { stdio: ["pipe", "pipe", "inherit"], env: { ...io.env } }))
-  )(command, commandArgs);
   const agent: McpStreams = dependencies.agent ?? {
     input: process.stdin,
     output: (line: string) => {
       process.stdout.write(`${line}\n`);
     },
   };
+  const security = new SecurityEvents((line) => io.stderr(`${line}\n`));
   let front: McpPeer | null = null;
-  const upstream = new McpPeer(
-    (line) => {
-      child.stdin?.write(`${line}\n`);
-    },
-    {
+  // The one notification relayed: the agent asks for the list again, and a
+  // tool added upstream stays hidden until it is sorted.
+  const onNotification = (method: string): void => {
+    if (method === "notifications/tools/list_changed") front?.notify(method);
+  };
+  let child: ChildProcess | null = null;
+  let upstream: McpClient;
+  let upstreamEgress: GuardedFetch | null = null;
+  if (upstreamUrl !== null) {
+    // A streamable-HTTP server, through the guarded egress sealed to its one origin.
+    upstreamEgress = new GuardedFetch({
+      policy: new EgressPolicy([
+        { origin: new URL(upstreamUrl).origin, pathPrefixes: ["/"], ca: null, pins: [] },
+      ]),
+      events: security,
+      maxResponseBytes: UPSTREAM_MAX_RESPONSE_BYTES,
+      timeoutMs: UPSTREAM_TIMEOUT_MS + 1_000,
+      // The server's TLS is its operator's to fix: a refused handshake is the
+      // call's failure, not this process's security event.
+      reportTls: false,
+      ...(dependencies.upstreamFetch === undefined
+        ? {}
+        : { transport: dependencies.upstreamFetch }),
+    });
+    upstream = new McpHttpClient({
+      url: upstreamUrl,
+      fetch: upstreamEgress.fetch,
       timeoutMs: UPSTREAM_TIMEOUT_MS,
-      // The one notification relayed: the agent asks for the list again, and
-      // a tool added upstream stays hidden until it is sorted.
-      onNotification: (method) => {
-        if (method === "notifications/tools/list_changed") front?.notify(method);
+      onNotification,
+      ...(credential === null
+        ? {}
+        : {
+            credential: {
+              header: credential.header,
+              // Read at the moment of use, so a rotated file takes effect at once.
+              value: () => io.files.read(credential.file)?.trim() ?? "",
+            },
+          }),
+    });
+  } else {
+    // A child process, spoken to as an MCP client over its stdio.
+    const started = (
+      dependencies.spawn ??
+      ((file, args) =>
+        spawn(file, [...args], { stdio: ["pipe", "pipe", "inherit"], env: { ...io.env } }))
+    )(command as string, commandArgs);
+    child = started;
+    upstream = new McpPeer(
+      (line) => {
+        started.stdin?.write(`${line}\n`);
       },
-    },
-  );
+      { timeoutMs: UPSTREAM_TIMEOUT_MS, onNotification },
+    );
+  }
   let demo: DemoAuthorityHandle | null = null;
   let finished = false;
   const finish = (code: number): void => {
@@ -337,47 +469,52 @@ export async function runMcp(
     finished = true;
     upstream.close();
     front?.close();
-    if (child.exitCode === null) child.kill();
-    void (demo?.stop() ?? Promise.resolve()).finally(() => io.exit(code));
+    if (child !== null && child.exitCode === null) child.kill();
+    // The upstream session's DELETE goes out before the egress it travels on is closed.
+    void Promise.all([
+      demo?.stop() ?? Promise.resolve(),
+      upstream instanceof McpHttpClient ? upstream.ended() : Promise.resolve(),
+    ]).finally(() => {
+      upstreamEgress?.close();
+      io.exit(code);
+    });
   };
-  child.on("error", (error) => {
-    io.stderr(
-      `${JSON.stringify({ event: "MCP_UPSTREAM_FAILED", detail: (error as { code?: string }).code ?? "SPAWN_FAILED" })}\n`,
-    );
-    finish(1);
-  });
-  child.on("exit", (code, signal) => {
-    upstream.close();
-    if (!finished) {
-      io.stderr(`${JSON.stringify({ event: "MCP_UPSTREAM_EXITED", code, signal })}\n`);
+  if (child !== null) {
+    const peer = upstream as McpPeer;
+    child.on("error", (error) => {
+      io.stderr(
+        `${JSON.stringify({ event: "MCP_UPSTREAM_FAILED", detail: (error as { code?: string }).code ?? "SPAWN_FAILED" })}\n`,
+      );
       finish(1);
+    });
+    child.on("exit", (code, signal) => {
+      peer.close();
+      if (!finished) {
+        io.stderr(`${JSON.stringify({ event: "MCP_UPSTREAM_EXITED", code, signal })}\n`);
+        finish(1);
+      }
+    });
+    if (child.stdout === null) {
+      refuse("MCP_UPSTREAM_FAILED", { detail: "no stdout" }, 1);
+      return;
     }
-  });
-  if (child.stdout === null) {
-    refuse("MCP_UPSTREAM_FAILED", { detail: "no stdout" }, 1);
-    return;
+    pipeLines(child.stdout, peer);
   }
-  pipeLines(child.stdout, upstream);
 
-  let serverName = command;
+  let serverName = command ?? new URL(upstreamUrl as string).host;
   try {
-    const answer = (await upstream.request("initialize", {
-      protocolVersion: LATEST_MCP_PROTOCOL_VERSION,
-      capabilities: {},
-      clientInfo: { name: "agentsafe", version: packageVersion() },
-    })) as { protocolVersion?: unknown; serverInfo?: { name?: unknown } } | undefined;
-    if (!MCP_PROTOCOL_VERSIONS.some((version) => version === answer?.protocolVersion)) {
+    const opened = await initializeUpstream(upstream, packageVersion());
+    if (opened.serverName !== null) serverName = opened.serverName;
+  } catch (error) {
+    if (error instanceof McpUpstreamRefused && error.message === "MCP_UPSTREAM_PROTOCOL") {
       io.stderr(
         `${JSON.stringify({ event: "MCP_UPSTREAM_PROTOCOL", detail: "the server answered initialize with a revision this proxy does not speak", versions: MCP_PROTOCOL_VERSIONS })}\n`,
       );
       finish(1);
       return;
     }
-    if (typeof answer?.serverInfo?.name === "string") serverName = answer.serverInfo.name;
-    upstream.notify("notifications/initialized");
-  } catch (error) {
     io.stderr(
-      `${JSON.stringify({ event: "MCP_UPSTREAM_UNAVAILABLE", detail: error instanceof McpRpcError ? error.message : error instanceof McpPeerLost ? error.message : "MCP_UPSTREAM_FAILED" })}\n`,
+      `${JSON.stringify({ event: "MCP_UPSTREAM_UNAVAILABLE", detail: error instanceof McpRpcError || error instanceof McpPeerLost || error instanceof McpUpstreamRefused ? error.message : "MCP_UPSTREAM_FAILED" })}\n`,
     );
     finish(1);
     return;
@@ -410,7 +547,6 @@ export async function runMcp(
     throw error;
   }
   demo = authority.demo;
-  const security = new SecurityEvents((line) => io.stderr(`${line}\n`));
   const egress = new GuardedFetch({
     policy: new EgressPolicy([
       { origin: new URL(authority.baseUrl).origin, pathPrefixes: ["/"], ca: null, pins: [] },
@@ -487,6 +623,7 @@ export async function runMcp(
       mode,
       authority: authority.kind === "LOCAL" ? "local/demo" : "decionis",
       upstream: serverName,
+      upstreamTransport: upstreamUrl === null ? "stdio" : "streamable-http",
       governed: governedProfile.tools(),
       reads: [...reads],
     })}\n`,

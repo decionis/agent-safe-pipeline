@@ -100,6 +100,58 @@ const CREDENTIAL_HEADERS_REFUSED: ReadonlySet<string> = new Set([
 ]);
 const CREDENTIAL_PREFIXES_REFUSED = ["agentsafe-", "x-agent-safe-", "x-forwarded-"] as const;
 
+/**
+ * Whether a header, lower-cased, may carry an upstream credential: a token,
+ * not one the gateway sets or drops itself, not one the authority reads, and
+ * not the one naming the calling principal. The gateway's upstream and an
+ * MCP upstream (`agentsafe mcp --upstream-credential`, the `mcp` section)
+ * share the rule.
+ */
+export function credentialHeaderAllowed(name: string, principalHeader: string | null): boolean {
+  return (
+    HEADER_TOKEN.test(name) &&
+    !CREDENTIAL_HEADERS_REFUSED.has(name) &&
+    !CREDENTIAL_PREFIXES_REFUSED.some((prefix) => name.startsWith(prefix)) &&
+    name !== principalHeader?.toLowerCase()
+  );
+}
+
+/**
+ * An upstream URL as the gateway accepts one, without a trailing slash: an
+ * absolute http(s) URL with no credentials in it, over TLS unless it is on
+ * loopback or `insecure` says the network protects the hop. The gateway's
+ * upstream and an MCP upstream share the rule; `setting` names which.
+ */
+export function checkedUpstreamUrl(raw: string, insecure: boolean, setting: string): string {
+  let parsed: URL;
+  try {
+    parsed = new URL(raw.trim());
+  } catch {
+    throw new GatewayConfigError("CONFIG_INVALID", setting, "an absolute http(s) URL");
+  }
+  if (parsed.username !== "" || parsed.password !== "") {
+    throw new GatewayConfigError("CONFIG_INVALID", setting, "credentials in a URL are refused");
+  }
+  if (parsed.protocol === "https:") return parsed.href.replace(/\/$/, "");
+  if (parsed.protocol !== "http:") {
+    throw new GatewayConfigError("CONFIG_INVALID", setting, "http or https");
+  }
+  const loopback =
+    parsed.hostname === "localhost" ||
+    parsed.hostname === "127.0.0.1" ||
+    parsed.hostname === "[::1]";
+  if (!loopback && !insecure) {
+    throw new GatewayConfigError(
+      "CONFIG_INVALID",
+      setting,
+      setting === "upstream"
+        ? "plain http off loopback needs gateway.upstreamInsecure: true"
+        : "plain http off loopback is refused; use https",
+    );
+  }
+  return parsed.href.replace(/\/$/, "");
+}
+
 /** The tenant the demo authority evaluates under; a reserved fixture identifier, never an organization. */
 export const LOCAL_TENANT_ID = "00000000-0000-4000-8000-000000000009";
 export const DEFAULT_AUTHORITY_ENDPOINT = "https://api.decionis.com";
@@ -188,6 +240,22 @@ export interface GuardrailConfig {
   readonly webIdentity: { readonly roleArn: string; readonly tokenFile: string } | null;
   readonly timeoutMs: number;
   readonly maxChars: number;
+}
+
+/** The `mcp` section: the upstream MCP server, its profile and reads, and the endpoint's bounds. */
+export interface McpGatewayConfig {
+  /** The upstream server's streamable-HTTP endpoint. */
+  readonly upstream: string;
+  /** The `agent-safe.profile.mcp/1` file of the governed tools: an absolute path. */
+  readonly profile: string;
+  /** The tools forwarded without a decision. */
+  readonly reads: readonly string[];
+  /** The header the gateway, never the agent, presents to the upstream server, and the file holding its value. */
+  readonly credential: { readonly header: string; readonly file: string } | null;
+  /** The browser origins a request may name; a request naming any other is refused. */
+  readonly allowedOrigins: readonly string[];
+  readonly maxSessions: number;
+  readonly sessionIdleMs: number;
 }
 
 export interface GatewayConfig {
@@ -323,6 +391,12 @@ export interface GatewayConfig {
   /** Subject-bound sessions: null when the gateway pins no subject. */
   readonly subject: SubjectConfig | null;
   /**
+   * `/mcp` on this gateway (ADR 0013): an MCP server to the agent, in front
+   * of one streamable-HTTP MCP server, in the gateway's own mode, its calls
+   * decided by the gateway's own authority. Null serves no `/mcp`.
+   */
+  readonly mcp: McpGatewayConfig | null;
+  /**
    * The systems of record the agent zone must not reach except through this
    * gateway, as the operator declares them. Nothing here dials them: they are
    * part of what the deployment says it is (its fingerprint), and what
@@ -404,6 +478,14 @@ const method = z.preprocess(
   z.enum(CONSEQUENTIAL_METHODS),
 );
 const positiveInt = z.number().int().positive();
+/** The most agent sessions one gateway's `/mcp` holds, and the longest one lives unused. */
+const MAX_MCP_SESSIONS = 10_000;
+const MAX_MCP_SESSION_IDLE_SECONDS = 86_400;
+const DEFAULT_MCP_SESSIONS = 256;
+const DEFAULT_MCP_SESSION_IDLE_SECONDS = 1_800;
+/** The secret an MCP upstream's credential is opened as, from `mcp.upstreamCredential.file`. */
+export const MCP_UPSTREAM_CREDENTIAL_SECRET =
+  "AGENTSAFE_MCP_UPSTREAM_CREDENTIAL" satisfies SecretName;
 const url = z.string().trim().min(1).max(500);
 
 const RouteSchema = z.strictObject({
@@ -495,6 +577,23 @@ export const GatewayFileSchema = z.strictObject({
       // false: a refused write's target is not read again; on by default.
       observeRefusals: z.boolean().optional(),
       refusalWindowMs: z.number().int().min(0).max(MAX_REFUSAL_WINDOW_MS).optional(),
+    })
+    .optional(),
+  mcp: z
+    .strictObject({
+      upstream: url,
+      upstreamInsecure: z.boolean().optional(),
+      profile: z.string().trim().min(1).max(500),
+      read: z.array(z.string().trim().min(1).max(128)).max(500).optional(),
+      upstreamCredential: z
+        .strictObject({
+          header: z.string().trim().min(1).max(64),
+          file: z.string().trim().min(1).max(500),
+        })
+        .optional(),
+      allowedOrigins: z.array(z.string().trim().min(1).max(200)).max(50).optional(),
+      maxSessions: positiveInt.max(MAX_MCP_SESSIONS).optional(),
+      sessionIdleSeconds: positiveInt.max(MAX_MCP_SESSION_IDLE_SECONDS).optional(),
     })
     .optional(),
   subject: z
@@ -1263,6 +1362,31 @@ export class GatewayConfigLoader {
     }
 
     const subject = GatewayConfigLoader.subject(file, allowInsecureLoopback, sources);
+    const mcp = GatewayConfigLoader.mcp(file, sources, principalHeader);
+    // A hosted gateway's /mcp is the next step of ADR 0013, with its own
+    // onboarding; until then a hosted gateway serves none.
+    if (mcp !== null && hosted) {
+      throw new GatewayConfigError(
+        "CONFIG_INVALID",
+        "mcp",
+        "a hosted gateway does not serve /mcp yet; run it on your own gateway",
+      );
+    }
+    // A public-only gateway reaches its MCP server under the same rule as its upstream.
+    if (mcp !== null && upstreamPublicOnly) {
+      const host = new URL(mcp.upstream).hostname;
+      if (
+        !mcp.upstream.startsWith("https:") ||
+        EgressPolicy.isLoopbackHost(host) ||
+        EgressPolicy.hostAddressRefused(host, true)
+      ) {
+        throw new GatewayConfigError(
+          "CONFIG_INVALID",
+          "mcp.upstream",
+          "a public-only gateway's MCP server must be https at a public host",
+        );
+      }
+    }
     const containment = GatewayConfigLoader.containmentTargets(
       resolve<readonly string[] | null>(
         "containment.targets",
@@ -1435,6 +1559,7 @@ export class GatewayConfigLoader {
     if (edge?.usage.signing === true) required.push("AGENTSAFE_EDGE_USAGE_SIGNING_KEY");
     if (edge?.records.mode === "federate") required.push("AGENTSAFE_EDGE_RECORDS_SIGNING_KEY");
     if (credential !== null) required.push("DOWNSTREAM_CREDENTIAL");
+    if (mcp?.credential) required.push(MCP_UPSTREAM_CREDENTIAL_SECRET);
     if (gatewayToken !== null) required.push(GATEWAY_TOKEN_SECRET);
     if (acceptance !== null) required.push(ACCEPTANCE_KEY_SECRET, ACCEPTANCE_TOKEN_SECRET);
     if (escalation.mode === "DIRECT") required.push("PRESENCE_API_KEY");
@@ -1615,6 +1740,7 @@ export class GatewayConfigLoader {
         ),
       },
       subject,
+      mcp,
       containment: { targets: containment },
       acceptance,
       actor: {
@@ -1729,6 +1855,73 @@ export class GatewayConfigLoader {
             ),
       claim: section.claim ?? "sub",
       sessionTtlSeconds: section.sessionTtlSeconds ?? DEFAULT_SESSION_TTL_SECONDS,
+    };
+  }
+
+  /**
+   * The `mcp` section, when there is one. Its upstream follows the gateway
+   * upstream's URL rule, and its credential header the same rule as the
+   * gateway's; the profile and the credential are files, named absolutely.
+   */
+  private static mcp(
+    file: GatewayFile | null,
+    sources: Record<string, ConfigSource>,
+    principalHeader: string | null,
+  ): McpGatewayConfig | null {
+    const section = file?.mcp;
+    sources["mcp"] = section === undefined ? "default" : "file";
+    if (section === undefined) return null;
+    const upstream = checkedUpstreamUrl(
+      section.upstream,
+      section.upstreamInsecure ?? false,
+      "mcp.upstream",
+    );
+    if (!isAbsolute(section.profile)) {
+      throw new GatewayConfigError("CONFIG_INVALID", "mcp.profile", "an absolute path");
+    }
+    let credential: McpGatewayConfig["credential"] = null;
+    if (section.upstreamCredential !== undefined) {
+      const header = section.upstreamCredential.header.toLowerCase();
+      if (!credentialHeaderAllowed(header, principalHeader)) {
+        throw new GatewayConfigError(
+          "CONFIG_INVALID",
+          "mcp.upstreamCredential.header",
+          "a header the gateway neither sets nor sends to the authority, such as authorization or x-api-key",
+        );
+      }
+      if (!isAbsolute(section.upstreamCredential.file)) {
+        throw new GatewayConfigError(
+          "CONFIG_INVALID",
+          "mcp.upstreamCredential.file",
+          "an absolute path",
+        );
+      }
+      credential = { header, file: section.upstreamCredential.file };
+    }
+    const allowedOrigins = (section.allowedOrigins ?? []).map((origin) => {
+      let parsed: URL | null = null;
+      try {
+        parsed = new URL(origin);
+      } catch {
+        parsed = null;
+      }
+      if (parsed === null || parsed.origin === "null" || parsed.origin !== origin) {
+        throw new GatewayConfigError(
+          "CONFIG_INVALID",
+          "mcp.allowedOrigins",
+          "origins as a browser sends them: scheme, host and port, no path",
+        );
+      }
+      return origin;
+    });
+    return {
+      upstream,
+      profile: section.profile,
+      reads: [...new Set(section.read ?? [])],
+      credential,
+      allowedOrigins,
+      maxSessions: section.maxSessions ?? DEFAULT_MCP_SESSIONS,
+      sessionIdleMs: (section.sessionIdleSeconds ?? DEFAULT_MCP_SESSION_IDLE_SECONDS) * 1_000,
     };
   }
 
@@ -1875,12 +2068,7 @@ export class GatewayConfigLoader {
       );
     }
     const name = header.toLowerCase();
-    if (
-      !HEADER_TOKEN.test(name) ||
-      CREDENTIAL_HEADERS_REFUSED.has(name) ||
-      CREDENTIAL_PREFIXES_REFUSED.some((prefix) => name.startsWith(prefix)) ||
-      name === principalHeader?.toLowerCase()
-    ) {
+    if (!credentialHeaderAllowed(name, principalHeader)) {
       throw new GatewayConfigError(
         "CONFIG_INVALID",
         "upstream.credential.header",
@@ -2081,35 +2269,7 @@ export class GatewayConfigLoader {
   }
 
   private static upstreamUrl(raw: string, insecure: boolean): string {
-    let parsed: URL;
-    try {
-      parsed = new URL(raw.trim());
-    } catch {
-      throw new GatewayConfigError("CONFIG_INVALID", "upstream", "an absolute http(s) URL");
-    }
-    if (parsed.username !== "" || parsed.password !== "") {
-      throw new GatewayConfigError(
-        "CONFIG_INVALID",
-        "upstream",
-        "credentials in a URL are refused",
-      );
-    }
-    if (parsed.protocol === "https:") return parsed.href.replace(/\/$/, "");
-    if (parsed.protocol !== "http:") {
-      throw new GatewayConfigError("CONFIG_INVALID", "upstream", "http or https");
-    }
-    const loopback =
-      parsed.hostname === "localhost" ||
-      parsed.hostname === "127.0.0.1" ||
-      parsed.hostname === "[::1]";
-    if (!loopback && !insecure) {
-      throw new GatewayConfigError(
-        "CONFIG_INVALID",
-        "upstream",
-        "plain http off loopback needs gateway.upstreamInsecure: true",
-      );
-    }
-    return parsed.href.replace(/\/$/, "");
+    return checkedUpstreamUrl(raw, insecure, "upstream");
   }
 
   private static authorityUrl(

@@ -466,6 +466,67 @@ in `agentsafe_requests_total{kind="tenant_key_refused"}`, and the tenant's own k
 before: the bound is on the evidence a flood costs, not on the tenant's traffic, which a refusal
 never spends.
 
+## MCP: `/mcp`
+
+With an `mcp` section the gateway is also an MCP server, at `/mcp`, in front of one MCP server
+reached over MCP's streamable-HTTP transport: the same governing as
+[`agentsafe mcp`](../authority/mcp-server.md) on stdio, for agents that connect over HTTP
+([ADR 0013](../architecture/decisions/0013-mcp-server.md), step 3).
+
+```yaml
+version: 1
+gateway:
+  upstream: "https://billing.internal.example"
+  tenantKeyDigests: ["sha256:..."]
+mcp:
+  upstream: "https://billing-mcp.internal.example/mcp"
+  profile: "/etc/agentsafe/billing.mcp.json"
+  read: ["get_payment", "list_refunds"]
+  upstreamCredential:
+    header: "authorization"
+    file: "/run/secrets/billing-mcp"
+```
+
+| Setting                  | Meaning                                                                                                                                                                        |
+| ------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `mcp.upstream`           | the MCP server's streamable-HTTP endpoint; https, or plain http on loopback, as for `gateway.upstream`; required                                                               |
+| `mcp.upstreamInsecure`   | `true` lets plain http off loopback through, where the network protects the hop; `false` by default                                                                            |
+| `mcp.profile`            | the [MCP Tool Profile](../../spec/profiles/mcp/v1/README.md) file of the governed tools, an absolute path; required                                                            |
+| `mcp.read`               | the tools forwarded without a decision; a tool also in the profile refuses the gateway at start                                                                                |
+| `mcp.upstreamCredential` | `header` and `file`: the header the gateway, never the agent, presents to the MCP server, and the file holding its value; the same header rule as `gateway.upstreamCredential` |
+| `mcp.allowedOrigins`     | the browser origins (`https://agent.example`) a request may name in `Origin`; a request naming any other is `403 MCP_ORIGIN_REFUSED`. Empty by default                         |
+| `mcp.maxSessions`        | the agent sessions held at once, 256 by default; past it `initialize` is `503 MCP_SESSIONS_FULL`                                                                               |
+| `mcp.sessionIdleSeconds` | how long a session lives unused, 1,800 by default; then its upstream session is ended                                                                                          |
+
+- **The mode is the gateway's own** (`authority.mode`), and so is the authority: one gateway
+  decides one way, for HTTP and for MCP. The intent's actor is `actor`, and its organization is
+  the gateway's.
+- **Who may call it** is decided as for every other request: the tenant key when digests are set,
+  then the rate. A subject session or subject token (`subject`) is resolved per request and
+  checked against a governed tool's subject argument; one that does not stand is
+  `401 SUBJECT_SESSION_INVALID` or `401 SUBJECT_TOKEN_INVALID`.
+- **Origin.** A request that names no `Origin`, as a client outside a browser sends, is admitted;
+  one that names an origin is admitted only when it is in `mcp.allowedOrigins`, and its answer
+  then carries `Access-Control-Allow-Origin` and exposes `Mcp-Session-Id`. A browser's preflight
+  (`OPTIONS /mcp`) is answered for an allowed origin before the tenant key, since it carries none.
+- **Sessions.** `initialize` opens a session, named in `Mcp-Session-Id`, with an upstream session
+  of its own; every later request names it (`400 MCP_SESSION_REQUIRED` without,
+  `404 MCP_SESSION_UNKNOWN` for one the gateway does not hold), and `DELETE /mcp` ends both.
+  Sessions live in the process: a restart, or another replica, does not know them, and the client
+  initializes again on the `404`.
+- **JSON only.** Each request is answered with one JSON message; the endpoint opens no event
+  stream (`GET /mcp` is `405`), so `notifications/tools/list_changed` is not relayed and
+  `initialize` advertises `listChanged: false`. An `Accept` that admits no JSON is `406`. Behind,
+  the gateway reads the MCP server's answers as JSON or as event streams.
+- **What `/mcp` takes over.** With an `mcp` section, `/mcp` is the gateway's and is never
+  forwarded to `gateway.upstream`. The gateway still needs `gateway.upstream`.
+- **Public-only and hosted.** With `gateway.upstreamPublicOnly`, `mcp.upstream` must be https at a
+  public host, and is reached through the guarded egress under the same address check. A hosted
+  gateway refuses an `mcp` section: hosted `/mcp` is the next step of ADR 0013.
+
+Every tool call is an `MCP_CALL` line on the gateway's output, beside its `INTERCEPTED` lines, and
+every step of a governed call is on its evidence chain.
+
 ## Presence
 
 ```yaml

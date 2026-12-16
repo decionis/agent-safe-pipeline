@@ -7,7 +7,7 @@ import {
 } from "@decionis/agent-safe-pipeline";
 import { McpGuard } from "../../../src/adapters/mcp/McpGuard.js";
 import { errorLine, parseMessage, resultLine } from "../../../src/adapters/mcp/McpJsonRpc.js";
-import { McpPeer } from "../../../src/adapters/mcp/McpPeer.js";
+import { McpPeer, type McpClient } from "../../../src/adapters/mcp/McpPeer.js";
 import {
   McpProxy,
   upstreamInvoke,
@@ -64,7 +64,9 @@ export function proxyOver(options: {
   readonly profile: unknown;
   readonly reads?: readonly string[];
   readonly mode: McpProxyMode;
-  readonly upstream: McpPeer;
+  readonly upstream: McpClient;
+  readonly transport?: "stdio" | "streamable-http";
+  readonly listChanged?: boolean;
   readonly verdict?: (intent: JsonObject) => "ALLOW" | "BLOCK" | "ESCALATE";
   readonly authority?: DecisionAuthority;
   readonly subject?: string;
@@ -93,6 +95,8 @@ export function proxyOver(options: {
     reads: new Set(options.reads ?? []),
     ...(options.mode === "SHADOW" ? { shadow: new ShadowPipeline(authority) } : {}),
     ...(options.subject === undefined ? {} : { session: { subject: options.subject } }),
+    ...(options.transport === undefined ? {} : { transport: options.transport }),
+    ...(options.listChanged === undefined ? {} : { listChanged: options.listChanged }),
     serverInfo: { name: "agentsafe", version: "0.0.0-test" },
     onCall: (event) => events.push(event),
   });

@@ -1,15 +1,27 @@
+import { spawn, type ChildProcess } from "node:child_process";
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { createServer } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js";
+import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
+import type { Transport } from "@modelcontextprotocol/sdk/shared/transport.js";
+import { LOOPBACK_ORIGIN, startHttpBilling } from "./UpstreamHttp.js";
 
 /**
- * Interoperability: the MCP SDK's own client talks to `agentsafe mcp`, which
- * stands in front of an MCP SDK server started as its child. No key is set,
- * so the local demo authority decides: ALLOW up to 10000 minor units,
- * ESCALATE up to 100000, BLOCK above. Exits non-zero on any mismatch.
+ * Interoperability: the MCP SDK's own clients and servers on both sides of
+ * AgentSafe, on every transport it speaks. No key is set, so the local demo
+ * authority decides: ALLOW up to 10000 minor units, ESCALATE up to 100000,
+ * BLOCK above. Exits non-zero on any mismatch.
+ *
+ * 1. stdio in front, stdio behind: the SDK's stdio client to `agentsafe mcp`,
+ *    an SDK server its child.
+ * 2. stdio in front, streamable HTTP behind: `agentsafe mcp --upstream` to an
+ *    SDK streamable-HTTP server that requires a credential the agent never holds.
+ * 3. streamable HTTP in front and behind: the SDK's streamable-HTTP client to
+ *    `/mcp` on `agentsafe proxy`, in front of the same kind of server.
  */
 const cli = fileURLToPath(new URL("../../../packages/agentsafe/dist/Cli.js", import.meta.url));
 const upstream = fileURLToPath(new URL("./Upstream.js", import.meta.url));
@@ -54,14 +66,22 @@ interface Called {
   readonly content?: unknown;
 }
 
-async function session(mode: "SHADOW" | "ENFORCEMENT"): Promise<{ client: Client; calls: string }> {
-  const calls = join(work, `${mode}.calls.jsonl`);
-  writeFileSync(calls, "");
-  const environment: Record<string, string> = {};
+/** No key and a fresh home: the local demo authority, never a stored login. */
+function environment(extra: Record<string, string> = {}): Record<string, string> {
+  const inherited: Record<string, string> = {};
   for (const name of ["PATH", "SYSTEMROOT"]) {
     const value = process.env[name];
-    if (value !== undefined) environment[name] = value;
+    if (value !== undefined) inherited[name] = value;
   }
+  return { ...inherited, HOME: work, AGENTSAFE_HOME: work, XDG_CONFIG_HOME: work, ...extra };
+}
+
+async function session(
+  mode: "SHADOW" | "ENFORCEMENT",
+  upstreamArgs: readonly string[] | null = null,
+): Promise<{ client: Client; calls: string }> {
+  const calls = join(work, `${mode}.calls.jsonl`);
+  writeFileSync(calls, "");
   const transport = new StdioClientTransport({
     command: process.execPath,
     args: [
@@ -73,18 +93,9 @@ async function session(mode: "SHADOW" | "ENFORCEMENT"): Promise<{ client: Client
       profile,
       "--read",
       "get_payment",
-      "--",
-      process.execPath,
-      upstream,
+      ...(upstreamArgs ?? ["--", process.execPath, upstream]),
     ],
-    // No key and a fresh home: the local demo authority, never a stored login.
-    env: {
-      ...environment,
-      HOME: work,
-      AGENTSAFE_HOME: work,
-      XDG_CONFIG_HOME: work,
-      UPSTREAM_CALLS: calls,
-    },
+    env: environment({ UPSTREAM_CALLS: calls }),
     stderr: "ignore",
   });
   const client = new Client({ name: "interop-client", version: "0.1.0" });
@@ -103,76 +114,132 @@ async function call(client: Client, name: string, args: Record<string, unknown>)
   return (await client.callTool({ name, arguments: args })) as Called;
 }
 
-try {
-  const enforce = await session("ENFORCEMENT");
-  const server = enforce.client.getServerVersion();
-  check("initialize: the proxy answers as agentsafe", server?.name === "agentsafe", server);
+/** Every outcome in enforcement, through whichever transports `client` and AgentSafe use. */
+async function enforcement(client: Client, label: string, listChanged: boolean): Promise<void> {
+  const server = client.getServerVersion();
   check(
-    "initialize: tools capability only",
-    JSON.stringify(enforce.client.getServerCapabilities()) ===
-      JSON.stringify({ tools: { listChanged: true } }),
-    enforce.client.getServerCapabilities(),
+    `${label} initialize: the proxy answers as agentsafe`,
+    server?.name === "agentsafe",
+    server,
   );
-  await enforce.client.ping();
-  const { tools } = await enforce.client.listTools();
+  check(
+    `${label} initialize: tools capability only`,
+    JSON.stringify(client.getServerCapabilities()) === JSON.stringify({ tools: { listChanged } }),
+    client.getServerCapabilities(),
+  );
+  await client.ping();
+  const { tools } = await client.listTools();
   const names = tools.map((tool) => tool.name).sort();
   check(
-    "tools/list: governed and read tools only",
+    `${label} tools/list: governed and read tools only`,
     JSON.stringify(names) === JSON.stringify(["get_payment", "refund_payment"]),
     names,
   );
   const described = tools.find((tool) => tool.name === "refund_payment");
   check(
-    "tools/list: the upstream's own description and schema",
+    `${label} tools/list: the upstream's own description and schema`,
     described?.description === "Refund part or all of a payment." &&
       described.inputSchema.properties?.["amountMinor"] !== undefined,
     described,
   );
-
-  const read = await call(enforce.client, "get_payment", { paymentId: "p-1" });
-  check("read: forwarded", read.isError !== true, read);
-  const allowed = await call(enforce.client, "refund_payment", {
-    paymentId: "p-1",
-    amountMinor: 5000,
-  });
+  const read = await call(client, "get_payment", { paymentId: "p-1" });
+  check(`${label} read: forwarded`, read.isError !== true, read);
+  const allowed = await call(client, "refund_payment", { paymentId: "p-1", amountMinor: 5000 });
   check(
-    "ALLOW: forwarded once, the server's own result",
+    `${label} ALLOW: forwarded once, the server's own result`,
     allowed.isError !== true && JSON.stringify(allowed.content).includes("refunded 5000"),
     allowed,
   );
-  const escalated = await call(enforce.client, "refund_payment", {
-    paymentId: "p-2",
-    amountMinor: 50_000,
-  });
+  const escalated = await call(client, "refund_payment", { paymentId: "p-2", amountMinor: 50_000 });
   check(
-    "ESCALATE: not run, retry after approval",
+    `${label} ESCALATE: not run, retry after approval`,
     escalated.isError === true &&
       escalated.structuredContent?.["verdict"] === "ESCALATE" &&
       escalated.structuredContent["executed"] === false &&
       escalated.structuredContent["retry"] === "after-approval",
     escalated,
   );
-  const blocked = await call(enforce.client, "refund_payment", {
-    paymentId: "p-3",
-    amountMinor: 500_000,
-  });
+  const blocked = await call(client, "refund_payment", { paymentId: "p-3", amountMinor: 500_000 });
   check(
-    "BLOCK: not run, never retry",
+    `${label} BLOCK: not run, never retry`,
     blocked.isError === true &&
       blocked.structuredContent?.["verdict"] === "BLOCK" &&
       blocked.structuredContent["retry"] === "never",
     blocked,
   );
-  const unsorted = await call(enforce.client, "close_account", { accountId: "a-1" });
+  const unsorted = await call(client, "close_account", { accountId: "a-1" });
   check(
-    "unsorted tool: refused, not bound",
+    `${label} unsorted tool: refused, not bound`,
     unsorted.isError === true && unsorted.structuredContent?.["reason"] === "MCP_TOOL_NOT_BOUND",
     unsorted,
   );
+}
+
+/** A port nothing listens on now, for the gateway to take. */
+async function freePort(): Promise<number> {
+  const probe = createServer();
+  probe.listen(0, "127.0.0.1");
+  await new Promise<void>((resolve) => probe.once("listening", () => resolve()));
+  const address = probe.address();
+  const port = typeof address === "object" && address !== null ? address.port : 0;
+  await new Promise<void>((resolve) => probe.close(() => resolve()));
+  return port;
+}
+
+/** `agentsafe proxy` with an `mcp` section, ready once its readiness route answers. */
+async function gateway(
+  billingUrl: string,
+  credentialFile: string,
+): Promise<{
+  readonly url: string;
+  readonly process: ChildProcess;
+}> {
+  const port = await freePort();
+  const config = join(work, "agentsafe.json");
+  writeFileSync(
+    config,
+    JSON.stringify({
+      version: 1,
+      gateway: { listen: `127.0.0.1:${String(port)}`, upstream: new URL(billingUrl).origin },
+      mcp: {
+        upstream: billingUrl,
+        profile,
+        read: ["get_payment"],
+        upstreamCredential: { header: CREDENTIAL_HEADER, file: credentialFile },
+      },
+    }),
+  );
+  const child = spawn(
+    process.execPath,
+    [cli, "proxy", "--mode", "enforcement", "--config", config],
+    { env: environment(), stdio: "ignore" },
+  );
+  const origin = `${LOOPBACK_ORIGIN}:${String(port)}`;
+  for (let attempt = 0; attempt < 200; attempt += 1) {
+    try {
+      if ((await fetch(`${origin}/_agentsafe/readyz`)).ok)
+        return { url: `${origin}/mcp`, process: child };
+    } catch {
+      // Not listening yet.
+    }
+    await new Promise((resolve) => setTimeout(resolve, 50));
+  }
+  child.kill();
+  throw new Error("the gateway did not become ready");
+}
+
+/** The header the HTTP billing server requires, and the value only AgentSafe is given. */
+const CREDENTIAL_HEADER = "x-billing-credential";
+const CREDENTIAL_VALUE = "synthetic-billing-credential";
+
+try {
+  // 1. stdio in front, stdio behind.
+  const enforce = await session("ENFORCEMENT");
+  await enforcement(enforce.client, "stdio/stdio", true);
   await enforce.client.close();
   const enforced = reached(enforce.calls);
   check(
-    "ENFORCEMENT: only the read and the allowed call reached the server",
+    "stdio/stdio ENFORCEMENT: only the read and the allowed call reached the server",
     JSON.stringify(enforced) === JSON.stringify(["get_payment", "refund_payment"]),
     enforced,
   );
@@ -183,16 +250,73 @@ try {
     amountMinor: 500_000,
   });
   check(
-    "SHADOW: a would-be BLOCK still runs",
+    "stdio/stdio SHADOW: a would-be BLOCK still runs",
     observed.isError !== true && JSON.stringify(observed.content).includes("refunded 500000"),
     observed,
   );
   await shadow.client.close();
   check(
-    "SHADOW: the call reached the server",
+    "stdio/stdio SHADOW: the call reached the server",
     JSON.stringify(reached(shadow.calls)) === JSON.stringify(["refund_payment"]),
     reached(shadow.calls),
   );
+
+  // 2. stdio in front, streamable HTTP behind, the server's credential in a file.
+  const credentialFile = join(work, "billing.credential");
+  writeFileSync(credentialFile, `${CREDENTIAL_VALUE}\n`);
+  const behind = await startHttpBilling({ header: CREDENTIAL_HEADER, value: CREDENTIAL_VALUE });
+  try {
+    const viaUrl = await session("ENFORCEMENT", [
+      "--upstream",
+      behind.url,
+      "--upstream-credential",
+      `${CREDENTIAL_HEADER}=${credentialFile}`,
+    ]);
+    await enforcement(viaUrl.client, "stdio/http", true);
+    await viaUrl.client.close();
+    check(
+      "stdio/http ENFORCEMENT: only the read and the allowed call reached the server",
+      JSON.stringify(behind.reached) === JSON.stringify(["get_payment", "refund_payment"]),
+      behind.reached,
+    );
+    check(
+      "stdio/http: every request carried a session and the revision after initialize",
+      behind.headers
+        .filter((headers) => headers["mcp-session-id"] !== undefined)
+        .every((headers) => headers["mcp-protocol-version"] !== undefined) &&
+        behind.headers.some((headers) => headers["mcp-session-id"] !== undefined),
+      behind.headers.length,
+    );
+  } finally {
+    await behind.close();
+  }
+
+  // 3. streamable HTTP in front (`/mcp` on agentsafe proxy) and behind.
+  const upstreamHttp = await startHttpBilling({
+    header: CREDENTIAL_HEADER,
+    value: CREDENTIAL_VALUE,
+  });
+  let proxy: ChildProcess | null = null;
+  try {
+    const started = await gateway(upstreamHttp.url, credentialFile);
+    proxy = started.process;
+    const transport = new StreamableHTTPClientTransport(new URL(started.url));
+    const client = new Client({ name: "interop-client", version: "0.1.0" });
+    // The SDK's transport types its optional handlers loosely for exactOptionalPropertyTypes.
+    await client.connect(transport as Transport);
+    await enforcement(client, "http/http", false);
+    check("http/http: the gateway named a session", transport.sessionId !== undefined, null);
+    await transport.terminateSession();
+    await client.close();
+    check(
+      "http/http ENFORCEMENT: only the read and the allowed call reached the server",
+      JSON.stringify(upstreamHttp.reached) === JSON.stringify(["get_payment", "refund_payment"]),
+      upstreamHttp.reached,
+    );
+  } finally {
+    proxy?.kill();
+    await upstreamHttp.close();
+  }
 } finally {
   rmSync(work, { recursive: true, force: true });
 }

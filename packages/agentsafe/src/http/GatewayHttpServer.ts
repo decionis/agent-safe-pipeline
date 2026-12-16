@@ -20,6 +20,8 @@ import { TENANT_KEY_HEADER } from "../gateway/GatewayConfig.js";
 import { ACCEPTANCE_RUN_HEADER } from "../acceptance/AcceptanceRun.js";
 import type { InterceptedRequest } from "../gateway/InterceptedRequest.js";
 import { UPSTREAM_PROOF_HEADER } from "../gateway/UpstreamProof.js";
+import type { McpHttpAnswer, McpHttpFront } from "../adapters/mcp/McpHttpFront.js";
+import { MAX_MESSAGE_BYTES } from "../adapters/mcp/McpJsonRpc.js";
 import { METRICS_CONTENT_TYPE, RESPONSE_HEADERS } from "./Routes.js";
 import type { TlsListener } from "./TlsListener.js";
 import type { TcpHostRelay } from "../http/TcpHostRelay.js";
@@ -40,6 +42,8 @@ const MAX_ACCEPTANCE_BYTES = 256 * 1024;
 /** A token exchange request is a short form; anything longer is not one. */
 const MAX_EXCHANGE_BYTES = 16 * 1024;
 const INTENT_ID = /^[0-9a-f-]{36}$/;
+/** The gateway's MCP endpoint, when its configuration has an `mcp` section (ADR 0013). */
+export const MCP_PATH = "/mcp";
 const METHOD_OVERRIDE_HEADERS = ["x-http-method-override", "x-http-method", "x-method-override"];
 
 /**
@@ -183,6 +187,18 @@ export class GatewayHttpServer {
       if (url.pathname === GATEWAY_PREFIX || url.pathname.startsWith(`${GATEWAY_PREFIX}/`)) {
         return await this.own(gateway, method, url, request, response);
       }
+      // A browser's preflight for /mcp carries no credential, so it is
+      // answered before the tenant key, by the allowed origins alone.
+      if (url.pathname === MCP_PATH && gateway.mcp !== null && method === "OPTIONS") {
+        return GatewayHttpServer.answerMcp(
+          response,
+          gateway.mcp.preflight({
+            method,
+            headers: GatewayHttpServer.headersOf(request),
+            body: Buffer.alloc(0),
+          }),
+        );
+      }
       // The tenant's traffic, and only it, needs the tenant's key; the gateway's
       // own routes answer platform probes and the operator.
       const presented = request.headers[TENANT_KEY_HEADER];
@@ -199,6 +215,11 @@ export class GatewayHttpServer {
         throw new GuardError(429, "RATE_LIMITED", {
           "retry-after": String(rate.retryAfterSeconds),
         });
+      }
+      // `/mcp` is the gateway's own MCP server when it has one (ADR 0013),
+      // admitted as every other request is, by the tenant key and the rate.
+      if (url.pathname === MCP_PATH && gateway.mcp !== null) {
+        return await this.mcp(gateway, gateway.mcp, method, request, response);
       }
       // The upstream must act on the method the gateway classified. Common
       // override headers can otherwise turn an unevaluated GET into a write.
@@ -506,6 +527,36 @@ export class GatewayHttpServer {
           ? await gateway.decideAcceptance(text("run_id"), text("write"))
           : await gateway.closeAcceptance(text("run_id"), body["zone"]);
     return GatewayHttpServer.reply(response, answer.status, answer.body);
+  }
+
+  /**
+   * `/mcp`: the body bounded as one MCP message, the caller's subject session
+   * resolved as for any governed request, and the endpoint's answer written
+   * as it is. A session that does not stand is refused before the endpoint
+   * sees the request.
+   */
+  private async mcp(
+    gateway: Gateway,
+    front: McpHttpFront,
+    method: string,
+    request: IncomingMessage,
+    response: ServerResponse,
+  ): Promise<void> {
+    const body =
+      method === "POST"
+        ? await GatewayHttpServer.readBody(request, MAX_MESSAGE_BYTES)
+        : Buffer.alloc(0);
+    const headers = GatewayHttpServer.headersOf(request);
+    const subject = await gateway.mcpSubject(headers);
+    if (typeof subject === "string") throw new GuardError(401, subject);
+    GatewayHttpServer.answerMcp(response, await front.handle({ method, headers, body }, subject));
+  }
+
+  private static answerMcp(response: ServerResponse, answer: McpHttpAnswer): void {
+    // Stryker disable next-line ConditionalExpression: a reply is written once per request; the guard is defensive.
+    if (response.headersSent) return;
+    response.writeHead(answer.status, { ...RESPONSE_HEADERS, ...answer.headers });
+    response.end(answer.body ?? undefined);
   }
 
   /** Header names lower-cased, repeated values joined as Node joins them, `set-cookie` aside. */

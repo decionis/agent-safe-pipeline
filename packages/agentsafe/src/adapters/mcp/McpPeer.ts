@@ -35,10 +35,42 @@ export class McpRpcError extends Error {
  * peer acted on it.
  */
 export class McpPeerLost extends Error {
-  public constructor(code: "MCP_UPSTREAM_CLOSED" | "MCP_UPSTREAM_TIMEOUT") {
+  /**
+   * `MCP_UPSTREAM_CLOSED`: the peer went away, or the connection to it broke.
+   * `MCP_UPSTREAM_TIMEOUT`: it did not answer in time. `MCP_UPSTREAM_FAILED`:
+   * over HTTP, it answered with a failure that does not say whether it acted
+   * (a 5xx, a 408, or a body that is not an answer).
+   */
+  public constructor(code: "MCP_UPSTREAM_CLOSED" | "MCP_UPSTREAM_TIMEOUT" | "MCP_UPSTREAM_FAILED") {
     super(code);
     this.name = "McpPeerLost";
   }
+}
+
+/**
+ * A request the upstream server turned away before it was handled: over
+ * HTTP, a 4xx other than 408 (`MCP_UPSTREAM_HTTP_<status>`). The message is
+ * that code. The server did not act on it, and the same request will be
+ * turned away the same way.
+ */
+export class McpUpstreamRefused extends Error {
+  public constructor(code: string) {
+    super(code);
+    this.name = "McpUpstreamRefused";
+  }
+}
+
+/**
+ * The client side of one MCP session with an upstream server, whatever the
+ * transport: a child process's stdio (`McpPeer`) or streamable HTTP
+ * (`McpHttpClient`). A request is answered, or rejected with `McpRpcError`
+ * (the server answered an error), `McpUpstreamRefused` (it turned the request
+ * away) or `McpPeerLost` (nobody can say what became of it).
+ */
+export interface McpClient {
+  request(method: string, params?: Record<string, unknown>): Promise<unknown>;
+  notify(method: string, params?: Record<string, unknown>): void;
+  close(): void;
 }
 
 export interface McpPeerOptions {
@@ -66,7 +98,7 @@ interface Pending {
  * The proxy holds two: the agent's, where it is the server, and the upstream
  * server's, where it is the client.
  */
-export class McpPeer {
+export class McpPeer implements McpClient {
   private readonly pending = new Map<JsonRpcId, Pending>();
   private next = 1;
   private closed = false;

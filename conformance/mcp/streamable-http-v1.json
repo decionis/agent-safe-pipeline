@@ -1,0 +1,435 @@
+{
+  "description": "The streamable-HTTP framing of agentsafe mcp, step 3 of ADR 0013. 'front' is what /mcp on agentsafe proxy answers each HTTP request with, the agent's side: a session is opened first wherever a request names '{session}', and the upstream is the synthetic server of proxy-v1.json, which allows every governed call. 'events' is how an upstream's text/event-stream answer is read. 'statuses' is what an upstream's HTTP answer to a forwarded tools/call means for it: refused (the server did not act: executed false, retry never) or lost (it may have: executed null, retry reconcile, and the reason is the executor's PROVIDER_OUTCOME_UNKNOWN, as for a stdio server that exits or goes silent). Headers are matched on the names given; bodies on the fields given. Synthetic throughout.",
+  "front": [
+    {
+      "description": "initialize opens a session, names it, and answers in JSON, advertising no list changes",
+      "request": {
+        "method": "POST",
+        "headers": {
+          "content-type": "application/json",
+          "accept": "application/json, text/event-stream"
+        },
+        "body": {
+          "jsonrpc": "2.0",
+          "id": 1,
+          "method": "initialize",
+          "params": {
+            "protocolVersion": "2025-06-18",
+            "capabilities": {},
+            "clientInfo": {
+              "name": "synthetic-client",
+              "version": "1.0.0"
+            }
+          }
+        }
+      },
+      "response": {
+        "status": 200,
+        "headers": {
+          "content-type": "application/json"
+        },
+        "session": true,
+        "body": {
+          "jsonrpc": "2.0",
+          "id": 1,
+          "result": {
+            "protocolVersion": "2025-06-18",
+            "capabilities": {
+              "tools": {
+                "listChanged": false
+              }
+            },
+            "serverInfo": {
+              "name": "agentsafe"
+            }
+          }
+        }
+      }
+    },
+    {
+      "description": "a request within the session is answered with one JSON message",
+      "request": {
+        "method": "POST",
+        "headers": {
+          "content-type": "application/json",
+          "accept": "application/json, text/event-stream",
+          "mcp-session-id": "{session}",
+          "mcp-protocol-version": "2025-06-18"
+        },
+        "body": {
+          "jsonrpc": "2.0",
+          "id": 2,
+          "method": "ping"
+        }
+      },
+      "response": {
+        "status": 200,
+        "headers": {
+          "content-type": "application/json"
+        },
+        "body": {
+          "jsonrpc": "2.0",
+          "id": 2,
+          "result": {}
+        }
+      }
+    },
+    {
+      "description": "a governed call within the session is decided and forwarded",
+      "request": {
+        "method": "POST",
+        "headers": {
+          "content-type": "application/json",
+          "accept": "application/json, text/event-stream",
+          "mcp-session-id": "{session}",
+          "mcp-protocol-version": "2025-06-18"
+        },
+        "body": {
+          "jsonrpc": "2.0",
+          "id": 3,
+          "method": "tools/call",
+          "params": {
+            "name": "refund_payment",
+            "arguments": {
+              "paymentId": "synthetic-payment-1",
+              "amountMinor": 5000
+            }
+          }
+        }
+      },
+      "response": {
+        "status": 200,
+        "body": {
+          "jsonrpc": "2.0",
+          "id": 3,
+          "result": "upstreamResult"
+        }
+      }
+    },
+    {
+      "description": "a notification is taken with 202 and no body",
+      "request": {
+        "method": "POST",
+        "headers": {
+          "content-type": "application/json",
+          "accept": "application/json, text/event-stream",
+          "mcp-session-id": "{session}",
+          "mcp-protocol-version": "2025-06-18"
+        },
+        "body": {
+          "jsonrpc": "2.0",
+          "method": "notifications/initialized"
+        }
+      },
+      "response": {
+        "status": 202,
+        "body": null
+      }
+    },
+    {
+      "description": "a request without a session is refused",
+      "request": {
+        "method": "POST",
+        "headers": {
+          "content-type": "application/json",
+          "accept": "application/json, text/event-stream"
+        },
+        "body": {
+          "jsonrpc": "2.0",
+          "id": 4,
+          "method": "tools/list"
+        }
+      },
+      "response": {
+        "status": 400,
+        "body": {
+          "code": "MCP_SESSION_REQUIRED"
+        }
+      }
+    },
+    {
+      "description": "a request naming a session the endpoint does not hold is 404, so the client initializes again",
+      "request": {
+        "method": "POST",
+        "headers": {
+          "content-type": "application/json",
+          "accept": "application/json, text/event-stream",
+          "mcp-session-id": "synthetic-unknown-session"
+        },
+        "body": {
+          "jsonrpc": "2.0",
+          "id": 5,
+          "method": "tools/list"
+        }
+      },
+      "response": {
+        "status": 404,
+        "body": {
+          "code": "MCP_SESSION_UNKNOWN"
+        }
+      }
+    },
+    {
+      "description": "a revision header the proxy does not speak is refused",
+      "request": {
+        "method": "POST",
+        "headers": {
+          "content-type": "application/json",
+          "accept": "application/json, text/event-stream",
+          "mcp-session-id": "{session}",
+          "mcp-protocol-version": "2023-01-01"
+        },
+        "body": {
+          "jsonrpc": "2.0",
+          "id": 6,
+          "method": "tools/list"
+        }
+      },
+      "response": {
+        "status": 400,
+        "body": {
+          "code": "MCP_PROTOCOL_VERSION_UNSUPPORTED"
+        }
+      }
+    },
+    {
+      "description": "an origin that is not allowed is refused before anything else (DNS rebinding)",
+      "request": {
+        "method": "POST",
+        "headers": {
+          "content-type": "application/json",
+          "accept": "application/json, text/event-stream",
+          "origin": "https://elsewhere.example"
+        },
+        "body": {
+          "jsonrpc": "2.0",
+          "id": 1,
+          "method": "initialize",
+          "params": {
+            "protocolVersion": "2025-06-18",
+            "capabilities": {},
+            "clientInfo": {
+              "name": "synthetic-client",
+              "version": "1.0.0"
+            }
+          }
+        }
+      },
+      "response": {
+        "status": 403,
+        "body": {
+          "code": "MCP_ORIGIN_REFUSED"
+        }
+      }
+    },
+    {
+      "description": "an Accept that admits no JSON is refused: this endpoint answers in JSON only",
+      "request": {
+        "method": "POST",
+        "headers": {
+          "content-type": "application/json",
+          "accept": "text/event-stream"
+        },
+        "body": {
+          "jsonrpc": "2.0",
+          "id": 1,
+          "method": "initialize",
+          "params": {
+            "protocolVersion": "2025-06-18",
+            "capabilities": {},
+            "clientInfo": {
+              "name": "synthetic-client",
+              "version": "1.0.0"
+            }
+          }
+        }
+      },
+      "response": {
+        "status": 406,
+        "body": {
+          "code": "MCP_NOT_ACCEPTABLE"
+        }
+      }
+    },
+    {
+      "description": "a body that is not application/json is refused",
+      "request": {
+        "method": "POST",
+        "headers": {
+          "content-type": "text/plain",
+          "accept": "application/json, text/event-stream"
+        },
+        "body": {
+          "jsonrpc": "2.0",
+          "id": 1,
+          "method": "initialize",
+          "params": {
+            "protocolVersion": "2025-06-18",
+            "capabilities": {},
+            "clientInfo": {
+              "name": "synthetic-client",
+              "version": "1.0.0"
+            }
+          }
+        }
+      },
+      "response": {
+        "status": 415,
+        "body": {
+          "code": "MCP_CONTENT_TYPE"
+        }
+      }
+    },
+    {
+      "description": "a body that is not JSON is a parse error, with 400",
+      "request": {
+        "method": "POST",
+        "headers": {
+          "content-type": "application/json",
+          "accept": "application/json, text/event-stream"
+        },
+        "body": "{"
+      },
+      "response": {
+        "status": 400,
+        "body": {
+          "jsonrpc": "2.0",
+          "id": null,
+          "error": {
+            "code": -32700
+          }
+        }
+      }
+    },
+    {
+      "description": "a batch is refused, as the revisions the proxy speaks refuse one",
+      "request": {
+        "method": "POST",
+        "headers": {
+          "content-type": "application/json",
+          "accept": "application/json, text/event-stream"
+        },
+        "body": [
+          {
+            "jsonrpc": "2.0",
+            "id": 7,
+            "method": "ping"
+          }
+        ]
+      },
+      "response": {
+        "status": 400,
+        "body": {
+          "jsonrpc": "2.0",
+          "error": {
+            "code": -32600
+          }
+        }
+      }
+    },
+    {
+      "description": "a GET is 405: the endpoint opens no event stream",
+      "request": {
+        "method": "GET",
+        "headers": {}
+      },
+      "response": {
+        "status": 405,
+        "headers": {
+          "allow": "POST, DELETE"
+        }
+      }
+    },
+    {
+      "description": "a DELETE ends the session",
+      "request": {
+        "method": "DELETE",
+        "headers": {
+          "mcp-session-id": "{session}"
+        }
+      },
+      "response": {
+        "status": 204,
+        "body": null
+      }
+    },
+    {
+      "description": "a DELETE without a session is refused",
+      "request": {
+        "method": "DELETE",
+        "headers": {}
+      },
+      "response": {
+        "status": 400,
+        "body": {
+          "code": "MCP_SESSION_REQUIRED"
+        }
+      }
+    }
+  ],
+  "events": [
+    {
+      "stream": "data: {\"a\":1}\n\n",
+      "data": ["{\"a\":1}"]
+    },
+    {
+      "stream": ": comment\nevent: message\nid: 4\ndata: one\ndata: two\n\n",
+      "data": ["one\ntwo"]
+    },
+    {
+      "stream": "data:no-space\r\n\r\ndata: last",
+      "data": ["no-space", "last"]
+    },
+    {
+      "stream": "retry: 100\n\n\n",
+      "data": []
+    }
+  ],
+  "statuses": [
+    {
+      "status": 200,
+      "answer": "upstreamResult",
+      "outcome": "executed"
+    },
+    {
+      "status": 400,
+      "outcome": "refused",
+      "reason": "MCP_UPSTREAM_HTTP_400"
+    },
+    {
+      "status": 401,
+      "outcome": "refused",
+      "reason": "MCP_UPSTREAM_HTTP_401"
+    },
+    {
+      "status": 403,
+      "outcome": "refused",
+      "reason": "MCP_UPSTREAM_HTTP_403"
+    },
+    {
+      "status": 404,
+      "outcome": "refused",
+      "reason": "MCP_UPSTREAM_SESSION_EXPIRED"
+    },
+    {
+      "status": 429,
+      "outcome": "refused",
+      "reason": "MCP_UPSTREAM_HTTP_429"
+    },
+    {
+      "status": 408,
+      "outcome": "lost",
+      "reason": "PROVIDER_OUTCOME_UNKNOWN"
+    },
+    {
+      "status": 500,
+      "outcome": "lost",
+      "reason": "PROVIDER_OUTCOME_UNKNOWN"
+    },
+    {
+      "status": 503,
+      "outcome": "lost",
+      "reason": "PROVIDER_OUTCOME_UNKNOWN"
+    }
+  ]
+}

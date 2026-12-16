@@ -1,7 +1,7 @@
 # ADR 0013: `agentsafe mcp`, an MCP server in front of the agent's MCP servers
 
-Status: proposed, 2026-12-15; step 2 built 2026-12-16 (see "Step 2, as built"). This began as a
-design ahead of its implementation; steps 3 to 5 have not shipped. The [design page](../../authority/mcp-server.md) is written first, as the page a
+Status: proposed, 2026-12-15; steps 2 and 3 built 2026-12-16 (see "Step 2, as built" and "Step 3,
+as built"). This began as a design ahead of its implementation; steps 4 and 5 have not shipped. The [design page](../../authority/mcp-server.md) is written first, as the page a
 developer would read; the implementation follows it, and either changes it in the same pull
 request or keeps to it.
 
@@ -133,6 +133,55 @@ to the page except where these notes say, and the page says the same:
 - **No MCP SDK in the runtime.** The JSON-RPC framing is in `McpJsonRpc.ts` and `McpPeer.ts`,
   with vectors in `conformance/mcp/proxy-v1.json`; the SDK interoperability test lives in
   `examples/mcp-tool-gate`, which already depends on the SDK.
+
+### Step 3, as built (2026-12-16)
+
+Step 3 is on `master`: streamable HTTP behind (`agentsafe mcp --upstream`) and in front (`/mcp` on
+`agentsafe proxy`). It keeps to the page except where these notes say, and the page says the same:
+
+- **One rule for upstream URLs and credentials.** `--upstream` and `mcp.upstream` take the
+  gateway upstream's URL rule (`checkedUpstreamUrl`: https, or plain http on loopback; the
+  gateway's section may opt out with `mcp.upstreamInsecure`, the command line may not), and the
+  credential header the gateway's `credentialHeaderAllowed` rule. Both go through the guarded
+  egress sealed to the server's origin; on a public-only gateway the MCP server must be https at
+  a public host. The gateway opens its credential as the secret
+  `AGENTSAFE_MCP_UPSTREAM_CREDENTIAL`, from the file the section names.
+- **The mode is the gateway's.** The page said the gateway's section names a mode. It does not:
+  `/mcp` runs in `authority.mode`, with the gateway's authority, verifier, capture, boundary and
+  evidence, because one gateway decides one way. A gateway that should enforce tools and observe
+  HTTP is two gateways.
+- **JSON only in front.** `/mcp` answers each request with one JSON message and opens no event
+  stream; `GET` is `405` and `initialize` advertises `listChanged: false`, since there is no
+  channel to send the notification on. Behind, an answer is read as JSON or as an event stream,
+  after the server ends it; the standalone `GET` stream is not opened and `Last-Event-ID`
+  resumption is not used.
+- **A session per `initialize`.** Each agent session has an upstream session of its own, opened
+  on `initialize` and ended on `DELETE` or after `mcp.sessionIdleSeconds` unused; at most
+  `mcp.maxSessions`. Sessions live in the process.
+- **HTTP outcomes.** A 4xx other than 408 from the upstream server is a refusal
+  (`MCP_UPSTREAM_HTTP_<status>`, or `MCP_UPSTREAM_SESSION_EXPIRED` for a 404 on its session): it
+  did not act, `executed: false`, `retry: "never"`. A refusal by the egress before a socket is the
+  egress code, the same way. A 5xx, a 408, a broken connection or a body that does not carry the
+  answer leaves the outcome unknown: `executed: null`, `retry: "reconcile"`.
+- **The lost-answer reason.** The page and step 2's notes named `MCP_UPSTREAM_CLOSED` and
+  `MCP_UPSTREAM_TIMEOUT` as tool-result reasons. Under a governed call the executor reports an
+  outcome nobody can say as `PROVIDER_OUTCOME_UNKNOWN`, on stdio and HTTP alike; the
+  `MCP_UPSTREAM_*` codes are the `data.reason` of a read's or shadow call's `-32603`, and the
+  detail of a refusal to start. The page now says so; behaviour did not change.
+- **Origin and preflight.** A request naming an `Origin` outside `mcp.allowedOrigins` is `403`;
+  an allowed origin gets `Access-Control-Allow-Origin` and its preflight is answered before the
+  tenant key, since a preflight carries none.
+- **Subject per request.** On a gateway the subject is the `AgentSafe-Session` or
+  `AgentSafe-Subject-Token` each request carries, resolved as for HTTP, so a session's calls are
+  checked against the subject of the request that made them.
+- **Hosted is refused.** A hosted gateway refuses an `mcp` section until step 4 adds the tenant
+  registry's field and onboarding.
+- **The gateway still needs `gateway.upstream`.** `/mcp` sits beside the HTTP path; with an `mcp`
+  section, `/mcp` is never forwarded to the HTTP upstream.
+- **Vectors and interop.** `conformance/mcp/streamable-http-v1.json` holds the HTTP framing; the
+  interop run adds the SDK's stdio client to `agentsafe mcp --upstream` over an SDK
+  streamable-HTTP server, and the SDK's streamable-HTTP client to `/mcp` on `agentsafe proxy`.
+  The runtime still carries no MCP SDK.
 
 ## Consequences
 
