@@ -3,6 +3,18 @@
 Releases of `@decionis/agent-safe-pipeline` (the library) and `@decionis/agentsafe` (the runtime).
 Each entry names what an adopter can rely on and what they must do, if anything.
 
+## Unreleased
+
+### Runtime: `agentsafe mcp`, an MCP server in front of an MCP server you did not write
+
+`agentsafe mcp --mode SHADOW|ENFORCEMENT --profile <file> [--read <tool>]... -- <command>` speaks
+MCP on stdio to the agent and starts the upstream MCP server as its child. The agent sees the
+profile's governed tools and the `--read` tools; a governed call is decided before it runs and
+forwarded once on `ALLOW`, and `ESCALATE`, `BLOCK` and refusals come back as `isError` tool results
+with `governTool()`'s `verdict`, `executed`, `retry` and `reason`. Any other tool is neither listed
+nor run. `--discover` prints a profile skeleton. stdio only; streamable HTTP and the hosted form
+are later steps of ADR 0013. Nothing to do unless you adopt it.
+
 ## Library 0.7.0, runtime 0.10.0, Govern 2.2.0 — 2026-12-16
 
 The library moves to 0.7.0 for the `governTool()` subpaths, guardrail signals, the executor

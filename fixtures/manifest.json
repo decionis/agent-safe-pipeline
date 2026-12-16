@@ -33,6 +33,12 @@
       "containsCustomerData": false
     },
     {
+      "path": "conformance/mcp/proxy-v1.json",
+      "family": "MCP proxy conformance vector",
+      "source": "synthetic",
+      "containsCustomerData": false
+    },
+    {
       "path": "conformance/frameworks/openai.json",
       "family": "Framework coverage vector",
       "source": "synthetic",
@@ -771,6 +777,18 @@
       "containsCustomerData": false
     },
     {
+      "path": "examples/mcp-tool-gate/src/Interop.ts",
+      "family": "Runnable example",
+      "source": "synthetic",
+      "containsCustomerData": false
+    },
+    {
+      "path": "examples/mcp-tool-gate/src/Upstream.ts",
+      "family": "Runnable example",
+      "source": "synthetic",
+      "containsCustomerData": false
+    },
+    {
       "path": "examples/presence-live-approval/src/Index.ts",
       "family": "Runnable example",
       "source": "synthetic",
@@ -1047,6 +1065,30 @@
       "containsCustomerData": false
     },
     {
+      "path": "packages/agentsafe/test/adapters/mcp/McpFakeUpstream.ts",
+      "family": "Unit-test fixture",
+      "source": "synthetic",
+      "containsCustomerData": false
+    },
+    {
+      "path": "packages/agentsafe/test/adapters/mcp/McpPeer.test.ts",
+      "family": "Unit-test fixture",
+      "source": "synthetic",
+      "containsCustomerData": false
+    },
+    {
+      "path": "packages/agentsafe/test/adapters/mcp/McpProxy.test.ts",
+      "family": "Unit-test fixture",
+      "source": "synthetic",
+      "containsCustomerData": false
+    },
+    {
+      "path": "packages/agentsafe/test/adapters/mcp/McpProxyConformance.test.ts",
+      "family": "Unit-test fixture",
+      "source": "synthetic",
+      "containsCustomerData": false
+    },
+    {
       "path": "packages/agentsafe/test/adapters/mcp/McpIntentBinder.test.ts",
       "family": "Unit-test fixture",
       "source": "synthetic",
@@ -1204,6 +1246,12 @@
     },
     {
       "path": "packages/agentsafe/test/cli/Proxy.test.ts",
+      "family": "Unit-test fixture",
+      "source": "synthetic",
+      "containsCustomerData": false
+    },
+    {
+      "path": "packages/agentsafe/test/cli/Mcp.test.ts",
       "family": "Unit-test fixture",
       "source": "synthetic",
       "containsCustomerData": false

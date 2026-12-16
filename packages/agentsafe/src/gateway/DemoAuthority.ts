@@ -56,7 +56,10 @@ export function demoPolicy(request: DemoPolicyRequest): "ALLOW" | "ESCALATE" | "
     return "ESCALATE";
   }
   if (parameters["method"] === "DELETE") return "ESCALATE";
-  const amount = amountMinorOf(parameters["body"] as JsonValue | undefined);
+  // An HTTP intent names its amount in the body; an MCP tool's intent (no
+  // method, no body) in its arguments, which are the parameters themselves.
+  const named = parameters["method"] === undefined && parameters["body"] === undefined;
+  const amount = amountMinorOf((named ? parameters : parameters["body"]) as JsonValue | undefined);
   if (amount === null) return "ALLOW";
   if (amount > DEMO_HUMAN_LIMIT_MINOR) return "BLOCK";
   if (amount > DEMO_AUTONOMOUS_LIMIT_MINOR) return "ESCALATE";

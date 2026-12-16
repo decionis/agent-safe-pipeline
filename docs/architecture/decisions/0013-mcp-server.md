@@ -1,7 +1,7 @@
 # ADR 0013: `agentsafe mcp`, an MCP server in front of the agent's MCP servers
 
-Status: proposed, 2026-12-15. This is a design ahead of its implementation. Nothing named here
-ships yet. The [design page](../../authority/mcp-server.md) is written first, as the page a
+Status: proposed, 2026-12-15; step 2 built 2026-12-16 (see "Step 2, as built"). This began as a
+design ahead of its implementation; steps 3 to 5 have not shipped. The [design page](../../authority/mcp-server.md) is written first, as the page a
 developer would read; the implementation follows it, and either changes it in the same pull
 request or keeps to it.
 
@@ -105,6 +105,34 @@ Each step is one pull request, built to this page:
 4. Hosted: `/mcp` on `agentsafe host`, the tenant registry naming an upstream MCP URL, and
    onboarding in `Tenant.py` (Decionis).
 5. The registry entry, the listings, and the page marked shipped.
+
+### Step 2, as built (2026-12-16)
+
+Step 2 is on `master`: `agentsafe mcp` with stdio in front and a child process behind. It keeps
+to the page except where these notes say, and the page says the same:
+
+- **Upstream reasons.** The page named `MCP_UPSTREAM_UNAVAILABLE` and `MCP_UPSTREAM_PROTOCOL` as
+  tool-result reasons. A forwarded call has two different endings, and one reason cannot say
+  both: a JSON-RPC error from the server is `MCP_UPSTREAM_ERROR_<code>` (the server refused, it
+  did not act: `executed: false`, `retry: "never"`), and an exit or a 60-second silence is
+  `MCP_UPSTREAM_CLOSED` or `MCP_UPSTREAM_TIMEOUT` (it may have acted: `executed: null`,
+  `retry: "reconcile"`). `MCP_UPSTREAM_UNAVAILABLE` is kept for a read or shadow call whose
+  server is gone, as a JSON-RPC error, since no decision was made about either.
+  `MCP_UPSTREAM_PROTOCOL` stops the command at start, when the server negotiates a revision the
+  proxy does not speak; a server that answers outside the protocol later is treated as gone.
+- **Unsorted tools in shadow.** A tool in neither the profile nor `--read` is refused in shadow
+  as in enforcement. Shadow observes governed tools; forwarding an unsorted one would open the
+  ungoverned path decision 3 of the page closes.
+- **`--subject`.** stdio has no caller credential to carry a session subject, so the command
+  line does, fixed for the process.
+- **Cancellation.** `notifications/cancelled` is not relayed. A governed call that was decided
+  and forwarded runs once whether or not the agent stopped waiting; relaying cancellation to the
+  upstream server is later work, with its own evidence question.
+- **The demo authority** reads an MCP intent's amount from the tool arguments themselves, since
+  an MCP intent has no HTTP body.
+- **No MCP SDK in the runtime.** The JSON-RPC framing is in `McpJsonRpc.ts` and `McpPeer.ts`,
+  with vectors in `conformance/mcp/proxy-v1.json`; the SDK interoperability test lives in
+  `examples/mcp-tool-gate`, which already depends on the SDK.
 
 ## Consequences
 
