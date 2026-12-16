@@ -97,6 +97,12 @@ intercept`, the redirect as the `<version>-init` image, a Kubernetes Component a
   (`actionType: VENDOR_BANK_CHANGE`), which moves no money but holds later payments to that vendor
   under a Decionis cooling-off
   ([tag v0.6.1](https://github.com/decionis/agent-safe-pipeline/releases/tag/v0.6.1)).
+- `v0.7.0` (runtime 0.10.0, Govern 2.2.0) adds `governTool()` for the Vercel AI SDK, the OpenAI
+  Agents SDK and LangChain; the vendor-neutral Compromised Principal Test v1; `npx` as the first
+  command; content guardrail verdicts bound into the intent; Stripe Issuing real-time
+  authorization; confirmation and batches in the executor contract; the policy kernel as the
+  default edge engine; and Govern's change record for a GitHub Actions job attempt
+  ([tag v0.7.0](https://github.com/decionis/agent-safe-pipeline/releases/tag/v0.7.0)).
 
 See [GitHub Releases](https://github.com/decionis/agent-safe-pipeline/releases) and the
 [release-verification guide](./CONTRIBUTING.md#releases) for immutable artifacts and verification

@@ -1,8 +1,8 @@
 # ADR 0012: `governTool()`, one wrapper per agent framework
 
 Status: accepted, 2026-12-15. The [design page](../../frameworks/govern-tool.md) was written
-first, as the page a developer would read, and the implementation followed it. It is on master and
-ships in the next release of `@decionis/agent-safe-pipeline` after 0.6.1. Where the build
+first, as the page a developer would read, and the implementation followed it. It shipped in
+`@decionis/agent-safe-pipeline` 0.7.0. Where the build
 differs from the design, [Differences from the design](#differences-from-the-design) says how, and
 the page describes what was built.
 

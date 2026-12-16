@@ -204,8 +204,8 @@ const result = await executor.run(captured, decision);
 If your agent already runs on the Vercel AI SDK, the OpenAI Agents SDK or LangChain, wrap each
 consequential tool in `governTool()` from the `/vercel`, `/openai` or `/langchain` subpath instead:
 one line per tool, and the framework stays yours. The
-[`governTool()` guide](./docs/frameworks/govern-tool.md) has the outcomes and placements; it is on
-master and ships in the next pipeline release after 0.6.1.
+[`governTool()` guide](./docs/frameworks/govern-tool.md) has the outcomes and placements; it ships in
+`@decionis/agent-safe-pipeline` 0.7.0.
 
 A Python agent, or one in any other language, sends its writes through `agentsafe proxy` over
 HTTP; [Python agents](./docs/frameworks/python.md) shows it with the standard library only. An MCP
