@@ -1,33 +1,33 @@
 # The AgentSafe formula, rendered by scripts/RenderHomebrewFormula.mjs from a
 # release's SHA256SUMS. It installs the executable the release built for this
-# platform (on Intel macOS, a launcher with the pinned Node release beside
-# it); nothing is compiled and no Node needs to be installed. The same
-# archive is what packaging/install.sh downloads and verifies.
+# platform (on macOS, a launcher with the pinned Node release beside it);
+# nothing is compiled and no Node needs to be installed. The same archive is
+# what packaging/install.sh downloads and verifies.
 class Agentsafe < Formula
   desc "Execution-authority gateway: intercepts consequential actions and enforces Decionis verdicts"
   homepage "https://github.com/decionis/agent-safe-pipeline"
-  version "0.10.0"
+  version "0.11.0"
   license "Apache-2.0"
 
   on_macos do
     on_arm do
-      url "https://github.com/decionis/agent-safe-pipeline/releases/download/v0.7.0/agentsafe-0.10.0-darwin-arm64.tar.gz"
-      sha256 "80e69bfbe3231603e778fb324fb0c5b20f501c02c929f8ced33e17459ecf40ce"
+      url "https://github.com/decionis/agent-safe-pipeline/releases/download/v0.7.1/agentsafe-0.11.0-darwin-arm64.tar.gz"
+      sha256 "0a72421eac17368eda5c318aa331f83f0427a8d30d121f3b284f00c9df4751f8"
     end
     on_intel do
-      url "https://github.com/decionis/agent-safe-pipeline/releases/download/v0.7.0/agentsafe-0.10.0-darwin-x64.tar.gz"
-      sha256 "ec7b3e9cec59f6dbb1c5c994f2c1b920afecdd6f29c1fb7211e6effa3515f055"
+      url "https://github.com/decionis/agent-safe-pipeline/releases/download/v0.7.1/agentsafe-0.11.0-darwin-x64.tar.gz"
+      sha256 "0493674c656f2f26b293e88cd7c8cd3809f4bb984c4af7800bdf0a192040bf3b"
     end
   end
 
   on_linux do
     on_arm do
-      url "https://github.com/decionis/agent-safe-pipeline/releases/download/v0.7.0/agentsafe-0.10.0-linux-arm64.tar.gz"
-      sha256 "d0fe9e941dc47e658a4ad82b038a7cf9323905b417f74a43a8d17aebeea4c9cc"
+      url "https://github.com/decionis/agent-safe-pipeline/releases/download/v0.7.1/agentsafe-0.11.0-linux-arm64.tar.gz"
+      sha256 "c46368a48ffff6244abc64202114046eb3ad5884401d1c1dc91bb035b356ece5"
     end
     on_intel do
-      url "https://github.com/decionis/agent-safe-pipeline/releases/download/v0.7.0/agentsafe-0.10.0-linux-x64.tar.gz"
-      sha256 "bab59b088713494110a0facd97eb2010e665bef8ee83ebf1e72cda1256458771"
+      url "https://github.com/decionis/agent-safe-pipeline/releases/download/v0.7.1/agentsafe-0.11.0-linux-x64.tar.gz"
+      sha256 "e8ce34dbf99f68360b2af502688b75558d0b855d13c0318ad00edd97598f6fbe"
     end
   end
 
