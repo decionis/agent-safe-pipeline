@@ -3,7 +3,95 @@
 Releases of `@decionis/agent-safe-pipeline` (the library) and `@decionis/agentsafe` (the runtime).
 Each entry names what an adopter can rely on and what they must do, if anything.
 
-## Unreleased
+## Library 0.7.0, runtime 0.10.0, Govern 2.2.0 — 2026-12-16
+
+The library moves to 0.7.0 for the `governTool()` subpaths, guardrail signals, the executor
+contract's confirmation and batches, and the policy kernel as the default edge engine. The
+runtime, container and Helm chart move to 0.10.0. Govern moves to 2.2.0 for the change record.
+Two defaults change; check them before upgrading: the edge engine is now `kernel` (below), and
+Govern's intent on GitHub Actions now carries the job attempt (`change-record: false` keeps the
+earlier intent).
+
+### Library: `governTool()` for the Vercel AI SDK, the OpenAI Agents SDK and LangChain
+
+`@decionis/agent-safe-pipeline/vercel`, `/openai` and `/langchain` each export `governTool()`:
+one consequential tool, wrapped once, decided before it runs. `createToolGovernor()` is built once
+in trusted startup code with a required `mode` (`SHADOW` or `ENFORCEMENT`) and one placement:
+`inProcess` (the tool's own `execute`, behind a claimed grant) or `executor` (a trusted executor
+over HTTPS). A refusal comes back to the model as a tool result with `verdict`, `executed`,
+`retry` and `reason`, or as a thrown error with `onRefusal: "throw"`. No framework is imported.
+[The guide](./docs/frameworks/govern-tool.md) and
+[ADR 0012](./docs/architecture/decisions/0012-govern-tool.md) say what it does, including where
+the build differs from its design; [`examples/govern-tool-demo`](./examples/govern-tool-demo)
+runs every outcome offline.
+
+### Specification: the Compromised Principal Test v1
+
+[`compromised-principal-test/1`](./spec/compromised-principal/v1/README.md) states the test
+vendor-neutrally: the adversary (a valid principal with a valid credential to a permitted API),
+the setup a run establishes, effects read at the target as the oracle, eight cases CP-0 to CP-7
+with PASS and FAIL for each, what a result must state, and what passing does not prove. Any
+boundary can run it; AgentSafe is one implementation.
+
+### Runtime: `npx` first, and the agent's own writes as the next step
+
+`npx @decionis/agentsafe test` is the first command in the README and the quickstart, with nothing
+installed. Every "Next:" line the CLI prints names the command the way it was run:
+`npx @decionis/agentsafe` under `npx` or `npm exec`, `agentsafe` from an installed form. The
+quickstart's next step governs the agent's own writes, and takes the credential away with
+`gateway.upstreamCredential`. [`examples/python`](./examples/python) and
+[Python agents](./docs/frameworks/python.md) do the same from a standard-library Python agent.
+
+### Runtime and library: content guardrail verdicts as a signal in the intent
+
+`GuardrailProvider` maps a content guardrail's answer onto one provider-neutral assessment;
+Amazon Bedrock Guardrails (`ApplyGuardrail`, no model invoked) is the first implementation. The
+gateway asks it about the body it will forward and `McpGuard` about a tool's arguments, both
+before capture, so the verdict is inside the intent hash at `context.signals.guardrail` as a
+Decionis semantic signal, and the agent can neither skip nor forge it. A guardrail that fails or
+stalls reports `UNAVAILABLE` at zero confidence, so failing closed is one admission setting in
+the policy. The AWS SDK is loaded on first use and is not a dependency. An enforcing hosted tenant
+may carry a guardrail that assumes a role in its own AWS account. Configured by `guardrail:` or
+`AGENTSAFE_GUARDRAIL_*`; see [guardrails](./docs/gateway/guardrails.md) and
+[ADR 0010](./docs/architecture/decisions/0010-guardrail-verdicts-as-signals.md).
+
+### Runtime: Stripe Issuing real-time authorization
+
+`agentsafe cards stripe-bridge` connects Stripe Issuing to the executor's card hook. It decides
+nothing: it verifies Stripe's signature, keeps only the references, amount and merchant category
+the hook needs, asks `POST /v1/card-authorizations`, and answers Stripe within its own deadline
+(`APPROVE` approves; `BLOCK` and `ESCALATE` decline, and an approval leaves a hold the
+cardholder's retry matches). It runs in shadow by default. A card may name its holder in Stripe
+metadata (`decionis_actor_id`, `decionis_actor_type`), taken only with
+`EXECUTOR_CARD_ACTOR_FROM_ISSUER=on`. An incremental authorization is decided on its own, on the
+whole hold it would leave, so increments cannot split a purchase under a threshold; a hold that is
+no longer live counts as none. See [Stripe Issuing](./docs/banking/stripe-issuing.md).
+
+### Library: confirmation after the commit, and per-item batch outcomes
+
+`agent-safe.executors.native/1` gains two additive capabilities, and the wire version stays `/1`.
+An executor may declare `confirmation` and a read-only `confirm()`: a commit that `observe` marks
+`PENDING` is finalized `COMMITTED`, and the journal holds the confirmation until it settles
+`CONFIRMED` or `FAILED`, or its deadline makes it `INDETERMINATE`. An executor may declare `batch`
+(up to 1,000 items) and report each item's outcome. See
+[ADR 0011](./docs/architecture/decisions/0011-confirmation-and-batches.md).
+
+### Runtime and library: one executor per family, and BEAP effect evidence
+
+Every forwarded HTTP write now runs through one executor, `HttpForwardExecutor` (adapter step A5),
+and every governed MCP tool through `McpToolExecutor` (A6); the public signatures of the handlers
+built on them are unchanged. The effect record an adapter makes is now the BEAP v1.0
+effect-evidence object (A7), naming the claim the attempt was made under, and the provider's
+reference reaches `reconcile`. **If you read effect records:** `execution` gains `target`,
+`started_at` and `completed_at` and loses `observed_at`; a record whose claim facts the authority
+did not state is `INCOMPLETE`.
+
+### Library: bounded managed-approval progress
+
+Managed Presence responses may carry `approval_tier` or `approval_chain` progress. `DecionisGate`
+validates both, on the first response and on status reads, as closed shapes with bounded counts.
+Progress never authorizes anything: a completed count still needs a valid, intent-bound grant, and
+an unknown field, an invalid count or unexpected proof material fails closed.
 
 ### Govern: a GitHub Actions job attempt is one Decionis change record
 

@@ -138,7 +138,7 @@ the bundle window, single use, records and the failure policy do not change.
 
 ### Upgrading to the kernel default
 
-The default changed from `agentsafe` to `kernel` in the release after runtime 0.9.0. What happens
+The default changed from `agentsafe` to `kernel` in runtime 0.10.0. What happens
 at your next start depends on what you set:
 
 | You set                                                       | What happens                                                                                                                                                                                                                          |

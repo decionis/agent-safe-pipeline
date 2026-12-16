@@ -117,7 +117,7 @@ Kubernetes, Istio, AWS and Azure network isolation). For a Drupal Commerce store
 **Govern**, the gate for CI workflows, ships with the same releases as one static binary per
 platform: `brew install govern` from the same tap,
 `curl -fsSL https://raw.githubusercontent.com/decionis/agent-safe-pipeline/master/govern/install.sh | sh`,
-or `go install github.com/decionis/agent-safe-pipeline/govern/v2/cmd/govern@v2.1.1`. See
+or `go install github.com/decionis/agent-safe-pipeline/govern/v2/cmd/govern@v2.2.0`. See
 [its README](./govern/README.md#install).
 
 ## What is free, and what Decionis adds
@@ -229,8 +229,8 @@ const result = await executor.run(captured, decision);
 If your agent already runs on the Vercel AI SDK, the OpenAI Agents SDK or LangChain, wrap each
 consequential tool in `governTool()` from the `/vercel`, `/openai` or `/langchain` subpath instead:
 one line per tool, and the framework stays yours. The
-[`governTool()` guide](./docs/frameworks/govern-tool.md) has the outcomes and placements; it is on
-master and ships in the next pipeline release after 0.6.1.
+[`governTool()` guide](./docs/frameworks/govern-tool.md) has the outcomes and placements; it ships in
+`@decionis/agent-safe-pipeline` 0.7.0.
 
 The executor accepts a captured intent and a decision, never an arbitrary callback from the agent.
 A sealed `ActionRegistry` maps action names to trusted handlers and validates parameters before it
