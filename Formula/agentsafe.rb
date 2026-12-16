@@ -6,28 +6,28 @@
 class Agentsafe < Formula
   desc "Execution-authority gateway: intercepts consequential actions and enforces Decionis verdicts"
   homepage "https://github.com/decionis/agent-safe-pipeline"
-  version "0.7.0"
+  version "0.10.0"
   license "Apache-2.0"
 
   on_macos do
     on_arm do
-      url "https://github.com/decionis/agent-safe-pipeline/releases/download/v0.5.0/agentsafe-0.7.0-darwin-arm64.tar.gz"
-      sha256 "c8f3ec38b8f899a6d0df866aa185b34eaf1f92805e2e893411c1af60c547ae84"
+      url "https://github.com/decionis/agent-safe-pipeline/releases/download/v0.7.0/agentsafe-0.10.0-darwin-arm64.tar.gz"
+      sha256 "80e69bfbe3231603e778fb324fb0c5b20f501c02c929f8ced33e17459ecf40ce"
     end
     on_intel do
-      url "https://github.com/decionis/agent-safe-pipeline/releases/download/v0.5.0/agentsafe-0.7.0-darwin-x64.tar.gz"
-      sha256 "87127ef14b2503c455585840b3604243f88942a9a81aa8df00951a413095bc73"
+      url "https://github.com/decionis/agent-safe-pipeline/releases/download/v0.7.0/agentsafe-0.10.0-darwin-x64.tar.gz"
+      sha256 "ec7b3e9cec59f6dbb1c5c994f2c1b920afecdd6f29c1fb7211e6effa3515f055"
     end
   end
 
   on_linux do
     on_arm do
-      url "https://github.com/decionis/agent-safe-pipeline/releases/download/v0.5.0/agentsafe-0.7.0-linux-arm64.tar.gz"
-      sha256 "c61886a9fc083310d04c5ad2c0ddbf6da8891f6e98fbc751a85ab0b109347a73"
+      url "https://github.com/decionis/agent-safe-pipeline/releases/download/v0.7.0/agentsafe-0.10.0-linux-arm64.tar.gz"
+      sha256 "d0fe9e941dc47e658a4ad82b038a7cf9323905b417f74a43a8d17aebeea4c9cc"
     end
     on_intel do
-      url "https://github.com/decionis/agent-safe-pipeline/releases/download/v0.5.0/agentsafe-0.7.0-linux-x64.tar.gz"
-      sha256 "8e6203c23b17bb869c73c9d21e70d29b0033414ca7dcc98a3392eee86caf5e56"
+      url "https://github.com/decionis/agent-safe-pipeline/releases/download/v0.7.0/agentsafe-0.10.0-linux-x64.tar.gz"
+      sha256 "bab59b088713494110a0facd97eb2010e665bef8ee83ebf1e72cda1256458771"
     end
   end
 
