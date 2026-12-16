@@ -1,7 +1,8 @@
 # ADR 0013: `agentsafe mcp`, an MCP server in front of the agent's MCP servers
 
-Status: proposed, 2026-12-15; steps 2 and 3 built 2026-12-16 (see "Step 2, as built" and "Step 3,
-as built"). This began as a design ahead of its implementation; steps 4 and 5 have not shipped. The [design page](../../authority/mcp-server.md) is written first, as the page a
+Status: accepted, 2026-12-16 (proposed 2026-12-15). Steps 2 to 5 are built (see each "as built"
+section), and steps 2 to 4 shipped in `@decionis/agentsafe` 0.11.0, release v0.7.1, with step 5's
+registry entry. This began as a design ahead of its implementation. The [design page](../../authority/mcp-server.md) is written first, as the page a
 developer would read; the implementation follows it, and either changes it in the same pull
 request or keeps to it.
 
@@ -234,11 +235,15 @@ The entry is on `master`; the registry lists it from the first release that carr
   `mcpName: com.decionis/agentsafe`, which is how the registry ties the npm package to the entry.
   An automation test holds the entry's versions to the runtime's, so a release that bumps one
   without the other fails, and holds every flag it lists to one `agentsafe mcp` reads.
-- **Published by the release.** After the runtime is published to npm, the release job installs
-  `mcp-publisher` at a pinned version, checked against its published SHA-256, waits until npm
-  shows the version naming the entry, validates, logs in and publishes, then waits for the
-  registry to list the version. A prerelease is not listed. It runs only with
-  `MCP_REGISTRY_PUBLISH_ENABLED` set beside `NPM_PUBLISH_RUNTIME_ENABLED`.
+- **Published from the release tag.** `.github/workflows/mcp-registry.yml` checks out a release
+  tag, installs `mcp-publisher` at a pinned version, checked against its published SHA-256, waits
+  until npm shows the tag's runtime version naming the entry, validates, logs in and publishes,
+  then waits for the registry to list the version. A prerelease is not listed, and a version the
+  registry already lists is left alone, so a second run is harmless. The release calls it as its
+  own job after a run that published the runtime to npm, only with `MCP_REGISTRY_PUBLISH_ENABLED`
+  set. A maintainer runs it by hand to list a release that is already out: 0.11.0 shipped before
+  the secret and the variable were set, and the first version of this step ran only inside the
+  release that created the tag, so it could not list an existing one.
 - **The namespace is proven over HTTPS, not DNS.** Decionis already publishes `com.decionis/mcp`
   and `com.decionis/commerce-gate` with `login http`: `decionis.com` serves the Ed25519 key at
   `/.well-known/mcp-registry-auth`. This entry uses the same key, from the secret of the same

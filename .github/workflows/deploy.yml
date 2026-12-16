@@ -1179,6 +1179,8 @@ jobs:
       packages: write
     outputs:
       image_published: ${{ steps.image.outputs.published }}
+      release_tag: ${{ steps.release.outputs.tag }}
+      runtime_published: ${{ steps.release.outputs.exists != 'true' && github.event_name == 'push' && vars.NPM_PUBLISH_RUNTIME_ENABLED == 'true' }}
       runtime_version: ${{ steps.runtime.outputs.version }}
     steps:
       - name: Harden runner
@@ -1822,63 +1824,6 @@ jobs:
       # over HTTPS, as for Decionis's own entries (com.decionis/mcp): the key
       # decionis.com serves at /.well-known/mcp-registry-auth, signed for with
       # MCP_PRIVATE_KEY, the same secret. A prerelease is not listed.
-      - name: Publish the MCP server entry to the MCP Registry
-        if: >-
-          steps.release.outputs.exists != 'true' &&
-          github.event_name == 'push' &&
-          vars.NPM_PUBLISH_RUNTIME_ENABLED == 'true' &&
-          vars.MCP_REGISTRY_PUBLISH_ENABLED == 'true'
-        env:
-          MCP_PUBLISHER_VERSION: 1.8.33
-          MCP_PUBLISHER_SHA256: 826bc9bcb14468966d32860c3009b1f47457ada2a07315d33e7a48efebb423d2
-          MCP_PRIVATE_KEY: ${{ secrets.MCP_PRIVATE_KEY }}
-          NPM_PACKAGE: "@decionis/agentsafe"
-          RELEASE_VERSION: ${{ steps.runtime.outputs.version }}
-        shell: bash
-        run: |
-          set -euo pipefail
-          if [[ "$RELEASE_VERSION" == *-* ]]; then
-            echo "$RELEASE_VERSION is a prerelease; the MCP Registry lists releases only."
-            exit 0
-          fi
-          if [[ -z "$MCP_PRIVATE_KEY" ]]; then
-            echo "MCP_PRIVATE_KEY is not set; the entry cannot be published." >&2
-            exit 1
-          fi
-          entry=packages/agentsafe/server.json
-          [[ "$(node -p "require('./$entry').version")" == "$RELEASE_VERSION" ]]
-          [[ "$(node -p "require('./$entry').packages[0].version")" == "$RELEASE_VERSION" ]]
-          name="$(node -p "require('./$entry').name")"
-          for attempt in {1..36}; do
-            published="$(npm view "$NPM_PACKAGE@$RELEASE_VERSION" mcpName 2>/dev/null || true)"
-            if [[ "$published" == "$name" ]]; then break; fi
-            if (( attempt == 36 )); then
-              echo "$NPM_PACKAGE@$RELEASE_VERSION does not name $name on npm within 180 seconds." >&2
-              exit 1
-            fi
-            sleep 5
-          done
-          archive="$RUNNER_TEMP/mcp-publisher.tar.gz"
-          curl -fsSL --retry 3 -o "$archive" \
-            "https://github.com/modelcontextprotocol/registry/releases/download/v$MCP_PUBLISHER_VERSION/mcp-publisher_linux_amd64.tar.gz"
-          echo "$MCP_PUBLISHER_SHA256  $archive" | sha256sum --check --strict
-          tar -xzf "$archive" -C "$RUNNER_TEMP" mcp-publisher
-          cd packages/agentsafe
-          "$RUNNER_TEMP/mcp-publisher" validate
-          # The key reaches the publisher from the environment, never the command line.
-          "$RUNNER_TEMP/mcp-publisher" login http --domain decionis.com
-          "$RUNNER_TEMP/mcp-publisher" publish
-          for attempt in {1..12}; do
-            listed="$(curl -fsS "https://registry.modelcontextprotocol.io/v0/servers?search=$name" \
-              | jq -r --arg v "$RELEASE_VERSION" '[.servers[].server.version] | index($v) != null')"
-            if [[ "$listed" == "true" ]]; then
-              echo "$name $RELEASE_VERSION is listed on the MCP Registry."
-              exit 0
-            fi
-            sleep 5
-          done
-          echo "$name $RELEASE_VERSION was published but is not listed after 60 seconds." >&2
-          exit 1
       - name: Publish package to npm through trusted publishing
         if: >-
           steps.release.outputs.exists != 'true' &&
@@ -2089,3 +2034,18 @@ jobs:
     secrets:
       DOCKERHUB_USERNAME: ${{ secrets.DOCKERHUB_USERNAME }}
       DOCKERHUB_TOKEN: ${{ secrets.DOCKERHUB_TOKEN }}
+
+  # The MCP Registry lists `agentsafe mcp` as com.decionis/agentsafe once the
+  # runtime this release published is on npm. The variable is the switch; the
+  # secret is the key decionis.com serves for the com.decionis namespace.
+  mcp-registry:
+    name: MCP Registry entry
+    needs: [release]
+    if: needs.release.outputs.runtime_published == 'true' && vars.MCP_REGISTRY_PUBLISH_ENABLED == 'true'
+    permissions:
+      contents: read
+    uses: ./.github/workflows/mcp-registry.yml
+    with:
+      tag: ${{ needs.release.outputs.release_tag }}
+    secrets:
+      MCP_PRIVATE_KEY: ${{ secrets.MCP_PRIVATE_KEY }}

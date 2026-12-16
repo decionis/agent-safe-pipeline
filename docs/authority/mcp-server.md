@@ -1,11 +1,11 @@
 # Govern an MCP server's tools: `agentsafe mcp`
 
-> **Partly built.** Steps 2 to 4 of [ADR 0013](../architecture/decisions/0013-mcp-server.md)
-> are on `master`, not yet in a release: `agentsafe mcp` on stdio, `/mcp` on `agentsafe proxy`,
-> and `/mcp` on each hosted tenant's own hostname, in front of a child process or a
-> streamable-HTTP server, in shadow and enforcement. The registry listing is step 5; what this
-> page says about it is still design. Until a release carries `agentsafe mcp`,
-> [`McpGuard`](./mcp-interception.md) governs the tools of an MCP server you write yourself.
+> **Since `@decionis/agentsafe` 0.11.0** (release v0.7.1): `agentsafe mcp` on stdio, `/mcp` on
+> `agentsafe proxy`, and `/mcp` on a hosted tenant's own hostname once Decionis turns it on for
+> the tenant, in front of a child process or a streamable-HTTP server, in shadow and enforcement.
+> [ADR 0013](../architecture/decisions/0013-mcp-server.md) records the decisions and each step as
+> built. To govern the tools of an MCP server you write yourself, use
+> [`McpGuard`](./mcp-interception.md) inside it instead.
 
 `agentsafe mcp` is an MCP server that stands in front of the MCP servers your agent already uses.
 Your agent connects to AgentSafe instead of to them. It sees the same tools. When it calls a
@@ -342,8 +342,11 @@ output beside its `INTERCEPTED` lines, and the evidence is on its chain.
 [`packages/agentsafe/server.json`](../../packages/agentsafe/server.json) is the entry: it starts
 `npx @decionis/agentsafe mcp`, asks for `--mode` (shadow by default) and `--profile`, and offers
 `--read`, `--upstream` and the Decionis key. The package names the entry in its `mcpName`, which
-is how the registry admits it, and each release publishes the entry at the runtime's version once
-the package is on npm. The hosted form is listed where a listing can name a per-tenant address.
+is how the registry admits it.
+[`.github/workflows/mcp-registry.yml`](../../.github/workflows/mcp-registry.yml) publishes the
+entry exactly as a release tag has it, once npm carries that runtime version: each release calls
+it, and a maintainer can run it by hand with a tag (for example `v0.7.1`) to list a release that
+is already out. A version the registry already lists is left alone. The hosted form is listed where a listing can name a per-tenant address.
 `@decionis/mcp` stays the separate server for policy authoring and local evaluation; this one
 governs tools.
 
