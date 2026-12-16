@@ -789,12 +789,15 @@ jobs:
             nfpm_arch: arm64
             nfpm_sha256: 1c0f5f2999b9a974bfb04fdb0cc3306096de530ac5dbb25d739cc5f5219c919c
             package_arch: arm64
+          # The macOS targets are built on Linux, in the launcher layout the
+          # build script chooses for them: Node's own release binary, which
+          # the Node project signs, runs unmodified beside the bundle, so
+          # nothing has to be signed again on a Mac. packaging/smoke/Darwin.sh
+          # checks what a Linux runner can.
           - target: darwin-arm64
-            runner: macos-15
-          # Node has no single-executable support on x64 macOS; this target
-          # ships the launcher layout, which the build script chooses itself.
+            runner: ubuntu-latest
           - target: darwin-x64
-            runner: macos-15-intel
+            runner: ubuntu-latest
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 25
     env:
@@ -808,42 +811,28 @@ jobs:
       - name: Check out repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          fetch-depth: 2
           persist-credentials: false
-      # GitHub runs few macOS jobs at a time, and a leg that waits past its
-      # timeout for a runner is cancelled. On a pull request that changes
-      # nothing the runtime build reads, the macOS leg skips its build rather
-      # than hold a runner (scripts/PlatformScope.mjs). Every other leg, and
-      # every push and release, builds.
-      - name: Decide whether this change touches what this job builds
-        id: scope
-        if: runner.os == 'macOS'
-        run: node scripts/PlatformScope.mjs runtime
       # Not standalone: the standalone pnpm is itself a Node single executable,
       # which does not run on Intel macOS; the npm install uses the runner's Node.
       - name: Install pnpm
-        if: steps.scope.outputs.run != 'false'
         uses: pnpm/action-setup@ea17c68df8912ef543352723c149a84f56e3d413 # v6.1.0
         with:
           version: 9.15.3
           run_install: false
           standalone: false
       - name: Set up Node.js
-        if: steps.scope.outputs.run != 'false'
         uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
         with:
           node-version: 22.20.0
           cache: pnpm
           cache-dependency-path: pnpm-lock.yaml
       - name: Install dependencies without lifecycle scripts
-        if: steps.scope.outputs.run != 'false'
         run: pnpm install --frozen-lockfile --ignore-scripts
       # The executable is built from the Node release packaging/sea/node.json
       # pins, downloaded and verified by the build itself, never from the
       # runner's Node; then archived, extracted again, and put through the
       # whole first-five-minutes path by the smoke test.
       - name: Build, archive and smoke-test the executable
-        if: steps.scope.outputs.run != 'false'
         env:
           TARGET: ${{ matrix.target }}
         shell: bash
@@ -857,13 +846,22 @@ jobs:
           extracted="$RUNNER_TEMP/extracted"
           mkdir -p "$extracted"
           tar -xzf "release/agentsafe-$version-$TARGET.tar.gz" -C "$extracted"
-          packaging/smoke/Smoke.sh "$extracted/agentsafe-$version-$TARGET/agentsafe" "$version"
+          case "$TARGET" in
+            darwin-*)
+              # Built here, run there: the checks a Linux runner can make.
+              node_version="$(node -p "require('./packaging/sea/node.json').version")"
+              packaging/smoke/Darwin.sh runtime "$extracted/agentsafe-$version-$TARGET" "$version" "$TARGET" \
+                "packaging/sea/cache/node-v$node_version-$TARGET/bin/node" \
+                "packaging/sea/cache/node-v$node_version-linux-x64/bin/node"
+              ;;
+            *) packaging/smoke/Smoke.sh "$extracted/agentsafe-$version-$TARGET/agentsafe" "$version" ;;
+          esac
           cp release/sea/agentsafe.cjs "release/agentsafe-$version-$TARGET.bundle.cjs"
           rm -rf release/sea
       # The Linux packages, from the same executable, installed for real on
       # the runner and smoke-tested from /usr/bin before they are kept.
       - name: Build, install and smoke-test the Linux packages
-        if: runner.os == 'Linux'
+        if: startsWith(matrix.target, 'linux-')
         env:
           TARGET: ${{ matrix.target }}
           NFPM_ARCH: ${{ matrix.nfpm_arch }}
@@ -908,7 +906,7 @@ jobs:
       # a run with "toomanyrequests" from a shared runner address), and the
       # pull is retried before it is called a failure.
       - name: Install and check the .rpm on Fedora
-        if: runner.os == 'Linux'
+        if: startsWith(matrix.target, 'linux-')
         env:
           FEDORA_IMAGE: registry.fedoraproject.org/fedora:42@sha256:e78cd1a688cd079c23864f289a89a49a3f4ad66d817864e325e1d058310ee95c
         shell: bash
@@ -947,7 +945,7 @@ jobs:
       # executable, and the smoke test runs on what it linked. Until this step
       # the installer was syntax-checked and never run.
       - name: Run the installer against this build over a local mirror
-        if: runner.os == 'Linux'
+        if: startsWith(matrix.target, 'linux-')
         env:
           TARGET: ${{ matrix.target }}
         shell: bash
@@ -999,7 +997,6 @@ jobs:
           [ ! -e "$prefix/bin/agentsafe" ]
           kill "$server"
       - name: Upload runtime artifacts
-        if: steps.scope.outputs.run != 'false'
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
           name: runtime-${{ matrix.target }}
@@ -1028,10 +1025,12 @@ jobs:
             runner: ubuntu-latest
           - target: linux-arm64
             runner: ubuntu-24.04-arm
+          # Cross-compiled on Linux: the Go linker signs a darwin binary itself,
+          # and the build is the same bytes from any runner.
           - target: darwin-arm64
-            runner: macos-15
+            runner: ubuntu-latest
           - target: darwin-x64
-            runner: macos-15-intel
+            runner: ubuntu-latest
           - target: windows-x64
             runner: windows-latest
     runs-on: ${{ matrix.runner }}
@@ -1045,25 +1044,13 @@ jobs:
       - name: Check out repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          fetch-depth: 2
           persist-credentials: false
-      # GitHub runs few macOS jobs at a time, and a leg that waits past its
-      # timeout for a runner is cancelled. On a pull request that changes
-      # nothing the govern build reads, the macOS leg skips its build rather
-      # than hold a runner (scripts/PlatformScope.mjs). Every other leg, and
-      # every push and release, builds.
-      - name: Decide whether this change touches what this job builds
-        id: scope
-        if: runner.os == 'macOS'
-        run: node scripts/PlatformScope.mjs govern
       - name: Set up Go
-        if: steps.scope.outputs.run != 'false'
         uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
         with:
           go-version-file: govern/go.mod
           cache-dependency-path: govern/go.sum
       - name: Build, archive and smoke-test the binary
-        if: steps.scope.outputs.run != 'false'
         env:
           TARGET: ${{ matrix.target }}
         shell: bash
@@ -1105,14 +1092,19 @@ jobs:
           fi
           test -s "$extracted/govern-$version-$TARGET/LICENSE"
           test -s "$extracted/govern-$version-$TARGET/NOTICE"
-          packaging/smoke/Govern.sh "$executable" "$version"
+          if [ "$goos" = darwin ]; then
+            # Built here, run there: the checks a Linux runner can make.
+            packaging/smoke/Darwin.sh govern "$extracted/govern-$version-$TARGET" "$version" "$TARGET"
+          else
+            packaging/smoke/Govern.sh "$executable" "$version"
+          fi
       # The installer, end to end, against this build served the way a release
       # or a mirror serves it, exactly as the runtime's is: it downloads the
       # archive and the checksums, verifies, installs under a prefix, links the
       # binary, the smoke test runs on what it linked, and a tampered archive
       # is refused before anything is installed.
       - name: Run the installer against this build over a local mirror
-        if: runner.os == 'Linux'
+        if: startsWith(matrix.target, 'linux-')
         env:
           TARGET: ${{ matrix.target }}
         shell: bash
@@ -1163,7 +1155,6 @@ jobs:
           [ ! -e "$prefix/bin/govern" ]
           kill "$server"
       - name: Upload govern artifacts
-        if: steps.scope.outputs.run != 'false'
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
           name: govern-${{ matrix.target }}

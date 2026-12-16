@@ -20,8 +20,7 @@
  * release can attach it for inspection.
  *
  * Two layouts. `sea` is one file, the application inside the Node binary.
- * `launcher`, the default for darwin-x64 where Node does not support single
- * executables, is three files that ship together: the same bundle, the same
+ * `launcher`, the default for the macOS targets (see `layout` below), is three files that ship together: the same bundle, the same
  * pinned Node beside it, and an `agentsafe` shell launcher that runs one on
  * the other. Either way what the installer, the formula and the packages
  * distribute is the directory the archive holds, and `agentsafe` inside it.
@@ -52,8 +51,14 @@ const out = resolve(argument("--out") ?? join(root, "packaging", "sea", "out"));
 const target =
   argument("--target") ?? `${process.platform}-${process.arch === "x64" ? "x64" : process.arch}`;
 const [targetOs] = target.split("-");
-/** Node has no single-executable support on x64 macOS; that target ships the launcher layout. */
-const layout = argument("--layout") ?? (target === "darwin-x64" ? "launcher" : "sea");
+/**
+ * The macOS targets ship the launcher layout. Node has no single-executable
+ * support on x64 macOS, and on arm64 a single executable has to be signed
+ * again after the application is injected, which only a Mac can do; the
+ * launcher runs Node's own release binary, signed by the Node project,
+ * unmodified, so both build anywhere.
+ */
+const layout = argument("--layout") ?? (targetOs === "darwin" ? "launcher" : "sea");
 if (layout !== "sea" && layout !== "launcher") throw new Error(`unknown layout ${layout}`);
 const pinned = JSON.parse(readFileSync(join(root, "packaging/sea/node.json"), "utf8"));
 const runtimeManifest = JSON.parse(

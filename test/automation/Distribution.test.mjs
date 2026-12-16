@@ -128,6 +128,7 @@ describe("the workflow", () => {
     const targets = distribution.strategy.matrix.include.map((entry) => entry.target).sort();
     assert.deepEqual(targets, ["darwin-arm64", "darwin-x64", "linux-arm64", "linux-x64"]);
     const steps = distribution.steps.map((step) => step.name);
+
     assert.ok(steps.includes("Build, archive and smoke-test the executable"));
     assert.ok(steps.includes("Build, install and smoke-test the Linux packages"));
     // The .rpm is installed where .rpm files install, and the installer runs
@@ -135,7 +136,7 @@ describe("the workflow", () => {
     const fedora = distribution.steps.find(
       (step) => step.name === "Install and check the .rpm on Fedora",
     );
-    assert.equal(fedora.if, "runner.os == 'Linux'");
+    assert.equal(fedora.if, "startsWith(matrix.target, 'linux-')");
     // Fedora's own registry meters no anonymous pull; the digest pins the image.
     assert.match(
       fedora.env.FEDORA_IMAGE,
@@ -153,7 +154,7 @@ describe("the workflow", () => {
     const installer = distribution.steps.find(
       (step) => step.name === "Run the installer against this build over a local mirror",
     );
-    assert.equal(installer.if, "runner.os == 'Linux'");
+    assert.equal(installer.if, "startsWith(matrix.target, 'linux-')");
     assert.match(installer.run, /AGENTSAFE_RELEASE_BASE="https:\/\/127\.0\.0\.1:\$port\/download"/);
     assert.match(installer.run, /AGENTSAFE_RELEASE_CA="\$RUNNER_TEMP\/mirror\.crt"/);
     assert.match(installer.run, /sh packaging\/install\.sh/);
@@ -167,6 +168,8 @@ describe("the workflow", () => {
     );
     assert.match(build.run, /scripts\/BuildExecutable\.mjs/);
     assert.match(build.run, /packaging\/smoke\/Smoke\.sh/);
+    // The macOS targets are built and checked on Linux.
+    assert.match(build.run, /packaging\/smoke\/Darwin\.sh runtime /);
     const packages = distribution.steps.find(
       (step) => step.name === "Build, install and smoke-test the Linux packages",
     );
@@ -455,6 +458,19 @@ describe("govern's distribution", () => {
     );
   });
 
+  it("asks no packaging leg for a macOS runner", async () => {
+    // GitHub's macOS runners are scarce, and a leg that waits past its timeout
+    // is cancelled; the macOS targets build on Linux instead.
+    const workflow = parse(await read(".github/workflows/deploy.yml"));
+    for (const name of ["distribution", "govern-distribution"]) {
+      const job = workflow.jobs[name];
+      for (const leg of job.strategy.matrix.include)
+        assert.doesNotMatch(leg.runner, /^macos-/, `${name} ${leg.target}`);
+      for (const step of job.steps)
+        assert.notEqual(step.if, "runner.os == 'macOS'", `${name}: ${step.name}`);
+    }
+  });
+
   it("builds each target on its own runner, twice, and installs it over a mirror before a release", async () => {
     const workflow = parse(await read(".github/workflows/deploy.yml"));
     const job = workflow.jobs["govern-distribution"];
@@ -488,10 +504,14 @@ describe("govern's distribution", () => {
     );
     assert.match(build.run, /executable="\$extracted\/govern-\$version-\$TARGET\/govern\.exe"/);
     assert.match(build.run, /packaging\/smoke\/Govern\.sh "\$executable" "\$version"/);
+    assert.match(
+      build.run,
+      /packaging\/smoke\/Darwin\.sh govern "\$extracted\/govern-\$version-\$TARGET" "\$version" "\$TARGET"/,
+    );
     const installer = job.steps.find(
       (step) => step.name === "Run the installer against this build over a local mirror",
     );
-    assert.equal(installer.if, "runner.os == 'Linux'");
+    assert.equal(installer.if, "startsWith(matrix.target, 'linux-')");
     assert.match(installer.run, /GOVERN_RELEASE_BASE="https:\/\/127\.0\.0\.1:\$port\/download"/);
     assert.match(installer.run, /GOVERN_RELEASE_CA="\$RUNNER_TEMP\/mirror\.crt"/);
     assert.match(installer.run, /sh govern\/install\.sh/);
