@@ -1,0 +1,27 @@
+{
+  "profile": "agent-safe.profile.mcp/1",
+  "id": "billing/mcp/v1",
+  "title": "Synthetic billing MCP server",
+  "system": "billing.example",
+  "tools": [
+    {
+      "tool": "refund_payment",
+      "action": "payment.refund",
+      "operation": "payments.refund",
+      "summary": "Refund part or all of a payment.",
+      "target": "billing:payment:{paymentId}",
+      "consequential": ["paymentId", "amountMinor"],
+      "arguments": {
+        "paymentId": {
+          "type": "string",
+          "required": true,
+          "maxLength": 64
+        },
+        "amountMinor": {
+          "type": "integer",
+          "required": true
+        }
+      }
+    }
+  ]
+}
