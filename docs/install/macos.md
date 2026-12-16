@@ -1,9 +1,9 @@
 # Install on macOS
 
-The runtime is one self-contained executable, `agentsafe`, built from a pinned Node release and
-carrying every dependency; nothing else is installed and no Node needs to be present. On Apple
-silicon it is a single file; on Intel, where Node does not support single executables, it is the
-same bundle beside the same pinned Node with an `agentsafe` launcher, and the three ship together.
+The runtime is self-contained: the `agentsafe` launcher, the bundled application with every
+dependency, and the pinned Node release it runs on, which is Node's own signed binary, unmodified.
+Nothing else is installed and no Node needs to be present; the three files ship together, on
+Apple silicon and on Intel alike.
 Homebrew is the primary path; the archive and the installer carry the same files.
 
 > Availability: the release assets described here are produced by the release workflow from
@@ -57,7 +57,7 @@ mv agentsafe-<version>-darwin-arm64 /usr/local/lib/agentsafe/<version>
 ln -sf /usr/local/lib/agentsafe/<version>/agentsafe /usr/local/bin/agentsafe
 ```
 
-Keep the directory together: on Intel the launcher runs the `node` and `agentsafe.cjs` beside it.
+Keep the directory together: the launcher runs the `node` and `agentsafe.cjs` beside it.
 
 Every archive is attested by the release workflow; `gh attestation verify <archive> --repo
 decionis/agent-safe-pipeline` checks the provenance.

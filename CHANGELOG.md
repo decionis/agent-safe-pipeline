@@ -5,6 +5,15 @@ Each entry names what an adopter can rely on and what they must do, if anything.
 
 ## Unreleased
 
+### Distribution: the macOS archives are built on Linux
+
+The darwin-arm64 and darwin-x64 archives and formulas no longer wait for a macOS runner. Govern
+cross-compiles, signed by the Go linker as before. The runtime on Apple silicon ships the launcher
+layout Intel already had: the launcher, the bundle and Node's own signed release binary,
+unmodified, in place of one re-signed single executable. `agentsafe` is still the command Homebrew,
+the archive and `install.sh` put on the path, and it runs the same bundle on the same pinned Node.
+Nothing to do.
+
 ### Runtime: `agentsafe mcp`, an MCP server in front of an MCP server you did not write
 
 `agentsafe mcp --mode SHADOW|ENFORCEMENT --profile <file> [--read <tool>]... -- <command>` speaks
