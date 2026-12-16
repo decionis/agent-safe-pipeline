@@ -151,8 +151,28 @@ export interface ActivationMilestoneReport {
   readonly at: string;
 }
 
+/**
+ * One tool call through `/mcp` (ADR 0013), as `agentsafe mcp` reports it on
+ * stderr: the tool, its kind and what became of it; never its arguments or
+ * its result.
+ */
+export interface McpCallReport {
+  readonly event: "MCP_CALL";
+  readonly at: string;
+  readonly tool: string;
+  readonly kind: "governed" | "read" | "unsorted";
+  readonly mode: "SHADOW" | "ENFORCEMENT";
+  readonly verdict: "ALLOW" | "BLOCK" | "ESCALATE" | null;
+  readonly executed: boolean | null;
+  readonly reason: string | null;
+  readonly intentHash: string | null;
+  readonly dossierId: string | null;
+  readonly retry?: string;
+}
+
 export type GatewayReport =
   | InterceptionReport
+  | McpCallReport
   | StartedReport
   | BoundaryIdentifiedReport
   | WorkloadResolvedReport
@@ -266,6 +286,18 @@ export function renderHuman(report: GatewayReport, options: RenderOptions): stri
       return `${dim(`✓ ${report.milestone.replace(/_/g, " ")}`)}\n`;
     case "SHADOW_REPORT":
       return renderShadowReport(report, options);
+    case "MCP_CALL": {
+      const outcome = report.verdict ?? (report.kind === "governed" ? "no decision" : report.kind);
+      const ran =
+        report.executed === null ? "outcome unknown" : report.executed ? "ran" : "not run";
+      const detail = [
+        report.mode === "SHADOW" && report.kind === "governed" ? "would decide " : "",
+        outcome,
+        `, ${ran}`,
+        report.reason === null ? "" : ` (${report.reason})`,
+      ].join("");
+      return `${row("MCP", report.tool)} ${dim(detail)}\n`;
+    }
     case "NOTE": {
       const prefix =
         report.level === "error" ? "ERROR" : report.level === "warn" ? "WARNING" : "NOTE";

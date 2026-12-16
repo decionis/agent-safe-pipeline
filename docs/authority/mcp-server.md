@@ -1,10 +1,10 @@
 # Govern an MCP server's tools: `agentsafe mcp`
 
-> **Partly built.** Step 2 of [ADR 0013](../architecture/decisions/0013-mcp-server.md) is on
-> `master`, not yet in a release: stdio in front, the upstream server as a child process behind,
-> in shadow and enforcement. Streamable HTTP (`--upstream`, and `/mcp` on `agentsafe proxy`) is
-> step 3, the hosted form on `agentsafe host` is step 4, and the registry listing is step 5;
-> what this page says about them is still design. Until a release carries `agentsafe mcp`,
+> **Partly built.** Steps 2 and 3 of [ADR 0013](../architecture/decisions/0013-mcp-server.md)
+> are on `master`, not yet in a release: `agentsafe mcp` on stdio and `/mcp` on `agentsafe proxy`
+> in front, a child process or a streamable-HTTP server behind, in shadow and enforcement. The
+> hosted form on `agentsafe host` is step 4 and the registry listing is step 5; what this page
+> says about them is still design. Until a release carries `agentsafe mcp`,
 > [`McpGuard`](./mcp-interception.md) governs the tools of an MCP server you write yourself.
 
 `agentsafe mcp` is an MCP server that stands in front of the MCP servers your agent already uses.
@@ -31,7 +31,7 @@ entry in its MCP configuration does.
 | Where                      | Agent connects to                        | Upstream server                      | Mode                                                                                  |
 | -------------------------- | ---------------------------------------- | ------------------------------------ | ------------------------------------------------------------------------------------- |
 | On the developer's machine | `npx @decionis/agentsafe mcp ...`, stdio | a child process, or streamable HTTP  | `SHADOW` or `ENFORCEMENT`                                                             |
-| On your own gateway        | `https://<your gateway>/mcp`             | streamable HTTP from the gateway     | `SHADOW` or `ENFORCEMENT`                                                             |
+| On your own gateway        | `https://<your gateway>/mcp`             | streamable HTTP from the gateway     | the gateway's own mode, `SHADOW` or `ENFORCEMENT`                                     |
 | Hosted by Decionis         | `https://{id}.decionisedge.com/mcp`      | streamable HTTP, public origins only | `SHADOW`; enforcement in the private beta, as for [hosted HTTP](../install/hosted.md) |
 
 The hosted address is the tenant's own hostname, the one its HTTP gateway already has. There is
@@ -65,18 +65,66 @@ would put tenants side by side on one site, which is what that domain exists to 
 Everything after `--` is the upstream server's own command, started by AgentSafe as a child
 process with AgentSafe's environment, so the upstream server's credentials go into AgentSafe's
 environment, never into the agent's configuration, and the agent cannot reach the server around
-it. (Step 3, not yet built: `--upstream <url>` names a streamable-HTTP server instead, with
-`--upstream-credential <header>=<file>`.)
+it.
 
-| Option            | Meaning                                                                                      |
-| ----------------- | -------------------------------------------------------------------------------------------- |
-| `--mode <m>`      | `SHADOW` or `ENFORCEMENT`; required, no default                                              |
-| `--profile <f>`   | the [MCP Tool Profile](../../spec/profiles/mcp/v1/README.md) of the governed tools; required |
-| `--read <tool>`   | a tool forwarded without a decision; repeat for each                                         |
-| `--actor <id>`    | the intent's actor; else `AGENTSAFE_MCP_ACTOR`, else `mcp-agent`                             |
-| `--tenant <uuid>` | the Decionis organization, with a key; else `DECIONIS_TENANT_ID`, else the stored login's    |
-| `--subject <id>`  | the session subject a governed tool's subject argument must name                             |
-| `--discover`      | list the upstream server's tools, print a profile skeleton and a `--read` line, and exit     |
+A server that already runs somewhere, and speaks MCP's streamable-HTTP transport, is named with
+`--upstream` instead, and its credential with `--upstream-credential`: a header AgentSafe sets on
+every request, read from the file each time, so a rotated file takes effect at once and the agent
+never holds the value.
+
+```json
+{
+  "mcpServers": {
+    "billing": {
+      "command": "npx",
+      "args": [
+        "-y",
+        "@decionis/agentsafe",
+        "mcp",
+        "--mode",
+        "SHADOW",
+        "--profile",
+        "billing.mcp.json",
+        "--upstream",
+        "https://billing-mcp.internal.example/mcp",
+        "--upstream-credential",
+        "authorization=/run/secrets/billing-mcp"
+      ]
+    }
+  }
+}
+```
+
+| Option                                  | Meaning                                                                                                                                            |
+| --------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `--mode <m>`                            | `SHADOW` or `ENFORCEMENT`; required, no default                                                                                                    |
+| `--profile <f>`                         | the [MCP Tool Profile](../../spec/profiles/mcp/v1/README.md) of the governed tools; required                                                       |
+| `--read <tool>`                         | a tool forwarded without a decision; repeat for each                                                                                               |
+| `--actor <id>`                          | the intent's actor; else `AGENTSAFE_MCP_ACTOR`, else `mcp-agent`                                                                                   |
+| `--tenant <uuid>`                       | the Decionis organization, with a key; else `DECIONIS_TENANT_ID`, else the stored login's                                                          |
+| `--subject <id>`                        | the session subject a governed tool's subject argument must name                                                                                   |
+| `--discover`                            | list the upstream server's tools, print a profile skeleton and a `--read` line, and exit                                                           |
+| `--upstream <url>`                      | the upstream server's streamable-HTTP endpoint, instead of `-- <command>`: https, or plain http on loopback, the gateway's rule for an upstream    |
+| `--upstream-credential <header>=<file>` | with `--upstream`: the header AgentSafe presents, and the file holding its value; the header follows the gateway's rule for an upstream credential |
+
+### On your own gateway
+
+An `mcp` section in the [gateway's configuration](../gateway/configuration.md#mcp-mcp) serves the
+same proxy at `/mcp` on `agentsafe proxy`, in front of one streamable-HTTP MCP server:
+
+```yaml
+mcp:
+  upstream: "https://billing-mcp.internal.example/mcp"
+  profile: "/etc/agentsafe/billing.mcp.json"
+  read: ["get_payment", "list_refunds"]
+  upstreamCredential: { header: "authorization", file: "/run/secrets/billing-mcp" }
+```
+
+The agent's MCP client connects to `https://<your gateway>/mcp` with the tenant key as a header
+(`AgentSafe-Tenant-Key`) when the gateway has one. The gateway decides in its own mode, with its
+own authority, boundary and evidence chain, as for its HTTP traffic. `/mcp` answers each request
+with one JSON message and opens no event stream, so `notifications/tools/list_changed` is not
+relayed there; behind, the gateway reads the MCP server's answers as JSON or as event streams.
 
 ### The profile, and the reads
 
@@ -162,11 +210,19 @@ plus three of the proxy's own:
   answered with a JSON-RPC error (`MCP_UPSTREAM_ERROR_32602` for `-32602`). It refused the call,
   so it did not act, and the same call will be refused the same way. A tool result the server
   itself marks `isError` is the server's result and is passed through unchanged.
-- `MCP_UPSTREAM_CLOSED` and `MCP_UPSTREAM_TIMEOUT`: the call was forwarded and the server exited,
-  or gave no answer in 60 seconds. It may have acted: `executed: null`, `retry: "reconcile"`.
+- `MCP_UPSTREAM_HTTP_<status>`: over streamable HTTP, the call was allowed and forwarded, and
+  the server turned it away with a 4xx other than 408 (`MCP_UPSTREAM_HTTP_401` for a credential
+  it refused). It did not act: `executed: false`, `retry: "never"`. A `404` on a session the
+  server named is `MCP_UPSTREAM_SESSION_EXPIRED`, the same way.
+- A call that was forwarded and whose answer was lost, because the server exited, gave no answer
+  in 60 seconds, broke the connection, or answered a 5xx or a 408, may have acted:
+  `executed: null`, `retry: "reconcile"`, with the executor's reason for an outcome nobody can
+  say, `PROVIDER_OUTCOME_UNKNOWN`.
 
-A read, or a shadow call, whose server is gone is a JSON-RPC error `-32603` with the message
-`MCP_UPSTREAM_UNAVAILABLE`, since no decision was made about it. A server that does not speak one
+A read, or a shadow call, whose server is gone or turned it away is a JSON-RPC error `-32603` with
+the message `MCP_UPSTREAM_UNAVAILABLE` and the reason in its data (`MCP_UPSTREAM_CLOSED`,
+`MCP_UPSTREAM_TIMEOUT`, `MCP_UPSTREAM_FAILED`, `MCP_UPSTREAM_HTTP_<status>`), since no decision
+was made about it. A server that does not speak one
 of the revisions below stops `agentsafe mcp` at start (`MCP_UPSTREAM_PROTOCOL`, exit `1`).
 
 ## Who is asking
@@ -176,11 +232,14 @@ The intent's actor and tenant come from AgentSafe's side, never from the model:
 - **stdio:** from the command line or the environment (`--actor`, `--tenant`), as written by
   whoever configured the agent.
 - **Your gateway, and hosted:** from the caller's credential, as for every other request the
-  gateway admits. The hosted gateway requires `AgentSafe-Tenant-Key`, sent by MCP clients as a
-  configured header. OAuth for hosted MCP clients is a later step (ADR 0013).
+  gateway admits: the tenant key (`AgentSafe-Tenant-Key`, sent by MCP clients as a configured
+  header) and the rate, then the gateway's own `actor` and organization. The hosted gateway
+  requires the key. OAuth for hosted MCP clients is a later step (ADR 0013).
 - **A customer in context:** a session subject, as in
   [subject-bound sessions](../gateway/subject-sessions.md), checked against a tool's subject
-  argument. On stdio it is `--subject`, fixed for the life of the process.
+  argument. On stdio it is `--subject`, fixed for the life of the process; on a gateway it is the
+  `AgentSafe-Session` or `AgentSafe-Subject-Token` the request carries, resolved per request, and
+  one that does not stand is `401`.
 
 ## Who decides
 
@@ -212,7 +271,8 @@ stdout is the MCP transport, so everything for the operator is on stderr, one JS
 tool call (tool, `kind`, verdict, `executed`, reason, intent hash, dossier id), and the
 hash-chained evidence lines (`agent-safe.executor-evidence/1`) that
 `agentsafe verify chain` reads. In shadow the `MCP_CALL` line comes when the observation does,
-after the agent already has its result.
+after the agent already has its result. On a gateway, `MCP_CALL` is a line on the gateway's own
+output beside its `INTERCEPTED` lines, and the evidence is on its chain.
 
 ## What it forwards, and what it does not
 
@@ -222,6 +282,16 @@ after the agent already has its result.
 - MCP revisions `2025-11-25`, `2025-06-18`, `2025-03-26` and `2024-11-05`: a client asking for
   one of them gets it, and any other gets `2025-11-25`. JSON-RPC batches are refused (`-32600`),
   as those revisions do.
+- Over streamable HTTP in front (`/mcp`): one JSON answer per request, a session per
+  `initialize` named in `Mcp-Session-Id` (each with an upstream session of its own) and ended by
+  `DELETE`, the `Origin` checked against the allowed origins, and no event stream: `GET` is `405`
+  and `initialize` advertises `listChanged: false`. Sessions live in the process, so a restart
+  or another replica answers `404` and the client initializes again.
+- Over streamable HTTP behind (`--upstream`, `mcp.upstream`): every message POSTed, the session
+  and the negotiated revision (`MCP-Protocol-Version`) on every request after `initialize`, an
+  answer read as JSON or as an event stream once the server ends it, a `DELETE` at the end. The
+  server's own requests on a stream are answered (a ping) or refused; its standalone `GET`
+  stream is not opened, and a broken stream is not resumed.
 - Not `notifications/cancelled`, in this version. A cancelled governed call still completes:
   once it is decided and forwarded, it runs once, and its evidence says so.
 - Not resources, prompts, sampling or elicitation, in this version. AgentSafe advertises the
@@ -253,6 +323,13 @@ governs tools.
 - [`conformance/mcp/proxy-v1.json`](../../conformance/mcp/proxy-v1.json): the revision
   negotiation, the framing of each kind of line, and one exchange per method and per outcome,
   run by `packages/agentsafe/test/adapters/mcp/McpProxyConformance.test.ts`.
-- `pnpm --filter @decionis/agent-safe-example-mcp-tool-gate interop`: the MCP SDK's own client
-  talks to `agentsafe mcp`, which fronts an MCP SDK server, through every outcome above. The
-  runtime itself depends on no MCP SDK; its JSON-RPC framing is its own.
+- [`conformance/mcp/streamable-http-v1.json`](../../conformance/mcp/streamable-http-v1.json): what
+  `/mcp` answers each HTTP request with, how an event stream is read, and what each upstream
+  status means for a forwarded call, run by
+  `packages/agentsafe/test/adapters/mcp/McpHttpConformance.test.ts`.
+- `pnpm --filter @decionis/agent-safe-example-mcp-tool-gate interop`: the MCP SDK's own clients and
+  servers on both sides, through every outcome above: its stdio client to `agentsafe mcp` over an
+  SDK server started as the child; the same client to `agentsafe mcp --upstream` over an SDK
+  streamable-HTTP server that requires a credential the agent never holds; and its
+  streamable-HTTP client to `/mcp` on `agentsafe proxy` in front of the same kind of server. The
+  runtime itself depends on no MCP SDK; its JSON-RPC and HTTP framing are its own.

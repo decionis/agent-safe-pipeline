@@ -6,7 +6,12 @@ import { parseMessage, resultLine } from "../../src/adapters/mcp/McpJsonRpc.js";
 import { usage } from "../../src/cli/Help.js";
 import { profileSkeleton, runMcp, type McpDependencies } from "../../src/cli/Mcp.js";
 import { writeCredentials } from "../../src/cli/Credentials.js";
-import { fakeProcess } from "../support/GatewayHarness.js";
+import { fakeProcess, LOOPBACK_ORIGIN } from "../support/GatewayHarness.js";
+import {
+  HTTP_TOOLS,
+  startHttpUpstream,
+  UPSTREAM_SESSION,
+} from "../adapters/mcp/McpHttpUpstream.js";
 
 const PROFILE = JSON.stringify({
   profile: "agent-safe.profile.mcp/1",
@@ -191,6 +196,7 @@ describe("agentsafe mcp: governing a server", () => {
       mode: "ENFORCEMENT",
       authority: "local/demo",
       upstream: "Billing",
+      upstreamTransport: "stdio",
       governed: ["refund_payment"],
       reads: ["get_payment"],
     });
@@ -447,5 +453,164 @@ describe("profileSkeleton", () => {
       summary: "d".repeat(300),
       arguments: { a: { type: "string" }, b: { type: "string" } },
     });
+  });
+});
+
+describe("agentsafe mcp --upstream: a streamable-HTTP server behind", () => {
+  const ENDPOINT = `${LOOPBACK_ORIGIN}:9/mcp`;
+  const CREDENTIAL_HEADER = "x-billing-credential";
+  const CREDENTIAL_VALUE = "synthetic-billing-credential";
+  const FILES = {
+    "/work/p.json": PROFILE,
+    "/work/billing.credential": `${CREDENTIAL_VALUE}\n`,
+    "/work/empty.credential": " \n",
+    "/work/broken.credential": "one\ntwo",
+  };
+
+  it.each([
+    [["--upstream", ENDPOINT, "--", "node", "s.js"], "MCP_UPSTREAM_AMBIGUOUS"],
+    [["--upstream", "ftp://billing.example/mcp"], "MCP_UPSTREAM_INVALID"],
+    [["--upstream", "http://billing.example/mcp"], "MCP_UPSTREAM_INVALID"],
+    [["--upstream", "https://user:pass@billing.example/mcp"], "MCP_UPSTREAM_INVALID"],
+    [["--upstream", "not a url"], "MCP_UPSTREAM_INVALID"],
+    [
+      ["--upstream-credential", `${CREDENTIAL_HEADER}=billing.credential`, "--", "node", "s.js"],
+      "MCP_UPSTREAM_CREDENTIAL_INVALID",
+    ],
+    [
+      ["--upstream", ENDPOINT, "--upstream-credential", "billing.credential"],
+      "MCP_UPSTREAM_CREDENTIAL_INVALID",
+    ],
+    [
+      ["--upstream", ENDPOINT, "--upstream-credential", "host=billing.credential"],
+      "MCP_UPSTREAM_CREDENTIAL_INVALID",
+    ],
+    [
+      ["--upstream", ENDPOINT, "--upstream-credential", `${CREDENTIAL_HEADER}=`],
+      "MCP_UPSTREAM_CREDENTIAL_INVALID",
+    ],
+    [
+      ["--upstream", ENDPOINT, "--upstream-credential", `${CREDENTIAL_HEADER}=absent`],
+      "MCP_UPSTREAM_CREDENTIAL_UNREADABLE",
+    ],
+    [
+      ["--upstream", ENDPOINT, "--upstream-credential", `${CREDENTIAL_HEADER}=empty.credential`],
+      "MCP_UPSTREAM_CREDENTIAL_INVALID",
+    ],
+    [
+      ["--upstream", ENDPOINT, "--upstream-credential", `${CREDENTIAL_HEADER}=broken.credential`],
+      "MCP_UPSTREAM_CREDENTIAL_INVALID",
+    ],
+  ])("refuses %j with %s, exit 2, before anything is reached", async (argv, event) => {
+    const server = fakeServer();
+    const io = fakeProcess({ files: FILES });
+    await runMcp(io, ["--mode", "SHADOW", "--profile", "p.json", ...argv], {
+      spawn: server.spawn,
+    });
+    expect(io.exits).toEqual([2]);
+    expect(JSON.parse(io.err.join(""))).toMatchObject({ event });
+    expect(io.err.join("")).not.toContain(CREDENTIAL_VALUE);
+    expect(server.spawn).not.toHaveBeenCalled();
+  });
+
+  it("governs a server's calls over streamable HTTP, presenting a credential the agent never holds", async () => {
+    const upstream = await startHttpUpstream({
+      stream: true,
+      required: { header: CREDENTIAL_HEADER, value: CREDENTIAL_VALUE },
+    });
+    try {
+      const client = agent();
+      const io = fakeProcess({ files: FILES });
+      await runMcp(
+        io,
+        [
+          "--mode",
+          "ENFORCEMENT",
+          "--profile",
+          "p.json",
+          "--read",
+          "get_payment",
+          "--upstream",
+          upstream.url,
+          "--upstream-credential",
+          `${CREDENTIAL_HEADER.toUpperCase()}=billing.credential`,
+        ],
+        { agent: client.streams },
+      );
+      const started = io.err
+        .map((line) => JSON.parse(line) as Record<string, unknown>)
+        .find((line) => line["event"] === "MCP_STARTED");
+      expect(started).toMatchObject({ upstream: "Billing", upstreamTransport: "streamable-http" });
+      client.send({ id: 1, method: "initialize", params: { protocolVersion: "2025-11-25" } });
+      client.send({
+        id: 2,
+        method: "tools/call",
+        params: { name: "refund_payment", arguments: { paymentId: "p-1", amountMinor: 500 } },
+      });
+      client.send({
+        id: 3,
+        method: "tools/call",
+        params: { name: "refund_payment", arguments: { paymentId: "p-2", amountMinor: 500_000 } },
+      });
+      // Two answers, and the list_changed the server sent on the allowed call's stream.
+      await until(() => client.lines.length === 4);
+      const lines = client.lines.map((line) => JSON.parse(line) as Record<string, unknown>);
+      expect(lines).toContainEqual({ jsonrpc: "2.0", method: "notifications/tools/list_changed" });
+      expect(lines.find((line) => line["id"] === 2)).toMatchObject({
+        result: { content: [{ type: "text", text: "done" }] },
+      });
+      expect(lines.find((line) => line["id"] === 3)).toMatchObject({
+        result: { isError: true, structuredContent: { verdict: "BLOCK", executed: false } },
+      });
+      expect(upstream.calls).toEqual([
+        { name: "refund_payment", arguments: { paymentId: "p-1", amountMinor: 500 } },
+      ]);
+      expect(io.err.join("")).not.toContain(CREDENTIAL_VALUE);
+      client.streams.input.end();
+      await until(() => io.exits.length > 0);
+      expect(io.exits).toEqual([0]);
+      await until(() => upstream.requests.at(-1)?.method === "DELETE");
+      expect(upstream.requests.at(-1)?.headers["mcp-session-id"]).toBe(UPSTREAM_SESSION);
+    } finally {
+      await upstream.close();
+    }
+  });
+
+  it("discovers a streamable-HTTP server's tools", async () => {
+    const upstream = await startHttpUpstream();
+    try {
+      const io = fakeProcess();
+      await runMcp(io, ["--discover", "--upstream", upstream.url]);
+      await until(() => io.exits.length > 0);
+      expect(io.exits).toEqual([0]);
+      expect(JSON.parse(io.out.join(""))).toEqual(profileSkeleton("Billing", HTTP_TOOLS));
+    } finally {
+      await upstream.close();
+    }
+  });
+
+  it("stops with exit 1 when the server cannot be reached", async () => {
+    const io = fakeProcess({ files: FILES });
+    await runMcp(io, ["--mode", "SHADOW", "--profile", "p.json", "--upstream", ENDPOINT], {
+      upstreamFetch: () => Promise.reject(new TypeError("fetch failed")),
+    });
+    await until(() => io.exits.length > 0);
+    expect(io.exits).toEqual([1]);
+    expect(io.err.join("")).toContain('"detail":"MCP_UPSTREAM_CLOSED"');
+  });
+
+  it("stops with exit 1 when the server turns it away", async () => {
+    const upstream = await startHttpUpstream({
+      required: { header: CREDENTIAL_HEADER, value: CREDENTIAL_VALUE },
+    });
+    try {
+      const io = fakeProcess({ files: FILES });
+      await runMcp(io, ["--mode", "SHADOW", "--profile", "p.json", "--upstream", upstream.url]);
+      await until(() => io.exits.length > 0);
+      expect(io.exits).toEqual([1]);
+      expect(io.err.join("")).toContain('"detail":"MCP_UPSTREAM_HTTP_401"');
+    } finally {
+      await upstream.close();
+    }
   });
 });

@@ -44,7 +44,7 @@ AgentSafe surface runs, unchanged.
   `{ tool, arguments }` and gets back a verdict; stdio, streamable HTTP and a test all hand over
   the same thing. To govern an MCP server you did not write,
   [`agentsafe mcp`](./mcp-server.md) is an MCP server built on `McpGuard` that stands in front of
-  it (on `master`; stdio only until step 3 of ADR 0013).
+  it (on `master`: stdio, and streamable HTTP behind it and at a gateway's `/mcp`).
 - **Not an MCP registry.** It holds the tools an operator bound, and nothing about discovery,
   publication or distribution.
 - **Not a replacement for MCP authentication.** Whoever the caller is remains MCP's and the host's

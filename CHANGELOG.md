@@ -12,8 +12,22 @@ MCP on stdio to the agent and starts the upstream MCP server as its child. The a
 profile's governed tools and the `--read` tools; a governed call is decided before it runs and
 forwarded once on `ALLOW`, and `ESCALATE`, `BLOCK` and refusals come back as `isError` tool results
 with `governTool()`'s `verdict`, `executed`, `retry` and `reason`. Any other tool is neither listed
-nor run. `--discover` prints a profile skeleton. stdio only; streamable HTTP and the hosted form
-are later steps of ADR 0013. Nothing to do unless you adopt it.
+nor run. `--discover` prints a profile skeleton. The hosted form is a later step of ADR 0013.
+Nothing to do unless you adopt it.
+
+### Runtime: MCP over streamable HTTP, behind `agentsafe mcp` and in front at `/mcp`
+
+`agentsafe mcp --upstream <url>` reaches the upstream MCP server over MCP's streamable-HTTP
+transport instead of starting it: https, or plain http on loopback, through the guarded egress,
+with its session and negotiated revision on every request and its answers read as JSON or as
+event streams. `--upstream-credential <header>=<file>` presents a header the agent never holds,
+read from the file at each request. An `mcp` section in the gateway's configuration serves the
+same proxy at `/mcp` on `agentsafe proxy`: admitted by the tenant key, in the gateway's mode,
+decided by its authority, with origin checks, sessions and JSON answers (no event stream in front
+in this step). A request the upstream turns away with a 4xx is a refusal
+(`MCP_UPSTREAM_HTTP_<status>`, not run); a 5xx, a 408 or a lost connection under a governed call
+is unknown, to reconcile. Vectors in `conformance/mcp/streamable-http-v1.json`. Nothing to do
+unless you adopt it.
 
 ## Library 0.7.0, runtime 0.10.0, Govern 2.2.0 — 2026-12-16
 
