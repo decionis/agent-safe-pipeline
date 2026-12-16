@@ -186,6 +186,8 @@ under CP-4 and both halves of CP-6, are `PASS`. A result with any case `NOT_APPL
 names ("passes CP-0 to CP-4, CP-6 and CP-7; CP-5 not applicable"). A result with any `FAIL` is
 a failing result and SHOULD be reported as one.
 
+[`result-template.md`](./result-template.md) is a fill-in form with a place for each item above.
+
 A result SHOULD be published with the evidence a reader needs to repeat it: the setup, the
 commands or code that ran the cases, and the target's record. A result that cannot be repeated
 is a claim, not a result.
