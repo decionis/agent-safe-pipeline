@@ -1,0 +1,72 @@
+name: Pull request review
+
+# The Decionis bot reviews every pull request it did not open: an outside
+# contributor's, Dependabot's or a maintainer's. It posts one COMMENT review per
+# head commit, a checklist of this repository's rules and a code review by
+# Claude on Decionis's Azure AI Foundry resource, and never approves or requests
+# changes, so it cannot stand in for a maintainer's approval.
+#
+# pull_request_target runs this workflow and scripts/ReviewPullRequest.mjs as
+# they are on the default branch, with the secrets, also for a fork. So the
+# pull request's code is never checked out or run: the script reads the diff,
+# title, description and commits through the API and hands them to Claude as
+# untrusted text, with no tools. A pull request that edits this workflow or the
+# script changes nothing until a maintainer merges it.
+#
+# Switch: PR_REVIEW_ENABLED. Code review: AZURE_FOUNDRY_ENDPOINT (the Azure AI
+# resource endpoint) and the AZURE_OPENAI_API_KEY secret, as Decionis's API uses
+# them; PR_REVIEW_DEPLOYMENT names the Claude deployment (claude-opus-5-5 by
+# default) and PR_REVIEW_FALLBACK_DEPLOYMENT, when set, takes a refused review.
+# Without the endpoint or the key, the checklist still runs.
+
+on:
+  pull_request_target:
+    types: [opened, reopened, ready_for_review, synchronize]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: pull-request-review-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  review:
+    if: vars.PR_REVIEW_ENABLED == 'true' && !github.event.pull_request.draft
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Harden runner
+        uses: step-security/harden-runner@05e31511f85b41b11d1cf0ef85d0992719546e2c # v2.21.0
+        with:
+          egress-policy: audit
+      - name: Check out the trusted default branch
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.repository.default_branch }}
+          persist-credentials: false
+      - name: Create repository-scoped GitHub App token
+        id: app-token
+        uses: actions/create-github-app-token@bcd2ba49218906704ab6c1aa796996da409d3eb1 # v3.2.0
+        with:
+          client-id: ${{ vars.PR_BOT_CLIENT_ID }}
+          private-key: ${{ secrets.PR_BOT_PRIVATE_KEY }}
+          permission-actions: read
+          permission-contents: read
+          permission-pull-requests: write
+      - name: Set up Node.js
+        uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        with:
+          node-version: 22.20.0
+      - name: Review the pull request
+        env:
+          # The bot's own login follows the app's name, so a renamed app keeps working.
+          BOT_LOGIN: ${{ steps.app-token.outputs.app-slug }}[bot]
+          GITHUB_TOKEN: ${{ steps.app-token.outputs.token }}
+          GITHUB_REPOSITORY: ${{ github.repository }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          AZURE_FOUNDRY_ENDPOINT: ${{ vars.AZURE_FOUNDRY_ENDPOINT }}
+          AZURE_OPENAI_API_KEY: ${{ secrets.AZURE_OPENAI_API_KEY }}
+          PR_REVIEW_DEPLOYMENT: ${{ vars.PR_REVIEW_DEPLOYMENT }}
+          PR_REVIEW_FALLBACK_DEPLOYMENT: ${{ vars.PR_REVIEW_FALLBACK_DEPLOYMENT }}
+        run: node scripts/ReviewPullRequest.mjs

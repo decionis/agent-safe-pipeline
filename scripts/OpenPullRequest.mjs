@@ -29,11 +29,16 @@ const maxDescriptionBytes = 48 * 1024;
 function jsonResponseOptions(method, pathname) {
   // GitHub embeds textual patches in compare responses, and a commit listing
   // carries each commit's message twice (once as the signature's payload).
-  // Keep the wider bound specific to those two read-only endpoints; every
+  // Keep the wider bound specific to those read-only endpoints; every
   // other response retains 100 KiB.
   const isCompare = method === "GET" && /^\/repos\/[^/]+\/[^/]+\/compare\/[^/]+$/.test(pathname);
   const isCommitListing = method === "GET" && /^\/repos\/[^/]+\/[^/]+\/commits$/.test(pathname);
-  return isCompare || isCommitListing ? { maxBytes: compareMaxJsonResponseBytes } : undefined;
+  // A page of a pull request's files carries each file's patch (the review reads them).
+  const isPullFiles =
+    method === "GET" && /^\/repos\/[^/]+\/[^/]+\/pulls\/\d+\/files$/.test(pathname);
+  return isCompare || isCommitListing || isPullFiles
+    ? { maxBytes: compareMaxJsonResponseBytes }
+    : undefined;
 }
 
 export class GitHubApiError extends Error {
