@@ -175,13 +175,51 @@ Step 3 is on `master`: streamable HTTP behind (`agentsafe mcp --upstream`) and i
   `AgentSafe-Subject-Token` each request carries, resolved as for HTTP, so a session's calls are
   checked against the subject of the request that made them.
 - **Hosted is refused.** A hosted gateway refuses an `mcp` section until step 4 adds the tenant
-  registry's field and onboarding.
+  registry's field and onboarding. (Step 4 replaced this with the session-key rule below.)
 - **The gateway still needs `gateway.upstream`.** `/mcp` sits beside the HTTP path; with an `mcp`
   section, `/mcp` is never forwarded to the HTTP upstream.
 - **Vectors and interop.** `conformance/mcp/streamable-http-v1.json` holds the HTTP framing; the
   interop run adds the SDK's stdio client to `agentsafe mcp --upstream` over an SDK
   streamable-HTTP server, and the SDK's streamable-HTTP client to `/mcp` on `agentsafe proxy`.
   The runtime still carries no MCP SDK.
+
+### Step 4, as built (2026-12-16)
+
+Step 4 is on `master`: `/mcp` on a hosted tenant's own hostname, from its registry entry. It
+keeps to the page except where these notes say, and the page says the same:
+
+- **Sessions any replica serves.** The fleet runs replicas behind a layer-4 balancer that keeps no
+  affinity, so a session held in one process fails half the time. With `mcp.sessionKeyFile`
+  (`AGENTSAFE_MCP_SESSION_KEY_FILE`), the agent's session id is the session's state (the upstream
+  session id and the revision it negotiated, and when it was opened), sealed with AES-256-GCM
+  under a key derived by HKDF-SHA256 from the file and bound to the tenant and the MCP server.
+  A process that does not hold a session continues it from its id, over the same upstream
+  session, with no second `initialize`; its JSON-RPC ids start at a random point so two replicas
+  never reuse one on the same upstream session. A sealed session is ended only by the agent's
+  `DELETE`: dropped when idle or at shutdown, it goes on elsewhere, so sessions outlive a rolling
+  deploy; the upstream server's own expiry ends one nobody deletes, and
+  `mcp.sessionMaxAgeSeconds` (a day by default) bounds how long an id can be continued. A hosted
+  gateway refuses an `mcp` section without the key. The step 3 note "sessions live in the
+  process" holds only without one. The id's format is pinned by a vector sealed in this build,
+  so two versions during a deploy share sessions.
+- **The server is a path on the proven origin.** The registry entry names `mcp.path`, not a URL:
+  the server is that path on the origin of the tenant's `upstream`, which the tenant's ownership
+  proof already covers. A server on another origin is another tenant entry, with its own proof.
+- **The hosted credential rule, as decision 6 said.** In shadow, `mcp.forwardHeader` passes the
+  caller's header on with each request, never kept, and is refused in enforcement, beside the
+  gateway's own credential, and for any header the gateway sets or sends to the authority. In
+  enforcement, `mcp.upstreamCredential` is the gateway's.
+- **A pinned profile.** The profile is a mounted file and the entry carries its SHA-256
+  (`mcp.profileSha256`, also available to a self-hosted gateway): the registry edit and the file
+  reach a host apart, and a file that is not the one the digest names refuses that tenant's
+  gateway (kept as it was, tried again) rather than serving another profile. A profile edit is a
+  change to the entry, so it rebuilds that tenant alone.
+- **Onboarding** is `Tenant.py set-mcp` and `clear-mcp` in Decionis, which store the profile in the
+  fleet's vault, wait for every pod to have it, then write the entry; `Deploy.sh` creates the
+  fleet's session key once. An enforcing tenant's MCP credential, which needs the custody vault,
+  is not yet onboarded there: it can be written into an entry by hand.
+- **OAuth for hosted MCP clients** stays a later step with its own ADR; the tenant key is the
+  hosted caller's credential.
 
 ## Consequences
 

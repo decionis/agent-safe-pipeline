@@ -256,6 +256,18 @@ export interface McpGatewayConfig {
   readonly allowedOrigins: readonly string[];
   readonly maxSessions: number;
   readonly sessionIdleMs: number;
+  /**
+   * The file of the key session ids are sealed with, so every process that
+   * holds it serves every session: the replicas of a hosted gateway. Null
+   * keeps sessions in this process.
+   */
+  readonly sessionKeyFile: string | null;
+  /** How long after it was opened a sealed session can be continued. */
+  readonly sessionMaxAgeMs: number;
+  /** In shadow, the caller's header passed on to the MCP server; null passes none. */
+  readonly forwardHeader: string | null;
+  /** The SHA-256 the profile file must have; null checks none. */
+  readonly profileSha256: string | null;
 }
 
 export interface GatewayConfig {
@@ -486,6 +498,11 @@ const DEFAULT_MCP_SESSION_IDLE_SECONDS = 1_800;
 /** The secret an MCP upstream's credential is opened as, from `mcp.upstreamCredential.file`. */
 export const MCP_UPSTREAM_CREDENTIAL_SECRET =
   "AGENTSAFE_MCP_UPSTREAM_CREDENTIAL" satisfies SecretName;
+/** The secret `/mcp` seals its session ids with, from `mcp.sessionKeyFile`. */
+export const MCP_SESSION_KEY_SECRET = "AGENTSAFE_MCP_SESSION_KEY" satisfies SecretName;
+/** The longest a sealed `/mcp` session can be continued: a week. */
+const MAX_MCP_SESSION_MAX_AGE_SECONDS = 604_800;
+const DEFAULT_MCP_SESSION_MAX_AGE_SECONDS = 86_400;
 const url = z.string().trim().min(1).max(500);
 
 const RouteSchema = z.strictObject({
@@ -594,6 +611,13 @@ export const GatewayFileSchema = z.strictObject({
       allowedOrigins: z.array(z.string().trim().min(1).max(200)).max(50).optional(),
       maxSessions: positiveInt.max(MAX_MCP_SESSIONS).optional(),
       sessionIdleSeconds: positiveInt.max(MAX_MCP_SESSION_IDLE_SECONDS).optional(),
+      sessionKeyFile: z.string().trim().min(1).max(500).optional(),
+      sessionMaxAgeSeconds: positiveInt.max(MAX_MCP_SESSION_MAX_AGE_SECONDS).optional(),
+      forwardHeader: z.string().trim().min(1).max(64).optional(),
+      profileSha256: z
+        .string()
+        .regex(/^[0-9a-f]{64}$/)
+        .optional(),
     })
     .optional(),
   subject: z
@@ -751,6 +775,7 @@ const ENVIRONMENT = {
   upstreamCredentialHeader: "AGENTSAFE_UPSTREAM_CREDENTIAL_HEADER",
   upstreamCredentialFile: "AGENTSAFE_UPSTREAM_CREDENTIAL_FILE",
   gatewayTokenFile: "AGENTSAFE_GATEWAY_TOKEN_FILE",
+  mcpSessionKeyFile: "AGENTSAFE_MCP_SESSION_KEY_FILE",
   tenantKeyDigests: "AGENTSAFE_TENANT_KEY_DIGESTS",
   rateLimitRps: "AGENTSAFE_RATE_LIMIT_RPS",
   rateLimitBurst: "AGENTSAFE_RATE_LIMIT_BURST",
@@ -1362,14 +1387,14 @@ export class GatewayConfigLoader {
     }
 
     const subject = GatewayConfigLoader.subject(file, allowInsecureLoopback, sources);
-    const mcp = GatewayConfigLoader.mcp(file, sources, principalHeader);
-    // A hosted gateway's /mcp is the next step of ADR 0013, with its own
-    // onboarding; until then a hosted gateway serves none.
-    if (mcp !== null && hosted) {
+    const mcp = GatewayConfigLoader.mcp(file, env, sources, principalHeader, mode);
+    // A hosted gateway runs as replicas behind a balancer that keeps no
+    // affinity, so a session must be one any replica can continue.
+    if (mcp !== null && hosted && mcp.sessionKeyFile === null) {
       throw new GatewayConfigError(
         "CONFIG_INVALID",
-        "mcp",
-        "a hosted gateway does not serve /mcp yet; run it on your own gateway",
+        "mcp.sessionKeyFile",
+        `a hosted gateway's /mcp needs a session key every replica shares (${ENVIRONMENT.mcpSessionKeyFile})`,
       );
     }
     // A public-only gateway reaches its MCP server under the same rule as its upstream.
@@ -1560,6 +1585,7 @@ export class GatewayConfigLoader {
     if (edge?.records.mode === "federate") required.push("AGENTSAFE_EDGE_RECORDS_SIGNING_KEY");
     if (credential !== null) required.push("DOWNSTREAM_CREDENTIAL");
     if (mcp?.credential) required.push(MCP_UPSTREAM_CREDENTIAL_SECRET);
+    if (mcp?.sessionKeyFile) required.push(MCP_SESSION_KEY_SECRET);
     if (gatewayToken !== null) required.push(GATEWAY_TOKEN_SECRET);
     if (acceptance !== null) required.push(ACCEPTANCE_KEY_SECRET, ACCEPTANCE_TOKEN_SECRET);
     if (escalation.mode === "DIRECT") required.push("PRESENCE_API_KEY");
@@ -1865,8 +1891,10 @@ export class GatewayConfigLoader {
    */
   private static mcp(
     file: GatewayFile | null,
+    env: Readonly<Record<string, string | undefined>>,
     sources: Record<string, ConfigSource>,
     principalHeader: string | null,
+    mode: GatewayMode,
   ): McpGatewayConfig | null {
     const section = file?.mcp;
     sources["mcp"] = section === undefined ? "default" : "file";
@@ -1898,6 +1926,18 @@ export class GatewayConfigLoader {
       }
       credential = { header, file: section.upstreamCredential.file };
     }
+    const forwardHeader = GatewayConfigLoader.mcpForwardHeader(
+      section.forwardHeader,
+      principalHeader,
+      mode,
+      credential,
+    );
+    // The environment names the key for a host's every tenant; a file names its own.
+    const sessionKeyFile =
+      env[ENVIRONMENT.mcpSessionKeyFile]?.trim() || section.sessionKeyFile || null;
+    if (sessionKeyFile !== null && !isAbsolute(sessionKeyFile)) {
+      throw new GatewayConfigError("CONFIG_INVALID", "mcp.sessionKeyFile", "an absolute path");
+    }
     const allowedOrigins = (section.allowedOrigins ?? []).map((origin) => {
       let parsed: URL | null = null;
       try {
@@ -1922,7 +1962,51 @@ export class GatewayConfigLoader {
       allowedOrigins,
       maxSessions: section.maxSessions ?? DEFAULT_MCP_SESSIONS,
       sessionIdleMs: (section.sessionIdleSeconds ?? DEFAULT_MCP_SESSION_IDLE_SECONDS) * 1_000,
+      sessionKeyFile,
+      sessionMaxAgeMs:
+        (section.sessionMaxAgeSeconds ?? DEFAULT_MCP_SESSION_MAX_AGE_SECONDS) * 1_000,
+      forwardHeader,
+      profileSha256: section.profileSha256 ?? null,
     };
+  }
+
+  /**
+   * The caller's header `/mcp` passes on to the MCP server, when one is
+   * named: in shadow only, since in enforcement the gateway holds the
+   * server's credential and the agent never does; never beside the
+   * gateway's own credential, and never a header the gateway sets or sends
+   * to the authority.
+   */
+  private static mcpForwardHeader(
+    named: string | undefined,
+    principalHeader: string | null,
+    mode: GatewayMode,
+    credential: McpGatewayConfig["credential"],
+  ): string | null {
+    if (named === undefined) return null;
+    const header = named.toLowerCase();
+    if (mode !== "SHADOW") {
+      throw new GatewayConfigError(
+        "CONFIG_INVALID",
+        "mcp.forwardHeader",
+        "shadow only: in enforcement the gateway holds the MCP server's credential (mcp.upstreamCredential)",
+      );
+    }
+    if (credential !== null) {
+      throw new GatewayConfigError(
+        "CONFIG_INVALID",
+        "mcp.forwardHeader",
+        "the caller's credential or the gateway's, not both",
+      );
+    }
+    if (!credentialHeaderAllowed(header, principalHeader)) {
+      throw new GatewayConfigError(
+        "CONFIG_INVALID",
+        "mcp.forwardHeader",
+        "a header the gateway neither sets nor sends to the authority, such as authorization or x-api-key",
+      );
+    }
+    return header;
   }
 
   /**

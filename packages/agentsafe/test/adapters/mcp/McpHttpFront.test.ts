@@ -5,6 +5,7 @@ import {
   type McpHttpRequest,
 } from "../../../src/adapters/mcp/McpHttpFront.js";
 import type { McpProxy } from "../../../src/adapters/mcp/McpProxy.js";
+import { McpSessionSeal } from "../../../src/adapters/mcp/McpSessionSeal.js";
 import { fakeUpstream, proxyOver } from "./McpFakeUpstream.js";
 
 const PROFILE = {
@@ -55,6 +56,8 @@ function front(options: { maxSessions?: number; idleMs?: number; failOpen?: bool
     });
     return {
       proxy,
+      state: () => ({ upstreamSession: null, protocolVersion: null }),
+      forward: () => undefined,
       close: () => {
         closed.push(index);
       },
@@ -172,6 +175,8 @@ describe("McpHttpFront: /mcp over streamable HTTP", () => {
           method === "initialize" ? Promise.resolve({}) : Promise.reject(new Error("boom")),
         idle: () => Promise.resolve(),
       } as unknown as McpProxy,
+      state: () => ({ upstreamSession: null, protocolVersion: null }),
+      forward: () => undefined,
       close: () => undefined,
     });
     const id = await initialized(broken);
@@ -321,6 +326,8 @@ describe("McpHttpFront: /mcp over streamable HTTP", () => {
               }),
         idle: () => Promise.resolve(),
       } as unknown as McpProxy,
+      state: () => ({ upstreamSession: null, protocolVersion: null }),
+      forward: () => undefined,
       close: () => undefined,
     });
     const session = await initialized(endpoint);
@@ -355,5 +362,153 @@ describe("McpHttpFront: /mcp over streamable HTTP", () => {
     expect(closed).toEqual([0, 1]);
     expect(endpoint.size).toBe(0);
     expect((await endpoint.handle(post(INITIALIZE))).status).toBe(503);
+  });
+});
+
+describe("McpHttpFront: sealed sessions, shared between processes", () => {
+  const SEAL = McpSessionSeal.fromKey(Buffer.alloc(32, 3), "tenant-a\nhttps://api.example/mcp");
+  const STATE = { upstreamSession: "synthetic-upstream-session-1", protocolVersion: "2025-06-18" };
+
+  /** A sealed endpoint whose sessions are recorded: opened, resumed, forwarded to and closed. */
+  function sealed(
+    options: { maxSessions?: number; resume?: boolean; forwardHeader?: string } = {},
+  ) {
+    let now = 5_000;
+    const events: string[] = [];
+    const session = (name: string): McpFrontSession => {
+      const { proxy } = proxyOver({
+        profile: PROFILE,
+        reads: ["get_payment"],
+        mode: "ENFORCEMENT",
+        upstream: fakeUpstream(() => ({ result: ANSWER })).peer,
+        transport: "streamable-http",
+        listChanged: false,
+      });
+      return {
+        proxy,
+        state: () => STATE,
+        forward: (value) => {
+          events.push(`forward ${name} ${String(value)}`);
+        },
+        close: () => {
+          events.push(`close ${name}`);
+        },
+      };
+    };
+    let resumed = 0;
+    const endpoint = new McpHttpFront({
+      allowedOrigins: new Set(),
+      seal: SEAL,
+      clock: () => now,
+      idleMs: 1_000,
+      maxAgeMs: 60_000,
+      ...(options.maxSessions === undefined ? {} : { maxSessions: options.maxSessions }),
+      ...(options.forwardHeader === undefined ? {} : { forwardHeader: options.forwardHeader }),
+      open: (forwarded) => {
+        events.push(`open ${String(forwarded)}`);
+        return Promise.resolve(session("opened"));
+      },
+      ...(options.resume === false
+        ? {}
+        : {
+            resume: (state) => {
+              resumed += 1;
+              events.push(
+                `resume ${state.upstreamSession ?? "none"} ${state.protocolVersion ?? "none"}`,
+              );
+              return session(`resumed-${String(resumed)}`);
+            },
+          }),
+    });
+    return {
+      endpoint,
+      events,
+      advance: (ms: number) => {
+        now += ms;
+      },
+      now: () => now,
+    };
+  }
+
+  const READ = {
+    jsonrpc: "2.0",
+    id: 2,
+    method: "tools/call",
+    params: { name: "get_payment", arguments: {} },
+  };
+
+  it("names a session by its sealed state, and continues one it never opened", async () => {
+    const { endpoint, events, now } = sealed();
+    const id = await initialized(endpoint);
+    expect(SEAL.open(id)).toEqual({ ...STATE, issuedAt: now() });
+    const elsewhere = SEAL.seal({ ...STATE, issuedAt: now() });
+    const answer = await endpoint.handle(post(READ, { "mcp-session-id": elsewhere }));
+    expect(answer.status).toBe(200);
+    expect(endpoint.size).toBe(2);
+    // Held from then on: the next request does not resume it again.
+    await endpoint.handle(post(READ, { "mcp-session-id": elsewhere }));
+    expect(events.filter((event) => event.startsWith("resume"))).toEqual([
+      "resume synthetic-upstream-session-1 2025-06-18",
+    ]);
+  });
+
+  it("refuses an id it cannot open, one past its age, and any when it cannot resume", async () => {
+    const { endpoint, advance, now } = sealed();
+    const fresh = SEAL.seal({ ...STATE, issuedAt: now() });
+    expect((await endpoint.handle(post(READ, { "mcp-session-id": "s1.AAAA" }))).status).toBe(404);
+    advance(59_999);
+    expect((await endpoint.handle(post(READ, { "mcp-session-id": fresh }))).status).toBe(200);
+    const stale = SEAL.seal({ ...STATE, issuedAt: now() - 60_000 });
+    const refused = await endpoint.handle(post(READ, { "mcp-session-id": stale }));
+    expect(refused.status).toBe(404);
+    expect(JSON.parse(refused.body ?? "")).toEqual({ code: "MCP_SESSION_UNKNOWN" });
+    const { endpoint: unable } = sealed({ resume: false });
+    expect((await unable.handle(post(READ, { "mcp-session-id": fresh }))).status).toBe(404);
+  });
+
+  it("refuses to continue a session when full, as it refuses to open one", async () => {
+    const { endpoint, now } = sealed({ maxSessions: 1 });
+    await initialized(endpoint);
+    const other = SEAL.seal({ ...STATE, issuedAt: now() });
+    const full = await endpoint.handle(post(READ, { "mcp-session-id": other }));
+    expect(full.status).toBe(503);
+    expect(full.headers["retry-after"]).toBe("30");
+  });
+
+  it("lets a sealed session go when idle or stopping, and ends it only on the agent's DELETE", async () => {
+    const { endpoint, events, advance, now } = sealed();
+    const idle = await initialized(endpoint);
+    advance(1_000);
+    await initialized(endpoint);
+    expect(endpoint.size).toBe(1);
+    expect(events.some((event) => event.startsWith("close"))).toBe(false);
+    // Let go is not ended: the idle one is continued from its id.
+    expect((await endpoint.handle(post(READ, { "mcp-session-id": idle }))).status).toBe(200);
+    const elsewhere = SEAL.seal({ ...STATE, issuedAt: now() });
+    const ended = await endpoint.handle(post(null, { "mcp-session-id": elsewhere }, "DELETE"));
+    expect(ended.status).toBe(204);
+    await vi.waitFor(() => expect(events.at(-1)).toMatch(/^close resumed-/));
+    const closes = events.filter((event) => event.startsWith("close")).length;
+    await endpoint.close();
+    expect(events.filter((event) => event.startsWith("close")).length).toBe(closes);
+  });
+
+  it("forwards the caller's header to the session it opens and on every request", async () => {
+    const { endpoint, events } = sealed({ forwardHeader: "x-caller-credential" });
+    const id = (
+      await endpoint.handle(post(INITIALIZE, { "x-caller-credential": "synthetic-caller-1" }))
+    ).headers["mcp-session-id"] as string;
+    await endpoint.handle(
+      post(READ, { "mcp-session-id": id, "x-caller-credential": "synthetic-caller-2" }),
+    );
+    await endpoint.handle(post(READ, { "mcp-session-id": id }));
+    expect(events).toEqual([
+      "open synthetic-caller-1",
+      "forward opened synthetic-caller-2",
+      "forward opened null",
+    ]);
+    const { endpoint: plain, events: none } = sealed();
+    await plain.handle(post(INITIALIZE, { "x-caller-credential": "synthetic-caller-1" }));
+    expect(none).toEqual(["open null"]);
   });
 });

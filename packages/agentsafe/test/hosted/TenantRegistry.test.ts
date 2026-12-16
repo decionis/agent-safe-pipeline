@@ -256,6 +256,69 @@ describe("the tenant registry", () => {
     }
   });
 
+  it("lets a tenant name its MCP server as a path on its upstream's origin, with its profile pinned", () => {
+    const mcp = {
+      path: "/agents/mcp",
+      profile: "/var/run/agent-safe/tenants/acme.mcp-profile",
+      profileSha256: "a".repeat(64),
+      read: ["list_orders"],
+      forwardHeader: "x-shop-credential",
+      allowedOrigins: ["https://agent.example"],
+    };
+    const parsed = parseTenantRegistry(registry([tenant("acme", { mcp })]));
+    expect(parsed.tenants[0]?.mcp).toEqual(mcp);
+    // A profile edit is a change to the entry, so the tenant's gateway is rebuilt with it.
+    const edited = parseTenantRegistry(
+      registry([tenant("acme", { mcp: { ...mcp, profileSha256: "b".repeat(64) } })]),
+    );
+    expect(tenantFingerprint(parsed, parsed.tenants[0] as never)).not.toBe(
+      tenantFingerprint(edited, edited.tenants[0] as never),
+    );
+    const enforcing = {
+      mode: "enforcement",
+      upstreamCredential: {
+        header: "authorization",
+        file: "/var/run/agent-safe/custody/upstream-credential",
+      },
+    };
+    const held = {
+      header: "x-shop-credential",
+      file: "/var/run/agent-safe/custody/mcp-credential",
+    };
+    const { forwardHeader: _forward, ...unforwarded } = mcp;
+    void _forward;
+    expect(
+      parseTenantRegistry(
+        registry([
+          tenant("acme", { ...enforcing, mcp: { ...unforwarded, upstreamCredential: held } }),
+        ]),
+      ).tenants[0]?.mcp?.upstreamCredential,
+    ).toEqual(held);
+    for (const [entry, where] of [
+      [
+        tenant("acme", { mcp: { ...mcp, path: "https://other.example/mcp" } }),
+        "tenants.0.mcp.path",
+      ],
+      [tenant("acme", { mcp: { ...mcp, path: "/mcp?tenant=other" } }), "tenants.0.mcp.path"],
+      [tenant("acme", { mcp: { ...mcp, path: "/mcp#x" } }), "tenants.0.mcp.path"],
+      [tenant("acme", { mcp: { ...mcp, profile: "acme.mcp-profile" } }), "tenants.0.mcp.profile"],
+      [
+        tenant("acme", { mcp: { ...mcp, profileSha256: "A".repeat(64) } }),
+        "tenants.0.mcp.profileSha256",
+      ],
+      [tenant("acme", { mcp: { ...mcp, upstream: "https://other.example/mcp" } }), "tenants.0.mcp"],
+      [tenant("acme", { ...enforcing, mcp }), "tenants.0.mcp.forwardHeader"],
+      [
+        tenant("acme", { mcp: { ...mcp, upstreamCredential: held } }),
+        "tenants.0.mcp.upstreamCredential",
+      ],
+    ] as const) {
+      const error = refusal(registry([entry]));
+      expect(error.code).toBe("REGISTRY_INVALID");
+      expect(error.where).toBe(where);
+    }
+  });
+
   it("lets any tenant name the file its gateway token is mounted at, and nothing else of it", () => {
     const token = { file: "/var/run/agent-safe/tenants/acme/gateway-token" };
     const parsed = parseTenantRegistry(

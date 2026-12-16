@@ -1,3 +1,4 @@
+import { randomInt } from "node:crypto";
 import type { FetchLike } from "../../handlers/HandlerRegistration.js";
 import { EgressError, type EgressCode } from "../../egress/EgressError.js";
 import {
@@ -11,6 +12,7 @@ import {
   type JsonRpcMessage,
 } from "./McpJsonRpc.js";
 import { McpPeerLost, McpRpcError, McpUpstreamRefused, type McpClient } from "./McpPeer.js";
+import type { McpSessionState } from "./McpSessionSeal.js";
 
 /** The header a streamable-HTTP server names its session in, on its answer to `initialize`. */
 export const MCP_SESSION_HEADER = "mcp-session-id";
@@ -47,10 +49,16 @@ export interface McpHttpClientOptions {
   /** The longest one request waits for its answer, the whole body included. */
   readonly timeoutMs?: number;
   /**
-   * A header this side, and never the agent, presents to the server: its
-   * value read at the moment of use, so a rotated file takes effect at once.
+   * A header presented to the server, its value read at the moment of use,
+   * so a rotated file takes effect at once: the gateway's own credential, or
+   * in shadow the caller's, forwarded. No header is sent while it is null.
    */
-  readonly credential?: { readonly header: string; readonly value: () => string };
+  readonly credential?: { readonly header: string; readonly value: () => string | null };
+  /**
+   * An upstream session already open, continued rather than initialized:
+   * an agent session another process opened (`McpSessionSeal`).
+   */
+  readonly resume?: McpSessionState;
   /** A notification the server sent on an answer's event stream. */
   readonly onNotification?: (method: string, params: Record<string, unknown> | undefined) => void;
 }
@@ -71,7 +79,7 @@ export interface McpHttpClientOptions {
  * answer is a request whose outcome nobody can say.
  */
 export class McpHttpClient implements McpClient {
-  private next = 1;
+  private next: number;
   private closed = false;
   private session: string | null = null;
   private protocolVersion: string | null = null;
@@ -80,6 +88,18 @@ export class McpHttpClient implements McpClient {
 
   public constructor(private readonly options: McpHttpClientOptions) {
     this.timeoutMs = options.timeoutMs ?? DEFAULT_TIMEOUT_MS;
+    // A continued session's requests are numbered from a random point, so
+    // they never reuse an id another process's requests on it used.
+    this.next = options.resume === undefined ? 1 : randomInt(1, 2 ** 47);
+    if (options.resume !== undefined) {
+      this.session = options.resume.upstreamSession;
+      this.protocolVersion = options.resume.protocolVersion;
+    }
+  }
+
+  /** What another process continues this session from. */
+  public get state(): McpSessionState {
+    return { upstreamSession: this.session, protocolVersion: this.protocolVersion };
   }
 
   /** The session the server named, when it named one. */
@@ -149,7 +169,8 @@ export class McpHttpClient implements McpClient {
       headers[MCP_PROTOCOL_VERSION_HEADER] = this.protocolVersion;
     }
     const credential = this.options.credential;
-    if (credential !== undefined) headers[credential.header] = credential.value();
+    const value = credential?.value() ?? null;
+    if (credential !== undefined && value !== null) headers[credential.header] = value;
     return headers;
   }
 

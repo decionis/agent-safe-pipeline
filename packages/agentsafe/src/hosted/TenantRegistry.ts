@@ -22,6 +22,34 @@ const MountedFile = z
   .max(500)
   .refine((path) => isAbsolute(path), "an absolute path");
 
+/** A path on the tenant's upstream origin: no query, no fragment. */
+const UPSTREAM_PATH = /^\/[\w.~!$&'()*+,;=:@%/-]{0,199}$/;
+
+/**
+ * The tenant's MCP server, served to its agents at `{id}.{domain}/mcp` (ADR
+ * 0013): on its upstream's origin, which its proof already covers, so no
+ * other server can be named; the tool profile a mounted file, pinned by its
+ * digest.
+ */
+const McpSchema = z.strictObject({
+  /** The server's streamable-HTTP endpoint, as a path on the upstream's origin. */
+  path: z.string().regex(UPSTREAM_PATH, "a path on the upstream's origin"),
+  /** The mounted `agent-safe.profile.mcp/1` file of the governed tools. */
+  profile: MountedFile,
+  /** Its SHA-256: a profile edit reaches the gateway as a change to this entry. */
+  profileSha256: z.string().regex(/^[0-9a-f]{64}$/, "64 lower-case hex digits"),
+  /** Tools forwarded without a decision. */
+  read: z.array(z.string().min(1).max(128)).max(500).optional(),
+  /** In shadow, the caller's header passed on to the server. */
+  forwardHeader: z.string().min(1).max(64).optional(),
+  /** In enforcement, what the gateway presents to the server in place of the agent. */
+  upstreamCredential: z
+    .strictObject({ header: z.string().min(1).max(64), file: MountedFile })
+    .optional(),
+  /** Browser origins allowed to call `/mcp`. */
+  allowedOrigins: z.array(z.string().min(1).max(200)).max(50).optional(),
+});
+
 const RateLimitSchema = z.strictObject({
   requestsPerSecond: z.number().positive().max(10_000),
   burst: z.number().int().min(1).max(100_000),
@@ -90,9 +118,26 @@ const TenantSchema = z
      * gateway's loader.
      */
     guardrail: z.record(z.string(), z.unknown()).optional(),
+    /** The tenant's MCP server, served at `/mcp`. */
+    mcp: McpSchema.optional(),
   })
   .superRefine((tenant, context) => {
     const enforces = tenant.mode === "enforcement";
+    if (enforces && tenant.mcp?.forwardHeader !== undefined) {
+      context.addIssue({
+        code: "custom",
+        path: ["mcp", "forwardHeader"],
+        message:
+          "for a tenant in shadow only: an enforcing gateway holds the MCP server's credential",
+      });
+    }
+    if (!enforces && tenant.mcp?.upstreamCredential !== undefined) {
+      context.addIssue({
+        code: "custom",
+        path: ["mcp", "upstreamCredential"],
+        message: "for an enforcing tenant only",
+      });
+    }
     if (enforces && tenant.upstreamCredential === undefined) {
       context.addIssue({
         code: "custom",

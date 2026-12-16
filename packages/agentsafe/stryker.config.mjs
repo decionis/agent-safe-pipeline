@@ -120,6 +120,7 @@ export default {
     "src/boundary/BoundaryIdentity.ts",
     "src/provenance/ProvenanceProvider.ts",
     "src/adapters/mcp/McpIntentBinder.ts",
+    "src/adapters/mcp/McpSessionSeal.ts",
     "src/edge/UsagePeriod.ts",
     "src/edge/UsageTally.ts",
     "src/edge/UsageCount.ts",

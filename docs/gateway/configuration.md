@@ -220,6 +220,12 @@ tenants:
     interception: # optional: the tenant's routes, as in agentsafe.yaml
       routes:
         - { path: /payments/**, action: payment.create, methods: [POST] }
+    mcp: # optional: its MCP server, served at acme.decionisedge.com/mcp
+      path: /mcp # on the upstream's origin, which its proof covers
+      profile: /var/run/agent-safe/tenants/acme.mcp-profile
+      profileSha256: "3b1f…" # the profile file's SHA-256; an edit rebuilds the tenant
+      read: [list_orders] # optional: tools forwarded without a decision
+      forwardHeader: authorization # optional, shadow only: the caller's, passed on
   - id: globex
     upstream: https://api.globex.example
     tenantKeyDigests: ["sha256:…"]
@@ -248,12 +254,23 @@ for a tenant the registry does not name serves nothing, reports `TENANT_NOT_IN_R
 not ready. From the host's environment it inherits only
 how to reach the authority (`NODE_ENV`, `DECIONIS_API_URL`, `DECIONIS_TIMEOUT_MS`,
 `DECIONIS_ALLOW_INSECURE_LOOPBACK`, `AGENTSAFE_UPSTREAM_TIMEOUT_MS`, `AGENTSAFE_FAILURE_POLICY`),
+and the file every replica seals `/mcp` sessions with (`AGENTSAFE_MCP_SESSION_KEY_FILE`),
 never a credential; a tenant's own `upstreamTimeoutMs` (1 to 120000) replaces the host's timeout
 for that tenant. A request is routed to one tenant by its `Host` alone, so nothing about one
 tenant is reachable from another's host. Every line a tenant's gateway prints names the tenant:
 its chained lines carry it in their envelope (`AGENTSAFE_HOSTED_TENANT`, set by the host), covered by
 the hash, and every other line gets it first, so the host's output can be retained and deleted per
 tenant and still verifies with `agentsafe verify-chain`.
+
+A tenant's `mcp` entry serves its MCP server at `{id}.{domain}/mcp`, as an
+[`mcp` section](#mcp-mcp) would: the server is the entry's `path` on the origin of the tenant's
+`upstream`, so the proof the tenant gave for that origin covers it and no other server can be
+named; the profile is a mounted file, pinned by `profileSha256`, so a profile edit reaches the
+gateway as a change to the entry and rebuilds that tenant alone. `forwardHeader` is for a tenant
+in shadow, and passes the caller's credential on; an enforcing tenant's gateway presents
+`mcp.upstreamCredential` (`header` and `file`) instead, and never forwards. Without
+`AGENTSAFE_MCP_SESSION_KEY_FILE` in the host's environment, a tenant with an `mcp` entry is not
+built (`CONFIG_INVALID:mcp.sessionKeyFile`) and the rest are.
 
 The registry is checked whole: a file that cannot be parsed, or breaks a rule (a duplicate id, a
 relative key path, more than 1,000 tenants), is refused at start and ignored on reload, and the
@@ -270,7 +287,7 @@ finishes the requests in flight for 30 seconds before it is closed. Each load is
 kept, rekeyed, retired, left to a host of its own (`dedicated`) and failed.
 
 The schema is strict, so a host refuses a field it does not know. A tenant's `upstreamTimeoutMs`,
-`mode`, `upstreamCredential`, `presence` and `gatewayToken`, and an
+`mode`, `upstreamCredential`, `presence`, `gatewayToken` and `mcp`, and an
 `interception.maxEmbeddedBodyBytes` of `0`, came after the first builds of `agentsafe host`.
 A host built before them refuses the whole registry over the first (`REGISTRY_INVALID`): on a
 reload no later change applies, a key revocation included, and at start the process exits, so a
@@ -487,16 +504,20 @@ mcp:
     file: "/run/secrets/billing-mcp"
 ```
 
-| Setting                  | Meaning                                                                                                                                                                        |
-| ------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `mcp.upstream`           | the MCP server's streamable-HTTP endpoint; https, or plain http on loopback, as for `gateway.upstream`; required                                                               |
-| `mcp.upstreamInsecure`   | `true` lets plain http off loopback through, where the network protects the hop; `false` by default                                                                            |
-| `mcp.profile`            | the [MCP Tool Profile](../../spec/profiles/mcp/v1/README.md) file of the governed tools, an absolute path; required                                                            |
-| `mcp.read`               | the tools forwarded without a decision; a tool also in the profile refuses the gateway at start                                                                                |
-| `mcp.upstreamCredential` | `header` and `file`: the header the gateway, never the agent, presents to the MCP server, and the file holding its value; the same header rule as `gateway.upstreamCredential` |
-| `mcp.allowedOrigins`     | the browser origins (`https://agent.example`) a request may name in `Origin`; a request naming any other is `403 MCP_ORIGIN_REFUSED`. Empty by default                         |
-| `mcp.maxSessions`        | the agent sessions held at once, 256 by default; past it `initialize` is `503 MCP_SESSIONS_FULL`                                                                               |
-| `mcp.sessionIdleSeconds` | how long a session lives unused, 1,800 by default; then its upstream session is ended                                                                                          |
+| Setting                    | Meaning                                                                                                                                                                                                     |
+| -------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `mcp.upstream`             | the MCP server's streamable-HTTP endpoint; https, or plain http on loopback, as for `gateway.upstream`; required                                                                                            |
+| `mcp.upstreamInsecure`     | `true` lets plain http off loopback through, where the network protects the hop; `false` by default                                                                                                         |
+| `mcp.profile`              | the [MCP Tool Profile](../../spec/profiles/mcp/v1/README.md) file of the governed tools, an absolute path; required                                                                                         |
+| `mcp.read`                 | the tools forwarded without a decision; a tool also in the profile refuses the gateway at start                                                                                                             |
+| `mcp.upstreamCredential`   | `header` and `file`: the header the gateway, never the agent, presents to the MCP server, and the file holding its value; the same header rule as `gateway.upstreamCredential`                              |
+| `mcp.allowedOrigins`       | the browser origins (`https://agent.example`) a request may name in `Origin`; a request naming any other is `403 MCP_ORIGIN_REFUSED`. Empty by default                                                      |
+| `mcp.maxSessions`          | the agent sessions held at once, 256 by default; past it `initialize` is `503 MCP_SESSIONS_FULL`                                                                                                            |
+| `mcp.sessionIdleSeconds`   | how long a session lives unused, 1,800 by default; then its upstream session is ended                                                                                                                       |
+| `mcp.sessionKeyFile`       | the file of at least 32 random bytes session ids are sealed with (`AGENTSAFE_MCP_SESSION_KEY_FILE` first), so every replica holding it serves every session; an absolute path. Required on a hosted gateway |
+| `mcp.sessionMaxAgeSeconds` | with a session key: how long after `initialize` a session can be continued, 86,400 by default, at most 604,800                                                                                              |
+| `mcp.forwardHeader`        | in shadow only: the caller's header passed on to the MCP server on every request, never kept; refused beside `mcp.upstreamCredential` and for a header the gateway sets or sends to the authority           |
+| `mcp.profileSha256`        | the SHA-256 the profile file must have, 64 lower-case hex digits; a file that differs refuses the gateway at start                                                                                          |
 
 - **The mode is the gateway's own** (`authority.mode`), and so is the authority: one gateway
   decides one way, for HTTP and for MCP. The intent's actor is `actor`, and its organization is
@@ -512,8 +533,14 @@ mcp:
 - **Sessions.** `initialize` opens a session, named in `Mcp-Session-Id`, with an upstream session
   of its own; every later request names it (`400 MCP_SESSION_REQUIRED` without,
   `404 MCP_SESSION_UNKNOWN` for one the gateway does not hold), and `DELETE /mcp` ends both.
-  Sessions live in the process: a restart, or another replica, does not know them, and the client
-  initializes again on the `404`.
+  Without a session key, sessions live in the process: a restart, or another replica, does not
+  know them, and the client initializes again on the `404`. With `mcp.sessionKeyFile`, the
+  session id is the session's state (the upstream session and the revision it speaks), sealed
+  with AES-256-GCM under a key derived from the file and bound to the tenant and the MCP server,
+  so any replica holding the same file continues a session another opened, without a second
+  `initialize`. A sealed session is then ended only by the agent's `DELETE`: dropped when idle,
+  or when the process stops, it goes on elsewhere, and the MCP server's own expiry ends one
+  nobody deletes. An id past `mcp.sessionMaxAgeSeconds`, or sealed under another key, is `404`.
 - **JSON only.** Each request is answered with one JSON message; the endpoint opens no event
   stream (`GET /mcp` is `405`), so `notifications/tools/list_changed` is not relayed and
   `initialize` advertises `listChanged: false`. An `Accept` that admits no JSON is `406`. Behind,
@@ -522,7 +549,9 @@ mcp:
   forwarded to `gateway.upstream`. The gateway still needs `gateway.upstream`.
 - **Public-only and hosted.** With `gateway.upstreamPublicOnly`, `mcp.upstream` must be https at a
   public host, and is reached through the guarded egress under the same address check. A hosted
-  gateway refuses an `mcp` section: hosted `/mcp` is the next step of ADR 0013.
+  gateway serves `/mcp` only with a session key (`CONFIG_INVALID mcp.sessionKeyFile` without),
+  since its replicas sit behind a balancer that keeps no affinity; a registry entry names its
+  MCP server as a path on the tenant's upstream (below).
 
 Every tool call is an `MCP_CALL` line on the gateway's output, beside its `INTERCEPTED` lines, and
 every step of a governed call is on its evidence chain.

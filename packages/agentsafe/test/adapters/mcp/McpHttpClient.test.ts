@@ -86,6 +86,55 @@ describe("McpHttpClient: the streamable-HTTP client", () => {
     });
   });
 
+  it("continues a session another process opened, numbering its requests from a random point", async () => {
+    const { fetch, sent } = answering();
+    const client = new McpHttpClient({
+      url: ENDPOINT,
+      fetch,
+      resume: { upstreamSession: UPSTREAM_SESSION, protocolVersion: "2025-06-18" },
+    });
+    expect(client.state).toEqual({
+      upstreamSession: UPSTREAM_SESSION,
+      protocolVersion: "2025-06-18",
+    });
+    await client.request("tools/list");
+    await client.request("tools/list");
+    expect(sent).toHaveLength(2);
+    expect(sent[0]?.headers["mcp-session-id"]).toBe(UPSTREAM_SESSION);
+    expect(sent[0]?.headers["mcp-protocol-version"]).toBe("2025-06-18");
+    const ids = sent.map((entry) => (JSON.parse(entry.body ?? "{}") as { id: number }).id);
+    expect(ids[1]).toBe((ids[0] ?? 0) + 1);
+    expect(ids[0]).toBeGreaterThan(1);
+    expect(ids[0]).toBeLessThan(2 ** 47);
+    const fresh = new McpHttpClient({ url: ENDPOINT, fetch: answering().fetch });
+    expect(fresh.state).toEqual({ upstreamSession: null, protocolVersion: null });
+    const unnamed = answering();
+    await new McpHttpClient({
+      url: ENDPOINT,
+      fetch: unnamed.fetch,
+      resume: { upstreamSession: null, protocolVersion: null },
+    }).request("tools/list");
+    expect(unnamed.sent[0]?.headers["mcp-session-id"]).toBeUndefined();
+    expect(unnamed.sent[0]?.headers["mcp-protocol-version"]).toBeUndefined();
+  });
+
+  it("sends no credential header while its value is absent", async () => {
+    const { fetch, sent } = answering();
+    let value: string | null = null;
+    const client = new McpHttpClient({
+      url: ENDPOINT,
+      fetch,
+      credential: { header: "x-caller-credential", value: () => value },
+    });
+    await client.request("tools/list");
+    value = "synthetic-caller-credential";
+    await client.request("tools/list");
+    expect(sent.map((entry) => entry.headers["x-caller-credential"])).toEqual([
+      undefined,
+      "synthetic-caller-credential",
+    ]);
+  });
+
   it("keeps no session a server names with a value outside the transport's rule", async () => {
     const { fetch } = scripted((body) =>
       json(resultLine(body?.id ?? 0, INITIALIZED), { "mcp-session-id": "has space" }),

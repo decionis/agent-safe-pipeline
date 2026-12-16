@@ -38,6 +38,18 @@ in this step). A request the upstream turns away with a 4xx is a refusal
 is unknown, to reconcile. Vectors in `conformance/mcp/streamable-http-v1.json`. Nothing to do
 unless you adopt it.
 
+### Runtime: `/mcp` on a hosted tenant's own hostname, and sessions any replica serves
+
+A hosted tenant's registry entry may carry `mcp`: its MCP server as a `path` on its upstream's
+origin, its tool profile as a mounted file pinned by `profileSha256`, its `read` tools, and in
+shadow a `forwardHeader` passed on from the caller (in enforcement the gateway's
+`upstreamCredential`). `agentsafe host` then serves it at `{id}.{domain}/mcp`. On any gateway,
+`mcp.sessionKeyFile` (`AGENTSAFE_MCP_SESSION_KEY_FILE`) seals session ids so every replica holding
+the file serves every session, across a rolling restart; a hosted gateway requires it.
+`mcp.sessionMaxAgeSeconds`, `mcp.forwardHeader` and `mcp.profileSha256` are new on the `mcp`
+section. A registry with an `mcp` entry is refused whole by a host built before this. Nothing to
+do unless you adopt it.
+
 ## Library 0.7.0, runtime 0.10.0, Govern 2.2.0 — 2026-12-16
 
 The library moves to 0.7.0 for the `governTool()` subpaths, guardrail signals, the executor

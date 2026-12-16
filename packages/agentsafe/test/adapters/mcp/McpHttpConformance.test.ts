@@ -77,7 +77,12 @@ async function endpoint(): Promise<{ readonly front: McpHttpFront; readonly sess
         transport: "streamable-http",
         listChanged: false,
       });
-      return Promise.resolve({ proxy, close: () => undefined });
+      return Promise.resolve({
+        proxy,
+        state: () => ({ upstreamSession: null, protocolVersion: null }),
+        forward: () => undefined,
+        close: () => undefined,
+      });
     },
   });
   const opened = await front.handle({

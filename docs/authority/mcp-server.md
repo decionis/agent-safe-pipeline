@@ -1,10 +1,10 @@
 # Govern an MCP server's tools: `agentsafe mcp`
 
-> **Partly built.** Steps 2 and 3 of [ADR 0013](../architecture/decisions/0013-mcp-server.md)
-> are on `master`, not yet in a release: `agentsafe mcp` on stdio and `/mcp` on `agentsafe proxy`
-> in front, a child process or a streamable-HTTP server behind, in shadow and enforcement. The
-> hosted form on `agentsafe host` is step 4 and the registry listing is step 5; what this page
-> says about them is still design. Until a release carries `agentsafe mcp`,
+> **Partly built.** Steps 2 to 4 of [ADR 0013](../architecture/decisions/0013-mcp-server.md)
+> are on `master`, not yet in a release: `agentsafe mcp` on stdio, `/mcp` on `agentsafe proxy`,
+> and `/mcp` on each hosted tenant's own hostname, in front of a child process or a
+> streamable-HTTP server, in shadow and enforcement. The registry listing is step 5; what this
+> page says about it is still design. Until a release carries `agentsafe mcp`,
 > [`McpGuard`](./mcp-interception.md) governs the tools of an MCP server you write yourself.
 
 `agentsafe mcp` is an MCP server that stands in front of the MCP servers your agent already uses.
@@ -125,6 +125,41 @@ The agent's MCP client connects to `https://<your gateway>/mcp` with the tenant 
 own authority, boundary and evidence chain, as for its HTTP traffic. `/mcp` answers each request
 with one JSON message and opens no event stream, so `notifications/tools/list_changed` is not
 relayed there; behind, the gateway reads the MCP server's answers as JSON or as event streams.
+
+On more than one replica, give every replica the same `mcp.sessionKeyFile` (or
+`AGENTSAFE_MCP_SESSION_KEY_FILE`): the session id then carries the session, sealed, and any
+replica continues a session another opened, behind a balancer that keeps no affinity and across a
+rolling restart. Without one, sessions live in one process and the client initializes again on
+the `404` another replica answers.
+
+### Hosted by Decionis
+
+A hosted tenant's MCP server is served at its own hostname, `https://{id}.decionisedge.com/mcp`,
+by the same gateway that serves its HTTP traffic, with its tenant key, rate, proof, mode and
+evidence. The operator adds it to the tenant's registry entry; the agent's MCP configuration
+names the address and the tenant key:
+
+```json
+{
+  "mcpServers": {
+    "billing": {
+      "url": "https://acme.decionisedge.com/mcp",
+      "headers": { "AgentSafe-Tenant-Key": "<tenant key>", "Authorization": "Bearer <yours>" }
+    }
+  }
+}
+```
+
+- **On the tenant's proven origin.** The entry names the MCP server as a path on the tenant's
+  upstream (`path: /mcp`), so the ownership proof the tenant already gave covers it, and the
+  hosted egress reaches no other server and no private address.
+- **The credential stays where the hosted rule puts it.** In shadow, the caller's credential
+  header (`forwardHeader`, for example `authorization`) is passed on with each request and never
+  kept. In enforcement, the gateway presents the credential it holds, and the agent never has it.
+- **Pinned profile.** The profile is a file the operator mounts, pinned by its SHA-256 in the
+  entry; a changed profile rebuilds that tenant's gateway and no other.
+- **Any replica serves a session.** The fleet's replicas share one session key, so a session
+  opened on one is continued on another, and outlives a rolling deploy.
 
 ### The profile, and the reads
 
