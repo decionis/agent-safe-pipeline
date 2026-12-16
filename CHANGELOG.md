@@ -3,7 +3,17 @@
 Releases of `@decionis/agent-safe-pipeline` (the library) and `@decionis/agentsafe` (the runtime).
 Each entry names what an adopter can rely on and what they must do, if anything.
 
-## Unreleased
+## Library 0.7.2, runtime 0.11.1 — 2026-12-16
+
+AgentSafe 0.11.1 changes how the MCP Registry describes `agentsafe mcp`, and adds a workflow that publishes the registry entry for an existing release. The runtime behaves as in 0.11.0. The signed distribution uses the library release tag `v0.7.2`.
+
+### Runtime: the MCP Registry entry says what the proxy is for
+
+The registry entry `com.decionis/agentsafe` now describes `agentsafe mcp` as: "Puts another MCP
+server's tools behind authority you delegate; each call leaves a verifiable record." The old
+description listed the wire verdicts. A directory shows this text to people who have not met
+them yet. The verdicts themselves are unchanged. Entries already published keep their text, so
+0.11.0 keeps the old line. Nothing to do.
 
 ### Release: the MCP Registry entry can be published for a release that is already out
 
