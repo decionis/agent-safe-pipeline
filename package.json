@@ -38,7 +38,9 @@
       "@decionis/presence-types": "0.3.0",
       "minimatch@3": "11.0.10",
       "minimatch@10": "11.0.10",
-      "katex": "0.18.2"
+      "katex": "0.18.2",
+      "semver@6": "6.3.2",
+      "semver@7": "7.8.6"
     }
   },
   "engines": {
