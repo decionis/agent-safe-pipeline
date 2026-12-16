@@ -1,6 +1,6 @@
 # Govern an agent framework's tool call
 
-> **On master; it ships in the next release of `@decionis/agent-safe-pipeline` after 0.6.1.** This
+> **Since `@decionis/agent-safe-pipeline` 0.7.0.** This
 > page was written before the code, and the code was built to it. Where the build differs, this
 > page now says what was built; [ADR 0012](../architecture/decisions/0012-govern-tool.md) records
 > the decisions and the differences. [`examples/govern-tool-demo`](../../examples/govern-tool-demo)
