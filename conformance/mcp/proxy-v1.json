@@ -1,0 +1,284 @@
+{
+  "description": "agentsafe mcp, step 2 of ADR 0013: what the proxy answers an agent's MCP client, message by message. Synthetic: a billing server whose refund is governed, whose read is forwarded and whose third tool is unsorted. Every exchange names the verdict the authority gives; structuredContent is matched on the fields that do not depend on the run (intentHash and dossierId do).",
+  "protocolVersions": ["2025-11-25", "2025-06-18", "2025-03-26", "2024-11-05"],
+  "negotiation": [
+    { "requested": "2025-11-25", "answered": "2025-11-25" },
+    { "requested": "2025-06-18", "answered": "2025-06-18" },
+    { "requested": "2025-03-26", "answered": "2025-03-26" },
+    { "requested": "2024-11-05", "answered": "2024-11-05" },
+    { "requested": "2024-10-07", "answered": "2025-11-25" },
+    { "requested": null, "answered": "2025-11-25" }
+  ],
+  "framing": [
+    { "line": "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"ping\"}", "kind": "request" },
+    {
+      "line": "{\"jsonrpc\":\"2.0\",\"id\":\"a\",\"method\":\"tools/list\",\"params\":{}}",
+      "kind": "request"
+    },
+    {
+      "line": "{\"jsonrpc\":\"2.0\",\"method\":\"notifications/initialized\"}",
+      "kind": "notification"
+    },
+    { "line": "{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":{}}", "kind": "result" },
+    {
+      "line": "{\"jsonrpc\":\"2.0\",\"id\":1,\"error\":{\"code\":-32601,\"message\":\"Method not found\"}}",
+      "kind": "error"
+    },
+    { "line": "not json", "kind": "invalid", "error": -32700 },
+    {
+      "line": "[{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"ping\"}]",
+      "kind": "invalid",
+      "error": -32600
+    },
+    {
+      "line": "{\"jsonrpc\":\"1.0\",\"id\":1,\"method\":\"ping\"}",
+      "kind": "invalid",
+      "error": -32600
+    },
+    {
+      "line": "{\"jsonrpc\":\"2.0\",\"id\":1.5,\"method\":\"ping\"}",
+      "kind": "invalid",
+      "error": -32600
+    },
+    {
+      "line": "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"tools/call\",\"params\":[1]}",
+      "kind": "invalid",
+      "error": -32602
+    },
+    { "line": "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":7}", "kind": "invalid", "error": -32600 },
+    { "line": "{\"jsonrpc\":\"2.0\",\"id\":1}", "kind": "invalid", "error": -32600 }
+  ],
+  "profile": {
+    "profile": "agent-safe.profile.mcp/1",
+    "id": "billing/mcp/v1",
+    "title": "Synthetic billing MCP server",
+    "system": "billing.example",
+    "tools": [
+      {
+        "tool": "refund_payment",
+        "action": "payment.refund",
+        "operation": "payments.refund",
+        "summary": "Refund a payment.",
+        "target": "billing:payment:{paymentId}",
+        "consequential": ["paymentId", "amountMinor"],
+        "arguments": {
+          "paymentId": { "type": "string", "required": true, "maxLength": 64 },
+          "amountMinor": { "type": "integer", "required": true }
+        }
+      }
+    ]
+  },
+  "reads": ["get_payment"],
+  "upstreamTools": [
+    {
+      "name": "refund_payment",
+      "description": "Refund a payment.",
+      "inputSchema": {
+        "type": "object",
+        "properties": { "paymentId": { "type": "string" }, "amountMinor": { "type": "integer" } },
+        "required": ["paymentId", "amountMinor"]
+      }
+    },
+    {
+      "name": "get_payment",
+      "description": "Read a payment.",
+      "inputSchema": { "type": "object", "properties": { "paymentId": { "type": "string" } } }
+    },
+    {
+      "name": "close_account",
+      "description": "Close an account.",
+      "inputSchema": { "type": "object", "properties": { "accountId": { "type": "string" } } }
+    }
+  ],
+  "upstreamResult": { "content": [{ "type": "text", "text": "synthetic upstream answer" }] },
+  "exchanges": [
+    {
+      "description": "initialize advertises the tools capability only, and negotiates the revision",
+      "mode": "ENFORCEMENT",
+      "request": {
+        "method": "initialize",
+        "params": {
+          "protocolVersion": "2025-06-18",
+          "capabilities": {},
+          "clientInfo": { "name": "synthetic-client", "version": "1.0.0" }
+        }
+      },
+      "upstreamCalls": 0,
+      "response": {
+        "result": {
+          "protocolVersion": "2025-06-18",
+          "capabilities": { "tools": { "listChanged": true } },
+          "serverInfo": { "name": "agentsafe" }
+        }
+      }
+    },
+    {
+      "description": "ping",
+      "mode": "ENFORCEMENT",
+      "request": { "method": "ping" },
+      "upstreamCalls": 0,
+      "response": { "result": {} }
+    },
+    {
+      "description": "tools/list lists the governed and the read tools, as the upstream server describes them, and hides the unsorted one",
+      "mode": "ENFORCEMENT",
+      "request": { "method": "tools/list" },
+      "upstreamCalls": 0,
+      "response": { "result": { "tools": "upstreamTools[0..1]" } }
+    },
+    {
+      "description": "a read is forwarded without a decision",
+      "mode": "ENFORCEMENT",
+      "request": {
+        "method": "tools/call",
+        "params": { "name": "get_payment", "arguments": { "paymentId": "synthetic-payment-1" } }
+      },
+      "upstreamCalls": 1,
+      "response": { "result": "upstreamResult" }
+    },
+    {
+      "description": "an allowed governed call is forwarded once and its answer returned unchanged",
+      "mode": "ENFORCEMENT",
+      "authority": "ALLOW",
+      "request": {
+        "method": "tools/call",
+        "params": {
+          "name": "refund_payment",
+          "arguments": { "paymentId": "synthetic-payment-1", "amountMinor": 5000 }
+        }
+      },
+      "upstreamCalls": 1,
+      "response": { "result": "upstreamResult" }
+    },
+    {
+      "description": "an escalated call is not forwarded, and the model is told to wait for approval",
+      "mode": "ENFORCEMENT",
+      "authority": "ESCALATE",
+      "request": {
+        "method": "tools/call",
+        "params": {
+          "name": "refund_payment",
+          "arguments": { "paymentId": "synthetic-payment-1", "amountMinor": 50000 }
+        }
+      },
+      "upstreamCalls": 0,
+      "response": {
+        "result": {
+          "isError": true,
+          "structuredContent": {
+            "verdict": "ESCALATE",
+            "executed": false,
+            "retry": "after-approval"
+          }
+        }
+      }
+    },
+    {
+      "description": "a blocked call is not forwarded",
+      "mode": "ENFORCEMENT",
+      "authority": "BLOCK",
+      "request": {
+        "method": "tools/call",
+        "params": {
+          "name": "refund_payment",
+          "arguments": { "paymentId": "synthetic-payment-1", "amountMinor": 500000 }
+        }
+      },
+      "upstreamCalls": 0,
+      "response": {
+        "result": {
+          "isError": true,
+          "structuredContent": { "verdict": "BLOCK", "executed": false, "retry": "never" }
+        }
+      }
+    },
+    {
+      "description": "an argument the profile does not declare is refused before the authority is asked",
+      "mode": "ENFORCEMENT",
+      "authority": "ALLOW",
+      "request": {
+        "method": "tools/call",
+        "params": {
+          "name": "refund_payment",
+          "arguments": { "paymentId": "synthetic-payment-1", "amountMinor": 5000, "note": "x" }
+        }
+      },
+      "upstreamCalls": 0,
+      "response": {
+        "result": {
+          "isError": true,
+          "structuredContent": {
+            "verdict": null,
+            "executed": false,
+            "retry": "never",
+            "reason": "MCP_ARGUMENTS_INVALID",
+            "intentHash": null,
+            "dossierId": null
+          }
+        }
+      }
+    },
+    {
+      "description": "an unsorted tool is refused and never reaches the upstream server",
+      "mode": "ENFORCEMENT",
+      "request": {
+        "method": "tools/call",
+        "params": { "name": "close_account", "arguments": { "accountId": "synthetic-account-1" } }
+      },
+      "upstreamCalls": 0,
+      "response": {
+        "result": {
+          "isError": true,
+          "structuredContent": {
+            "verdict": null,
+            "executed": false,
+            "retry": "never",
+            "reason": "MCP_TOOL_NOT_BOUND",
+            "intentHash": null,
+            "dossierId": null
+          }
+        }
+      }
+    },
+    {
+      "description": "an unsorted tool is refused in shadow too: shadow observes the governed tools, it does not open new paths",
+      "mode": "SHADOW",
+      "request": {
+        "method": "tools/call",
+        "params": { "name": "close_account", "arguments": { "accountId": "synthetic-account-1" } }
+      },
+      "upstreamCalls": 0,
+      "response": {
+        "result": { "isError": true, "structuredContent": { "reason": "MCP_TOOL_NOT_BOUND" } }
+      }
+    },
+    {
+      "description": "in shadow a governed call the authority would block is forwarded unchanged",
+      "mode": "SHADOW",
+      "authority": "BLOCK",
+      "request": {
+        "method": "tools/call",
+        "params": {
+          "name": "refund_payment",
+          "arguments": { "paymentId": "synthetic-payment-1", "amountMinor": 500000 }
+        }
+      },
+      "upstreamCalls": 1,
+      "response": { "result": "upstreamResult" }
+    },
+    {
+      "description": "a method outside tools is not found, and nothing reaches the upstream server",
+      "mode": "ENFORCEMENT",
+      "request": { "method": "resources/list" },
+      "upstreamCalls": 0,
+      "response": { "error": { "code": -32601 } }
+    },
+    {
+      "description": "a call with no tool name is invalid params",
+      "mode": "ENFORCEMENT",
+      "request": { "method": "tools/call", "params": { "arguments": {} } },
+      "upstreamCalls": 0,
+      "response": { "error": { "code": -32602 } }
+    }
+  ]
+}
