@@ -3,7 +3,9 @@
 Releases of `@decionis/agent-safe-pipeline` (the library) and `@decionis/agentsafe` (the runtime).
 Each entry names what an adopter can rely on and what they must do, if anything.
 
-## Unreleased
+## Library 0.7.1, runtime 0.11.0 — 2026-12-16
+
+AgentSafe 0.11.0 serves MCP tools over stdio and streamable HTTP. A hosted tenant can serve its MCP gateway at `/mcp` and resume a session on any of its replicas. The signed distribution uses the library release tag `v0.7.1`.
 
 ### Runtime: listed on the MCP Registry as `com.decionis/agentsafe`
 
