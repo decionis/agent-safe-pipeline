@@ -333,6 +333,76 @@ describe("the tenant host", () => {
     await host.close();
   });
 
+  it("serves a tenant's MCP server at /mcp, on its upstream's origin, only with the host's session key", async () => {
+    const profileFile = join(secrets, "acme.mcp-profile");
+    const profile = JSON.stringify({
+      profile: "agent-safe.profile.mcp/1",
+      id: "acme/mcp/v1",
+      title: "Synthetic shop MCP server",
+      system: "acme.shop.example",
+      tools: [
+        {
+          tool: "refund_order",
+          action: "order.refund",
+          operation: "orders.refund",
+          summary: "Refund an order.",
+          target: "shop:order:{orderId}",
+          consequential: ["orderId"],
+          arguments: { orderId: { type: "string", required: true, maxLength: 64 } },
+        },
+      ],
+    });
+    writeFileSync(profileFile, profile, { mode: 0o600 });
+    const sessionKey = join(secrets, "mcp-session-key");
+    writeFileSync(sessionKey, "k".repeat(44), { mode: 0o600 });
+    const mcp = {
+      path: "/agents/mcp",
+      profile: profileFile,
+      profileSha256: (await import("node:crypto"))
+        .createHash("sha256")
+        .update(profile, "utf8")
+        .digest("hex"),
+      read: ["list_orders"],
+      forwardHeader: "x-shop-credential",
+    };
+    const files = new Map([
+      [
+        REGISTRY_PATH,
+        registry([tenant("acme", TENANT_KEY_DIGEST, { mcp }), tenant("globex", OTHER_DIGEST)]),
+      ],
+    ]);
+    const env = { DECIONIS_API_URL: authority.baseUrl, DECIONIS_ALLOW_INSECURE_LOOPBACK: "true" };
+    const host = await TenantHost.start({
+      registryPath: REGISTRY_PATH,
+      env: { ...env, AGENTSAFE_MCP_SESSION_KEY_FILE: sessionKey },
+      io: collectedIo(),
+      readFile: (path) => files.get(path) ?? null,
+    });
+    expect(host.select(ACME)?.config.mcp).toMatchObject({
+      upstream: "https://acme.shop.example/agents/mcp",
+      profile: profileFile,
+      reads: ["list_orders"],
+      forwardHeader: "x-shop-credential",
+      sessionKeyFile: sessionKey,
+      profileSha256: mcp.profileSha256,
+    });
+    expect(host.select(ACME)?.mcp).not.toBeNull();
+    expect(host.select("globex.decionisedge.example")?.mcp).toBeNull();
+    await host.close();
+    // Without the key every replica shares, the tenant with an MCP server is not built; the rest are.
+    const keyless = await TenantHost.start({
+      registryPath: REGISTRY_PATH,
+      env,
+      io: collectedIo(),
+      readFile: (path) => files.get(path) ?? null,
+    });
+    expect(keyless.hostnames()).toEqual(["globex.decionisedge.example"]);
+    expect((await keyless.reload()).failed).toEqual([
+      { tenant: "acme", code: "CONFIG_INVALID:mcp.sessionKeyFile" },
+    ]);
+    await keyless.close();
+  });
+
   it("gives each tenant its own rate, or the registry's, or the hosted default", async () => {
     const files = new Map([
       [

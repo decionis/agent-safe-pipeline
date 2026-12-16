@@ -1,4 +1,5 @@
-import { chmodSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { createHash } from "node:crypto";
+import { chmodSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { exportJWK, generateKeyPair, SignJWT, type CryptoKey } from "jose";
@@ -109,6 +110,10 @@ describe("the mcp section of the gateway's configuration", () => {
       allowedOrigins: [ALLOWED_ORIGIN],
       maxSessions: 8,
       sessionIdleMs: 60_000,
+      sessionKeyFile: null,
+      sessionMaxAgeMs: 86_400_000,
+      forwardHeader: null,
+      profileSha256: null,
     });
     expect(config.sources["mcp"]).toBe("file");
     expect(config.secrets.required).toContain("AGENTSAFE_MCP_UPSTREAM_CREDENTIAL");
@@ -176,17 +181,91 @@ describe("the mcp section of the gateway's configuration", () => {
     expect(refusedPublic("https://billing.example/mcp")).toBe("accepted");
   });
 
-  it("is refused on a hosted gateway until the hosted form ships", () => {
-    expect(() =>
+  it("reads a session key, from the environment before the file, and a profile digest", () => {
+    const fromFile = testConfig(UPSTREAM, {
+      file: {
+        version: 1,
+        mcp: mcpSection({
+          sessionKeyFile: "/run/keys/file.key",
+          sessionMaxAgeSeconds: 600,
+          profileSha256: "a".repeat(64),
+        }),
+      },
+    });
+    expect(fromFile.mcp).toMatchObject({
+      sessionKeyFile: "/run/keys/file.key",
+      sessionMaxAgeMs: 600_000,
+      profileSha256: "a".repeat(64),
+    });
+    expect(fromFile.secrets.required).toContain("AGENTSAFE_MCP_SESSION_KEY");
+    expect(
+      testConfig(UPSTREAM, {
+        file: { version: 1, mcp: mcpSection({ sessionKeyFile: "/run/keys/file.key" }) },
+        env: { AGENTSAFE_MCP_SESSION_KEY_FILE: " /run/keys/env.key " },
+      }).mcp?.sessionKeyFile,
+    ).toBe("/run/keys/env.key");
+    expect(
+      testConfig(UPSTREAM, { file: { version: 1, mcp: mcpSection() } }).secrets.required,
+    ).not.toContain("AGENTSAFE_MCP_SESSION_KEY");
+    expect(refused({ mcp: mcpSection({ sessionKeyFile: "session.key" }) })).toBe(
+      "CONFIG_INVALID mcp.sessionKeyFile",
+    );
+    expect(refused({ mcp: mcpSection({ profileSha256: "A".repeat(64) }) })).toBe(
+      "CONFIG_INVALID mcp.profileSha256",
+    );
+  });
+
+  it("forwards a caller's header in shadow only, never beside its own, and never one it owns", () => {
+    const shadow = (section: Record<string, unknown>) =>
+      testConfig(UPSTREAM, {
+        flags: { mode: "shadow" },
+        file: { version: 1, mcp: mcpSection(section) },
+      });
+    expect(shadow({ forwardHeader: "X-Caller-Credential" }).mcp?.forwardHeader).toBe(
+      "x-caller-credential",
+    );
+    const refusal = (run: () => unknown): string => {
+      try {
+        run();
+      } catch (error) {
+        if (error instanceof GatewayConfigError) return `${error.setting}: ${error.message}`;
+        throw error;
+      }
+      throw new Error("expected a refusal");
+    };
+    expect(refused({ mcp: mcpSection({ forwardHeader: "x-caller-credential" }) })).toBe(
+      "CONFIG_INVALID mcp.forwardHeader",
+    );
+    expect(
+      refusal(() =>
+        shadow({
+          forwardHeader: "x-caller-credential",
+          upstreamCredential: { header: CREDENTIAL_HEADER, file: credentialFile },
+        }),
+      ),
+    ).toMatch(/^mcp\.forwardHeader: .*not both/);
+    expect(refusal(() => shadow({ forwardHeader: "agentsafe-tenant-key" }))).toMatch(
+      /^mcp\.forwardHeader: .*neither sets nor sends/,
+    );
+  });
+
+  it("serves /mcp on a hosted gateway only with a session key every replica shares", () => {
+    const hosted = (env: Record<string, string>) =>
       testConfig("https://api.example", {
+        flags: { mode: "shadow" },
         file: {
           version: 1,
           gateway: { tenantKeyDigests: [TENANT_KEY_DIGEST] },
-          mcp: mcpSection({ upstream: "https://billing.example/mcp" }),
+          mcp: mcpSection({ upstream: "https://api.example/mcp" }),
         },
-        env: { AGENTSAFE_HOSTED_GATEWAY: "true" },
-      }),
-    ).toThrow(/^CONFIG_INVALID: mcp \(/);
+        env: { AGENTSAFE_HOSTED_GATEWAY: "true", ...env },
+      });
+    expect(() => hosted({})).toThrow(
+      /^CONFIG_INVALID: mcp\.sessionKeyFile \(.*AGENTSAFE_MCP_SESSION_KEY_FILE/,
+    );
+    expect(
+      hosted({ AGENTSAFE_MCP_SESSION_KEY_FILE: "/run/keys/mcp.key" }).mcp?.sessionKeyFile,
+    ).toBe("/run/keys/mcp.key");
   });
 });
 
@@ -246,6 +325,44 @@ describe("a gateway with an mcp section, at start", () => {
     };
     await expect(
       Gateway.create(config, { env: {}, io: collectedIo(), secrets }),
+    ).rejects.toMatchObject({ code: "CONFIG_SECRET_MISSING" });
+  });
+
+  it("loads a profile only as the file its digest names", async () => {
+    const digest = createHash("sha256").update(readFileSync(profileFile)).digest("hex");
+    const pinned = await start({ profileSha256: digest });
+    expect(pinned.mcp).not.toBeNull();
+    await pinned.close();
+    await expect(start({ profileSha256: "0".repeat(64) })).rejects.toMatchObject({
+      code: "CONFIG_INVALID",
+      setting: "mcp.profile",
+      message: expect.stringContaining("not the file mcp.profileSha256 names") as unknown,
+    });
+  });
+
+  it("refuses a session key under 32 bytes, and one handed in secrets that lack it", async () => {
+    const short = join(directory, "short.key");
+    writeFileSync(short, "k".repeat(31));
+    chmodSync(short, 0o600);
+    await expect(start({ sessionKeyFile: short })).rejects.toMatchObject({
+      code: "CONFIG_SECRET_INVALID",
+    });
+    const secrets = {
+      has: () => false,
+      get: () => {
+        throw new Error("SECRET_UNKNOWN");
+      },
+      onRotate: () => () => undefined,
+      reload: () => Promise.resolve({ reason: "OPERATOR" as const, rotated: [], refused: [] }),
+      close: () => undefined,
+    };
+    await expect(
+      Gateway.create(
+        testConfig(UPSTREAM, {
+          file: { version: 1, mcp: mcpSection({ sessionKeyFile: short }) },
+        }),
+        { env: {}, io: collectedIo(), secrets },
+      ),
     ).rejects.toMatchObject({ code: "CONFIG_SECRET_MISSING" });
   });
 });
@@ -524,5 +641,136 @@ describe("the MCP_CALL report, for a terminal", () => {
     expect(line).toContain("MCP");
     expect(line).toContain("refund_payment");
     expect(line).toContain(text);
+  });
+});
+
+describe("/mcp on replicas that share a session key", () => {
+  const CALLER_HEADER = "x-caller-credential";
+  const CALLER_VALUE = "synthetic-caller-credential";
+  let upstream: Awaited<ReturnType<typeof startHttpUpstream>>;
+  const running: { gateway: Gateway; server: GatewayHttpServer }[] = [];
+  let sessionKey = "";
+
+  beforeAll(() => {
+    sessionKey = join(directory, "session.key");
+    writeFileSync(sessionKey, "s".repeat(32));
+    chmodSync(sessionKey, 0o600);
+  });
+
+  afterEach(async () => {
+    for (const { gateway, server } of running.splice(0)) {
+      await server.close(10);
+      await gateway.close();
+    }
+    await upstream.close();
+  });
+
+  /** One replica: a gateway and its listener, over `section`; its origin. */
+  async function replica(section: Record<string, unknown>, mode = "enforcement"): Promise<string> {
+    const gateway = await Gateway.create(
+      testConfig(UPSTREAM, {
+        flags: { mode },
+        file: {
+          version: 1,
+          gateway: { tenantKeyDigests: [TENANT_KEY_DIGEST] },
+          mcp: mcpSection({ upstream: upstream.url, ...section }),
+        },
+      }),
+      { env: {}, io: collectedIo() },
+    );
+    const server = new GatewayHttpServer(gateway);
+    running.push({ gateway, server });
+    return `${LOOPBACK_ORIGIN}:${(await server.listen(0, "127.0.0.1")).port}`;
+  }
+
+  async function post(
+    at: string,
+    message: unknown,
+    headers: Record<string, string> = {},
+    method = "POST",
+  ): Promise<Response> {
+    return await fetch(`${at}/mcp`, {
+      method,
+      headers: {
+        "agentsafe-tenant-key": TENANT_KEY,
+        "content-type": "application/json",
+        accept: "application/json",
+        ...headers,
+      },
+      ...(method === "POST" ? { body: JSON.stringify(message) } : {}),
+    });
+  }
+
+  const initialize = { jsonrpc: "2.0", id: 1, method: "initialize", params: {} };
+  const read = {
+    jsonrpc: "2.0",
+    id: 2,
+    method: "tools/call",
+    params: { name: "get_payment", arguments: { paymentId: "p-1" } },
+  };
+  const initializes = () =>
+    upstream.requests.filter((seen) => seen.body.includes('"method":"initialize"')).length;
+
+  it("continues on one replica a session another opened, over the same upstream session", async () => {
+    upstream = await startHttpUpstream({});
+    const first = await replica({ sessionKeyFile: sessionKey });
+    const second = await replica({ sessionKeyFile: sessionKey });
+    const opened = await post(first, initialize);
+    const session = opened.headers.get("mcp-session-id") ?? "";
+    expect(session).toMatch(/^s1\.[\w-]+$/);
+    const within = { "mcp-session-id": session, "mcp-protocol-version": "2025-06-18" };
+    const answer = (await (await post(second, read, within)).json()) as { result: unknown };
+    expect(answer.result).toEqual({ content: [{ type: "text", text: "done" }] });
+    // No second initialize: the second replica continued the upstream session the first opened.
+    expect(initializes()).toBe(1);
+    expect(upstream.requests.at(-1)?.headers["mcp-session-id"]).toBe(UPSTREAM_SESSION);
+    // A replica sealing with another key cannot open it.
+    const otherKey = join(directory, "other.key");
+    writeFileSync(otherKey, "o".repeat(32));
+    chmodSync(otherKey, 0o600);
+    const stranger = await replica({ sessionKeyFile: otherKey });
+    expect((await post(stranger, read, within)).status).toBe(404);
+    // The agent's DELETE, on either replica, ends the upstream session.
+    expect((await post(second, null, within, "DELETE")).status).toBe(204);
+    await vi.waitFor(() => expect(upstream.requests.at(-1)?.method).toBe("DELETE"));
+  });
+
+  it("lets a sealed session go when a replica stops, for another to continue", async () => {
+    upstream = await startHttpUpstream({});
+    const first = await replica({ sessionKeyFile: sessionKey });
+    const session = (await post(first, initialize)).headers.get("mcp-session-id") ?? "";
+    const stopping = running.splice(0, 1)[0] as { gateway: Gateway; server: GatewayHttpServer };
+    await stopping.server.close(10);
+    await stopping.gateway.close();
+    expect(upstream.requests.some((seen) => seen.method === "DELETE")).toBe(false);
+    const second = await replica({ sessionKeyFile: sessionKey });
+    const answer = await post(second, read, { "mcp-session-id": session });
+    expect(((await answer.json()) as { result: unknown }).result).toEqual({
+      content: [{ type: "text", text: "done" }],
+    });
+  });
+
+  it("in shadow, passes the caller's header on to the server on every request", async () => {
+    upstream = await startHttpUpstream({
+      required: { header: CALLER_HEADER, value: CALLER_VALUE },
+    });
+    const at = await replica({ forwardHeader: CALLER_HEADER }, "shadow");
+    const caller = { [CALLER_HEADER]: CALLER_VALUE };
+    const session = (await post(at, initialize, caller)).headers.get("mcp-session-id") ?? "";
+    const within = { "mcp-session-id": session };
+    const answer = (await (await post(at, read, { ...within, ...caller })).json()) as {
+      result: unknown;
+    };
+    expect(answer.result).toEqual({ content: [{ type: "text", text: "done" }] });
+    expect(upstream.requests.every((seen) => seen.headers[CALLER_HEADER] === CALLER_VALUE)).toBe(
+      true,
+    );
+    // Without it, the server turns the call away: nothing ran, and it was never the gateway's to supply.
+    const without = (await (await post(at, read, within)).json()) as { error: unknown };
+    expect(without.error).toEqual({
+      code: -32_603,
+      message: "MCP_UPSTREAM_UNAVAILABLE",
+      data: { reason: "MCP_UPSTREAM_HTTP_401" },
+    });
   });
 });

@@ -11,6 +11,7 @@ import { MCP_PROTOCOL_VERSION_HEADER, MCP_SESSION_HEADER } from "./McpHttpClient
 import { McpRpcError } from "./McpPeer.js";
 import type { McpProxy } from "./McpProxy.js";
 import type { McpSession } from "./McpGuard.js";
+import type { McpSessionSeal, McpSessionState } from "./McpSessionSeal.js";
 
 /** How many agent sessions one endpoint holds at once, by default. */
 export const DEFAULT_MAX_MCP_SESSIONS = 256;
@@ -31,9 +32,16 @@ export interface McpHttpAnswer {
   readonly body: string | null;
 }
 
+/** How long a sealed session can be continued after it was opened, by default. */
+export const DEFAULT_MCP_SESSION_MAX_AGE_MS = 24 * 60 * 60_000;
+
 /** One agent session's proxy, over an upstream session of its own. */
 export interface McpFrontSession {
   readonly proxy: McpProxy;
+  /** What another process continues the session from: its upstream session and revision. */
+  readonly state: () => McpSessionState;
+  /** The caller's forwarded credential for the request about to be handled, or null. */
+  readonly forward: (value: string | null) => void;
   /** Ends the upstream session; settles once it is ended. */
   close(): void | Promise<void>;
 }
@@ -44,7 +52,24 @@ export interface McpHttpFrontOptions {
    * proxy over it. Throws when the upstream server cannot be reached or
    * speaks no revision the proxy does.
    */
-  readonly open: () => Promise<McpFrontSession>;
+  readonly open: (forwarded: string | null) => Promise<McpFrontSession>;
+  /**
+   * With a seal, the agent's session id carries its state, sealed, and a
+   * process that does not hold a session continues it from its id: the
+   * replicas of one gateway serve each other's sessions. A session is then
+   * ended only by the agent's DELETE: dropped when idle here, or when this
+   * process stops, it is continued elsewhere.
+   */
+  readonly seal?: McpSessionSeal;
+  /** A session continued from its sealed state, over the upstream session it names. */
+  readonly resume?: (state: McpSessionState) => McpFrontSession;
+  /** How long after it was opened a sealed session can be continued. */
+  readonly maxAgeMs?: number;
+  /**
+   * The caller's header passed to the upstream server on each request, in
+   * shadow: the credential stays the caller's, and is never kept.
+   */
+  readonly forwardHeader?: string;
   /**
    * The browser origins allowed to call the endpoint. A request that names
    * an origin not here is refused (MCP's guidance against DNS rebinding); a
@@ -88,12 +113,14 @@ export class McpHttpFront {
   private readonly sessions = new Map<string, Held>();
   private readonly maxSessions: number;
   private readonly idleMs: number;
+  private readonly maxAgeMs: number;
   private readonly clock: () => number;
   private closing = false;
 
   public constructor(private readonly options: McpHttpFrontOptions) {
     this.maxSessions = options.maxSessions ?? DEFAULT_MAX_MCP_SESSIONS;
     this.idleMs = options.idleMs ?? DEFAULT_MCP_SESSION_IDLE_MS;
+    this.maxAgeMs = options.maxAgeMs ?? DEFAULT_MCP_SESSION_MAX_AGE_MS;
     this.clock = options.clock ?? (() => Date.now());
   }
 
@@ -173,13 +200,12 @@ export class McpHttpFront {
       return { status: 400, headers: JSON_HEADERS, body: errorLine(message.id, message.error) };
     }
     if (message.kind === "request" && message.method === "initialize") {
-      return await this.initialize(message.id, message.params);
+      return await this.initialize(message.id, message.params, this.forwarded(request));
     }
-    const id = request.headers[MCP_SESSION_HEADER];
-    if (id === undefined) return McpHttpFront.refuse(400, "MCP_SESSION_REQUIRED");
-    const held = this.sessions.get(id);
-    if (held === undefined) return McpHttpFront.refuse(404, "MCP_SESSION_UNKNOWN");
+    const held = this.held(request);
+    if (!("session" in held)) return held;
     held.lastUsed = this.clock();
+    held.session.forward(this.forwarded(request));
     // A notification, or an answer to a request this side never sends, is taken and dropped.
     if (message.kind !== "request") return { status: 202, headers: {}, body: null };
     held.inFlight += 1;
@@ -205,15 +231,19 @@ export class McpHttpFront {
     }
   }
 
-  /** Ends every session, after the shadow observations still out are reported. */
+  /**
+   * Ends every session, after the shadow observations still out are
+   * reported. A sealed session is only let go: another process continues it.
+   */
   public async close(): Promise<void> {
     this.closing = true;
     const held = [...this.sessions.values()];
     this.sessions.clear();
+    const sealed = this.options.seal !== undefined;
     await Promise.all(
       held.map(async (entry) => {
         await entry.session.proxy.idle();
-        await entry.session.close();
+        if (!sealed) await entry.session.close();
       }),
     );
   }
@@ -221,15 +251,13 @@ export class McpHttpFront {
   private async initialize(
     id: JsonRpcId,
     params: Record<string, unknown> | undefined,
+    forwarded: string | null,
   ): Promise<McpHttpAnswer> {
-    this.sweep();
-    if (this.closing) return McpHttpFront.refuse(503, "MCP_CLOSING");
-    if (this.sessions.size >= this.maxSessions) {
-      return McpHttpFront.refuse(503, "MCP_SESSIONS_FULL", { "retry-after": "30" });
-    }
+    const full = this.room();
+    if (full !== null) return full;
     let session: McpFrontSession;
     try {
-      session = await this.options.open();
+      session = await this.options.open(forwarded);
     } catch {
       return McpHttpFront.json(
         errorLine(id, {
@@ -239,7 +267,9 @@ export class McpHttpFront {
       );
     }
     const answer = await session.proxy.handle("initialize", params);
-    const sessionId = randomUUID();
+    const seal = this.options.seal;
+    const sessionId =
+      seal === undefined ? randomUUID() : seal.seal({ ...session.state(), issuedAt: this.clock() });
     this.sessions.set(sessionId, { session, lastUsed: this.clock(), inFlight: 0 });
     return {
       status: 200,
@@ -248,12 +278,55 @@ export class McpHttpFront {
     };
   }
 
-  private end(request: McpHttpRequest): McpHttpAnswer {
+  /**
+   * Whether a session can be opened or continued here now: null when it
+   * can, the refusal when this endpoint is closing or full.
+   */
+  private room(): McpHttpAnswer | null {
+    this.sweep();
+    if (this.closing) return McpHttpFront.refuse(503, "MCP_CLOSING");
+    if (this.sessions.size >= this.maxSessions) {
+      return McpHttpFront.refuse(503, "MCP_SESSIONS_FULL", { "retry-after": "30" });
+    }
+    return null;
+  }
+
+  /**
+   * The session a request names: held here, or continued from its sealed
+   * id; the refusal when it names none, or one that cannot be continued.
+   */
+  private held(request: McpHttpRequest): Held | McpHttpAnswer {
     const id = request.headers[MCP_SESSION_HEADER];
     if (id === undefined) return McpHttpFront.refuse(400, "MCP_SESSION_REQUIRED");
-    const held = this.sessions.get(id);
-    if (held === undefined) return McpHttpFront.refuse(404, "MCP_SESSION_UNKNOWN");
+    const local = this.sessions.get(id);
+    if (local !== undefined) return local;
+    const sealed = this.options.seal?.open(id) ?? null;
+    if (
+      sealed === null ||
+      this.options.resume === undefined ||
+      this.clock() - sealed.issuedAt >= this.maxAgeMs
+    ) {
+      return McpHttpFront.refuse(404, "MCP_SESSION_UNKNOWN");
+    }
+    const full = this.room();
+    if (full !== null) return full;
+    const held = { session: this.options.resume(sealed), lastUsed: this.clock(), inFlight: 0 };
+    this.sessions.set(id, held);
+    return held;
+  }
+
+  /** The caller's forwarded credential, when the endpoint forwards one and the request carries it. */
+  private forwarded(request: McpHttpRequest): string | null {
+    const header = this.options.forwardHeader;
+    return header === undefined ? null : (request.headers[header] ?? null);
+  }
+
+  private end(request: McpHttpRequest): McpHttpAnswer {
+    const held = this.held(request);
+    if (!("session" in held)) return held;
+    const id = request.headers[MCP_SESSION_HEADER] as string;
     this.sessions.delete(id);
+    held.session.forward(this.forwarded(request));
     // A call still in flight finishes on the upstream session; it is ended after.
     void held.session.proxy
       .idle()
@@ -268,6 +341,8 @@ export class McpHttpFront {
     for (const [id, held] of this.sessions) {
       if (held.inFlight === 0 && now - held.lastUsed >= this.idleMs) {
         this.sessions.delete(id);
+        // A sealed session may go on elsewhere; only its agent's DELETE ends it.
+        if (this.options.seal !== undefined) continue;
         void held.session.proxy
           .idle()
           .then(async () => await held.session.close())

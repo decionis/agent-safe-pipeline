@@ -38,6 +38,8 @@ export const SHARED_ENVIRONMENT = [
   "AGENTSAFE_UPSTREAM_TIMEOUT_MS",
   "AGENTSAFE_FAILURE_POLICY",
   "AGENTSAFE_SHADOW_VERDICT_WAIT_MS",
+  // The key every replica seals /mcp session ids with, so any of them serves any session.
+  "AGENTSAFE_MCP_SESSION_KEY_FILE",
 ] as const;
 
 /** How long a replaced or removed tenant's gateway keeps finishing requests already in flight. */
@@ -419,6 +421,7 @@ export class TenantHost {
         ...(tenant.presence === undefined ? {} : { presence: tenant.presence }),
         ...(tenant.holds === undefined ? {} : { holds: tenant.holds }),
         ...(tenant.guardrail === undefined ? {} : { guardrail: tenant.guardrail }),
+        ...(tenant.mcp === undefined ? {} : { mcp: TenantHost.mcpSection(tenant) }),
         ...(registry.evidenceDir === undefined
           ? {}
           : { evidence: { journalDir: join(registry.evidenceDir, tenant.id) } }),
@@ -482,6 +485,25 @@ export class TenantHost {
       ...(tenant.gatewayToken === undefined
         ? {}
         : { AGENTSAFE_GATEWAY_TOKEN_FILE: tenant.gatewayToken.file }),
+    };
+  }
+
+  /**
+   * A tenant's `mcp` entry as its gateway's `mcp` section: the server at the
+   * entry's path on the upstream's origin, which the tenant has proven.
+   */
+  private static mcpSection(tenant: TenantEntry): Record<string, unknown> {
+    const mcp = tenant.mcp as NonNullable<TenantEntry["mcp"]>;
+    return {
+      upstream: `${new URL(tenant.upstream).origin}${mcp.path}`,
+      profile: mcp.profile,
+      profileSha256: mcp.profileSha256,
+      ...(mcp.read === undefined ? {} : { read: mcp.read }),
+      ...(mcp.forwardHeader === undefined ? {} : { forwardHeader: mcp.forwardHeader }),
+      ...(mcp.upstreamCredential === undefined
+        ? {}
+        : { upstreamCredential: mcp.upstreamCredential }),
+      ...(mcp.allowedOrigins === undefined ? {} : { allowedOrigins: mcp.allowedOrigins }),
     };
   }
 

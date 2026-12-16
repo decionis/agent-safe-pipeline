@@ -79,6 +79,10 @@ mcp: # optional: /mcp, an MCP server in front of one streamable-HTTP MCP server 
   allowedOrigins: [] # browser origins a request may name in Origin; any other is 403
   maxSessions: 256 # agent sessions held at once, at most 10000
   sessionIdleSeconds: 1800 # a session unused this long is ended, at most 86400
+  sessionKeyFile: null # sealed session ids every replica holding the file serves; required hosted
+  sessionMaxAgeSeconds: 86400 # with a session key: how long a session can be continued, at most 604800
+  forwardHeader: null # shadow only: the caller's header passed on to the MCP server
+  profileSha256: null # the profile file's SHA-256; a file that differs refuses the gateway
 
 actor:
   id: agentsafe-gateway # the intent's actor; `runtime` is agentsafe/<version>

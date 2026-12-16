@@ -69,6 +69,11 @@ import { McpHttpClient } from "../adapters/mcp/McpHttpClient.js";
 import { McpHttpFront } from "../adapters/mcp/McpHttpFront.js";
 import { MAX_MESSAGE_BYTES } from "../adapters/mcp/McpJsonRpc.js";
 import { McpProxy, initializeUpstream, upstreamInvoke } from "../adapters/mcp/McpProxy.js";
+import {
+  MIN_SESSION_KEY_BYTES,
+  McpSessionSeal,
+  type McpSessionState,
+} from "../adapters/mcp/McpSessionSeal.js";
 import type { LoadPg } from "../edge/EdgeReplay.js";
 import { EdgeRuntime } from "../service/EdgeRuntime.js";
 import { EffectEvidenceRegister } from "../adapters/EffectEvidenceRegister.js";
@@ -131,6 +136,7 @@ import {
   GatewayConfigError,
   GatewayConfigLoader,
   MCP_UPSTREAM_CREDENTIAL_SECRET,
+  MCP_SESSION_KEY_SECRET,
   SESSION_HEADER,
   SUBJECT_TOKEN_HEADER,
   TENANT_KEY_HEADER,
@@ -268,6 +274,8 @@ interface McpParts {
   readonly profile: McpToolProfile;
   readonly egress: GuardedFetch;
   readonly credential: { readonly header: string; readonly value: () => string } | null;
+  /** What session ids are sealed with, when sessions are shared between processes. */
+  readonly seal: McpSessionSeal | null;
 }
 
 export interface GatewayDependencies {
@@ -701,65 +709,99 @@ export class Gateway {
     },
   ): McpHttpFront {
     const reads = new Set(settings.reads);
+    /** One agent session over `client`, forwarding what `forwarded` holds, when it forwards. */
+    const session = (client: McpHttpClient, forwarded: { value: string | null }) => {
+      const guard = new McpGuard({
+        tools: parts.profile.tools().map((tool) => ({
+          tool,
+          invoke: upstreamInvoke(client, tool) as (args: JsonObject) => Promise<unknown>,
+        })),
+        profile: parts.profile,
+        authority: deciding.authority,
+        verifier: deciding.verifier,
+        tenantId: this.config.authority.tenantId,
+        actor: this.config.actor,
+        audit: deciding.audit,
+        capture: this.capture,
+        // The intent names this boundary, so the grant is presentable here and nowhere else.
+        signals: {
+          boundary: boundarySignal(this.boundary),
+          ...(this.workload === null ? {} : { workload: this.workload }),
+        },
+        boundaryId: this.boundary.boundaryId,
+        ...(this.workload?.digest === undefined ? {} : { workloadDigest: this.workload.digest }),
+      });
+      const proxy = new McpProxy({
+        mode: this.config.authority.mode,
+        upstream: client,
+        guard,
+        reads,
+        ...(this.shadow === null ? {} : { shadow: this.shadow }),
+        transport: "streamable-http",
+        listChanged: false,
+        serverInfo: { name: "agentsafe", version: this.version },
+        onCall: (event) => {
+          this.report({ ...event, at: new Date(this.clock()).toISOString() });
+        },
+      });
+      return {
+        proxy,
+        state: () => client.state,
+        forward: (value: string | null) => {
+          forwarded.value = value;
+        },
+        close: async () => {
+          client.close();
+          await client.ended();
+        },
+      };
+    };
+    /** A client of the MCP server: a new session, or the one `resume` names. */
+    const client = (forwarded: { value: string | null }, resume?: McpSessionState) => {
+      const credential =
+        settings.forwardHeader === null
+          ? parts.credential
+          : { header: settings.forwardHeader, value: () => forwarded.value };
+      return new McpHttpClient({
+        url: settings.upstream,
+        fetch: parts.egress.fetch,
+        timeoutMs: this.config.upstream.timeoutMs,
+        ...(credential === null ? {} : { credential }),
+        ...(resume === undefined ? {} : { resume }),
+      });
+    };
     return new McpHttpFront({
       allowedOrigins: new Set(settings.allowedOrigins),
-      credentialHeaders: [TENANT_KEY_HEADER, SESSION_HEADER, SUBJECT_TOKEN_HEADER],
+      credentialHeaders: [
+        TENANT_KEY_HEADER,
+        SESSION_HEADER,
+        SUBJECT_TOKEN_HEADER,
+        ...(settings.forwardHeader === null ? [] : [settings.forwardHeader]),
+      ],
       maxSessions: settings.maxSessions,
       idleMs: settings.sessionIdleMs,
+      maxAgeMs: settings.sessionMaxAgeMs,
       clock: this.clock,
-      open: async () => {
-        const client = new McpHttpClient({
-          url: settings.upstream,
-          fetch: parts.egress.fetch,
-          timeoutMs: this.config.upstream.timeoutMs,
-          ...(parts.credential === null ? {} : { credential: parts.credential }),
-        });
+      ...(settings.forwardHeader === null ? {} : { forwardHeader: settings.forwardHeader }),
+      ...(parts.seal === null
+        ? {}
+        : {
+            seal: parts.seal,
+            resume: (state: McpSessionState) => {
+              const forwarded = { value: null };
+              return session(client(forwarded, state), forwarded);
+            },
+          }),
+      open: async (initial) => {
+        const forwarded = { value: initial };
+        const opened = client(forwarded);
         try {
-          await initializeUpstream(client, this.version);
+          await initializeUpstream(opened, this.version);
         } catch (error) {
-          client.close();
+          opened.close();
           throw error;
         }
-        const guard = new McpGuard({
-          tools: parts.profile.tools().map((tool) => ({
-            tool,
-            invoke: upstreamInvoke(client, tool) as (args: JsonObject) => Promise<unknown>,
-          })),
-          profile: parts.profile,
-          authority: deciding.authority,
-          verifier: deciding.verifier,
-          tenantId: this.config.authority.tenantId,
-          actor: this.config.actor,
-          audit: deciding.audit,
-          capture: this.capture,
-          // The intent names this boundary, so the grant is presentable here and nowhere else.
-          signals: {
-            boundary: boundarySignal(this.boundary),
-            ...(this.workload === null ? {} : { workload: this.workload }),
-          },
-          boundaryId: this.boundary.boundaryId,
-          ...(this.workload?.digest === undefined ? {} : { workloadDigest: this.workload.digest }),
-        });
-        const proxy = new McpProxy({
-          mode: this.config.authority.mode,
-          upstream: client,
-          guard,
-          reads,
-          ...(this.shadow === null ? {} : { shadow: this.shadow }),
-          transport: "streamable-http",
-          listChanged: false,
-          serverInfo: { name: "agentsafe", version: this.version },
-          onCall: (event) => {
-            this.report({ ...event, at: new Date(this.clock()).toISOString() });
-          },
-        });
-        return {
-          proxy,
-          close: async () => {
-            client.close();
-            await client.ended();
-          },
-        };
+        return session(opened, forwarded);
       },
     });
   }
@@ -779,7 +821,16 @@ export class Gateway {
     if (settings === null) return null;
     let profile: McpToolProfile;
     try {
-      profile = McpToolProfile.parse(JSON.parse(readFileSync(settings.profile, "utf8")));
+      const bytes = readFileSync(settings.profile);
+      // A pinned profile is the one its digest names, or none: a registry
+      // edit and the file it names reach a host apart.
+      if (
+        settings.profileSha256 !== null &&
+        createHash("sha256").update(bytes).digest("hex") !== settings.profileSha256
+      ) {
+        throw new McpProfileError("MCP_PROFILE_INVALID", "not the file mcp.profileSha256 names");
+      }
+      profile = McpToolProfile.parse(JSON.parse(bytes.toString("utf8")));
     } catch (error) {
       throw new GatewayConfigError(
         "CONFIG_INVALID",
@@ -822,7 +873,16 @@ export class Gateway {
             value: () =>
               secrets.get(MCP_UPSTREAM_CREDENTIAL_SECRET).use((value) => value.toString("utf8")),
           };
-    return { profile, egress, credential };
+    // Bound to the tenant and the MCP server, so an id sealed for one opens on no other.
+    const seal =
+      settings.sessionKeyFile === null || secrets === null
+        ? null
+        : secrets
+            .get(MCP_SESSION_KEY_SECRET)
+            .use((key) =>
+              McpSessionSeal.fromKey(key, `${config.hostedTenant ?? ""}\n${settings.upstream}`),
+            );
+    return { profile, egress, credential, seal };
   }
 
   /**
@@ -929,6 +989,12 @@ export class Gateway {
               [MCP_UPSTREAM_CREDENTIAL_SECRET]: undefined,
               [`${MCP_UPSTREAM_CREDENTIAL_SECRET}_FILE`]: config.mcp.credential.file,
             }),
+        ...(config.mcp?.sessionKeyFile == null
+          ? {}
+          : {
+              [MCP_SESSION_KEY_SECRET]: undefined,
+              [`${MCP_SESSION_KEY_SECRET}_FILE`]: config.mcp.sessionKeyFile,
+            }),
         ...(gatewayToken === null
           ? {}
           : {
@@ -988,6 +1054,17 @@ export class Gateway {
       secrets.get(MCP_UPSTREAM_CREDENTIAL_SECRET).use((value) => {
         if (!Upstream.isHeaderValue(value.toString("utf8"))) {
           throw new SecretError("CONFIG_SECRET_INVALID", MCP_UPSTREAM_CREDENTIAL_SECRET);
+        }
+      });
+    }
+    if (config.mcp?.sessionKeyFile) {
+      // The key session ids are sealed with, checked once here: long enough to be one.
+      if (secrets === null || !secrets.has(MCP_SESSION_KEY_SECRET)) {
+        throw new SecretError("CONFIG_SECRET_MISSING", MCP_SESSION_KEY_SECRET);
+      }
+      secrets.get(MCP_SESSION_KEY_SECRET).use((value) => {
+        if (value.length < MIN_SESSION_KEY_BYTES) {
+          throw new SecretError("CONFIG_SECRET_INVALID", MCP_SESSION_KEY_SECRET);
         }
       });
     }
