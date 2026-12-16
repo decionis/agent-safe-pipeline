@@ -5,14 +5,15 @@ import { describe, it } from "node:test";
 
 /**
  * The "What each record establishes" table is a hand-written inventory of
- * the package's own vocabulary, published twice (root README and the npm
- * README). This gate keeps both copies equal, keeps every backticked token
+ * the package's own vocabulary, published twice (docs/evidence-records.md,
+ * which the root README links, and the npm README). This gate keeps both copies equal, keeps every backticked token
  * real, and keeps every discovery surface from saying the one thing the
  * table exists to deny: that a dossier turns into a grant.
  */
 const root = new URL("../../", import.meta.url);
 const read = (path) => readFile(new URL(path, root), "utf8");
-const HEADING = "### What each record establishes";
+// Matches the npm README's h3 and the evidence page's h2 alike.
+const HEADING = "## What each record establishes";
 
 async function sourceText(directory) {
   const entries = await readdir(new URL(`${directory}/`, root), { withFileTypes: true });
@@ -49,8 +50,8 @@ const label = (cell) => cell.replace(/\[([^[\]]+)\]\([^()]+\)/g, "$1");
 const tokens = (row) => [...row.join(" ").matchAll(/`([^`]+)`/g)].map((match) => match[1]);
 
 describe("record vocabulary", () => {
-  it("publishes the same table in the root README and the npm README", async () => {
-    const rootRows = tableRows(await read("README.md"), "README.md");
+  it("publishes the same table in the evidence page and the npm README", async () => {
+    const rootRows = tableRows(await read("docs/evidence-records.md"), "docs/evidence-records.md");
     const packageRows = tableRows(
       await read("packages/pipeline/README.md"),
       "packages/pipeline/README.md",
@@ -73,7 +74,10 @@ describe("record vocabulary", () => {
       await sourceText("packages/pipeline/src"),
       await sourceText("packages/agentsafe/src"),
     ].join("\n");
-    for (const row of tableRows(await read("README.md"), "README.md")) {
+    for (const row of tableRows(
+      await read("docs/evidence-records.md"),
+      "docs/evidence-records.md",
+    )) {
       for (const token of tokens(row)) {
         assert.ok(
           source.includes(token),
