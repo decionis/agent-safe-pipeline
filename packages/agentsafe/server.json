@@ -1,0 +1,68 @@
+{
+  "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
+  "name": "com.decionis/agentsafe",
+  "title": "AgentSafe",
+  "description": "Governs another MCP server's tools: Decionis decides ALLOW, ESCALATE or BLOCK before each call runs.",
+  "websiteUrl": "https://github.com/decionis/agent-safe-pipeline/blob/master/docs/authority/mcp-server.md",
+  "repository": {
+    "url": "https://github.com/decionis/agent-safe-pipeline",
+    "source": "github",
+    "subfolder": "packages/agentsafe"
+  },
+  "version": "0.10.0",
+  "packages": [
+    {
+      "registryType": "npm",
+      "registryBaseUrl": "https://registry.npmjs.org",
+      "identifier": "@decionis/agentsafe",
+      "version": "0.10.0",
+      "runtimeHint": "npx",
+      "transport": {
+        "type": "stdio"
+      },
+      "packageArguments": [
+        {
+          "type": "positional",
+          "value": "mcp"
+        },
+        {
+          "type": "named",
+          "name": "--mode",
+          "description": "SHADOW forwards every call and records the verdict; ENFORCEMENT forwards only what Decionis allows",
+          "isRequired": true,
+          "default": "SHADOW",
+          "choices": ["SHADOW", "ENFORCEMENT"]
+        },
+        {
+          "type": "named",
+          "name": "--profile",
+          "description": "The MCP Tool Profile (agent-safe.profile.mcp/1) of the tools Decionis governs",
+          "isRequired": true,
+          "format": "filepath"
+        },
+        {
+          "type": "named",
+          "name": "--read",
+          "description": "A tool forwarded without a decision; any tool neither governed nor read is hidden and refused",
+          "isRepeated": true
+        },
+        {
+          "type": "named",
+          "name": "--upstream",
+          "description": "The MCP server to govern, by its streamable-HTTP endpoint; or end the arguments with -- and the command that starts it"
+        }
+      ],
+      "environmentVariables": [
+        {
+          "name": "DECIONIS_API_KEY",
+          "description": "The Decionis workspace key; without one, a local demo authority decides with a synthetic policy",
+          "isSecret": true
+        },
+        {
+          "name": "DECIONIS_TENANT_ID",
+          "description": "The Decionis organization the key belongs to"
+        }
+      ]
+    }
+  ]
+}

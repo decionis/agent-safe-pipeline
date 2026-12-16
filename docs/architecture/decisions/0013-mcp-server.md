@@ -221,6 +221,31 @@ keeps to the page except where these notes say, and the page says the same:
 - **OAuth for hosted MCP clients** stays a later step with its own ADR; the tenant key is the
   hosted caller's credential.
 
+### Step 5, as built (2026-12-16)
+
+The entry is on `master`; the registry lists it from the first release that carries
+`agentsafe mcp`:
+
+- **The entry.** `packages/agentsafe/server.json`, schema `2025-12-11`, names
+  `com.decionis/agentsafe` and the npm package `@decionis/agentsafe` at the runtime's version,
+  stdio, started as `npx @decionis/agentsafe mcp` with `--mode` and `--profile` required,
+  `--read` repeated, `--upstream` optional (or `-- <command>`), and `DECIONIS_API_KEY` as an
+  optional secret: without one, the demo authority decides. The runtime's `package.json` carries
+  `mcpName: com.decionis/agentsafe`, which is how the registry ties the npm package to the entry.
+  An automation test holds the entry's versions to the runtime's, so a release that bumps one
+  without the other fails, and holds every flag it lists to one `agentsafe mcp` reads.
+- **Published by the release.** After the runtime is published to npm, the release job installs
+  `mcp-publisher` at a pinned version, checked against its published SHA-256, waits until npm
+  shows the version naming the entry, validates, logs in and publishes, then waits for the
+  registry to list the version. A prerelease is not listed. It runs only with
+  `MCP_REGISTRY_PUBLISH_ENABLED` set beside `NPM_PUBLISH_RUNTIME_ENABLED`.
+- **The namespace is proven over HTTPS, not DNS.** Decionis already publishes `com.decionis/mcp`
+  and `com.decionis/commerce-gate` with `login http`: `decionis.com` serves the Ed25519 key at
+  `/.well-known/mcp-registry-auth`. This entry uses the same key, from the secret of the same
+  name (`MCP_PRIVATE_KEY`), passed in the environment rather than on the command line.
+- **The listings** (directories that take a pull request or a form) follow the first listed
+  release; several read the official registry and need nothing.
+
 ## Consequences
 
 - A developer governs an MCP server they did not write by changing one entry in the agent's MCP

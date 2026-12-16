@@ -337,9 +337,13 @@ output beside its `INTERCEPTED` lines, and the evidence is on its chain.
 
 ## Listing
 
-`agentsafe mcp` is an MCP server, and is listed as one: the official MCP registry under
-`com.decionis/agentsafe` (the namespace `@decionis/mcp` already proves), as the npm package with
-the stdio transport. The hosted form is listed where a listing can name a per-tenant address.
+`agentsafe mcp` is an MCP server, and is listed as one: the official MCP Registry under
+`com.decionis/agentsafe`, as the npm package `@decionis/agentsafe` with the stdio transport.
+[`packages/agentsafe/server.json`](../../packages/agentsafe/server.json) is the entry: it starts
+`npx @decionis/agentsafe mcp`, asks for `--mode` (shadow by default) and `--profile`, and offers
+`--read`, `--upstream` and the Decionis key. The package names the entry in its `mcpName`, which
+is how the registry admits it, and each release publishes the entry at the runtime's version once
+the package is on npm. The hosted form is listed where a listing can name a per-tenant address.
 `@decionis/mcp` stays the separate server for policy authoring and local evaluation; this one
 governs tools.
 
