@@ -111,32 +111,7 @@ The installed forms are produced by the release workflow from `v0.2.0` on. To pu
 front of agent tool calls or deploy it on premises, see the
 [integration and deployment guide](./docs/gateway/deployment.md) and the
 [deployment strategies](./docs/deployment/gateway-strategies.md) (Docker with TLS ingress,
-Kubernetes, Istio, AWS and Azure network isolation). For a Drupal Commerce store, the gateway
-[holds the Fincra key](./docs/gateway/drupal-commerce.md).
-
-**Govern**, the gate for CI workflows, ships with the same releases as one static binary per
-platform: `brew install govern` from the same tap,
-`curl -fsSL https://raw.githubusercontent.com/decionis/agent-safe-pipeline/master/govern/install.sh | sh`,
-or `go install github.com/decionis/agent-safe-pipeline/govern/v2/cmd/govern@v2.1.1`. See
-[its README](./govern/README.md#install).
-
-## What is free, and what Decionis adds
-
-|                    | AgentSafe (this repository, Apache-2.0)                                                                                | Decionis (hosted)                                                                                      |
-| ------------------ | ---------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------ |
-| Job                | Capture the exact intent, enforce the verdict, claim the grant, forward once, record evidence                          | Evaluate policy, issue and consume grants, sign Decision Dossiers, verify human approval with Presence |
-| Without an account | Everything here: the local demo authority, shadow mode, the examples, the conformance vectors and the offline verifier | A free provisional workspace: 50 governed decisions a month, shadow only, no signup, email or card     |
-| What it can prove  | That nothing ran without a decision and a consumed grant                                                               | What was decided and why, to someone else, offline, against published keys                             |
-
-The local path is not a trial and nothing here stops working without Decionis. The library checks
-no plan, key or entitlement. The seam is two exported interfaces, `DecisionAuthority` and
-`AuthorizationVerifier`, plus a published OpenAPI contract. [`OPEN-CORE.md`](./OPEN-CORE.md) states
-the boundary, including the separately licensed edge evaluator, and the commitments that keep it
-stable.
-
-When Decionis answers `ESCALATE`, [Presence](https://presence.decionis.com) verifies that a present
-person approves that exact action on their own device. The signed Presence Record is evidence that
-Decionis re-checks before it issues a grant, never authority on its own.
+Kubernetes, Istio, AWS and Azure network isolation).
 
 ## How it works
 
@@ -232,6 +207,10 @@ one line per tool, and the framework stays yours. The
 [`governTool()` guide](./docs/frameworks/govern-tool.md) has the outcomes and placements; it is on
 master and ships in the next pipeline release after 0.6.1.
 
+A Python agent, or one in any other language, sends its writes through `agentsafe proxy` over
+HTTP; [Python agents](./docs/frameworks/python.md) shows it with the standard library only. An MCP
+server you write governs its own tools with [`McpGuard`](./docs/authority/mcp-interception.md).
+
 The executor accepts a captured intent and a decision, never an arbitrary callback from the agent.
 A sealed `ActionRegistry` maps action names to trusted handlers and validates parameters before it
 consumes a single-use grant. The demos use a fixture authority that refuses to run under
@@ -284,6 +263,20 @@ carry a `User-Agent` with the package name and version (and, from the examples, 
 it is not decision input. To go back, delete the key. The environment variables are in the
 [pipeline README](./packages/pipeline/README.md#one-variable-a-key-issued-in-the-run).
 
+## What is free, and what Decionis adds
+
+|                    | AgentSafe (this repository, Apache-2.0)                                                                                | Decionis (hosted)                                                                                      |
+| ------------------ | ---------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------ |
+| Job                | Capture the exact intent, enforce the verdict, claim the grant, forward once, record evidence                          | Evaluate policy, issue and consume grants, sign Decision Dossiers, verify human approval with Presence |
+| Without an account | Everything here: the local demo authority, shadow mode, the examples, the conformance vectors and the offline verifier | A free provisional workspace: 50 governed decisions a month, shadow only, no signup, email or card     |
+| What it can prove  | That nothing ran without a decision and a consumed grant                                                               | What was decided and why, to someone else, offline, against published keys                             |
+
+The local path is not a trial and nothing here stops working without Decionis. The library checks
+no plan, key or entitlement. The seam is two exported interfaces, `DecisionAuthority` and
+`AuthorizationVerifier`, plus a published OpenAPI contract. [`OPEN-CORE.md`](./OPEN-CORE.md) states
+the boundary, including the separately licensed edge evaluator, and the commitments that keep it
+stable.
+
 ## Evidence
 
 Five records are easy to blur: the captured intent, the verified human approval, the execution
@@ -291,23 +284,8 @@ grant, the Decision Dossier and the outcome. Only the grant authorizes anything,
 dossier identifier is an audit reference, never an execution credential; see
 [`docs/decision-dossiers.md`](./docs/decision-dossiers.md).
 
-### What each record establishes
-
-| Record or state                                           | What it establishes                                                                                                                                                                                                                                                                                                                                                                                                                             | What it does not establish                                                                                                                                                                                                                              |
-| --------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Captured intent (`IntentCapture`, `intentHash`)           | The exact action, target, and parameters the agent proposed, bound to trusted tenant, actor, and downstream context, hashed and expiring                                                                                                                                                                                                                                                                                                        | That the agent's facts, identities, or amounts are true; that anything may execute                                                                                                                                                                      |
-| Verified human approval (Presence `receiptDossierId`)     | A named person approved that exact intent hash under the assurance the receipt records                                                                                                                                                                                                                                                                                                                                                          | Permission to execute: Decionis re-evaluates policy with the receipt, and only that evaluation can issue a grant                                                                                                                                        |
-| Execution grant (`authorization` on an `ALLOW`)           | Permission for one attempt at one intent, claimed once through the `AuthorizationVerifier` immediately before the handler runs                                                                                                                                                                                                                                                                                                                  | Anything after expiry, for another intent hash, or on a second presentation; a dossier identifier, an invitation link, or an earlier `ALLOW` is not a substitute                                                                                        |
-| Decision Dossier (`decisionId`, `dossierId`)              | The record of why Decionis allowed, escalated, or blocked: policy snapshot, inputs, evidence, and grant metadata                                                                                                                                                                                                                                                                                                                                | An execution credential; proof that the underlying business judgement was right                                                                                                                                                                         |
-| Single claim, `COMPLETED`                                 | The grant was consumed once and the trusted handler returned a provider result                                                                                                                                                                                                                                                                                                                                                                  | An exactly-once downstream business effect or independent confirmation of settlement; whether an observation counts as `CONFIRMED` is the authority's judgement, not this package's                                                                     |
-| `UNKNOWN_AFTER_DISPATCH`, finalized `INDETERMINATE`       | Dispatch began and completion could not be proved                                                                                                                                                                                                                                                                                                                                                                                               | Permission to repeat the side effect: reconcile through provider idempotency and read-only lookup, never by a second dispatch                                                                                                                           |
-| `DEFINITELY_NOT_EXECUTED`, finalized `FAILED`             | Dispatch began, the provider refused it deterministically, and nothing was effected                                                                                                                                                                                                                                                                                                                                                             | Permission to try again: the refusal was about this attempt, and another needs a fresh decision and a fresh grant                                                                                                                                       |
-| Gateway read-back (`EFFECT_OBSERVED`, report `effect`)    | For a write whose API profile names its `effect`: what the target's own read stated after the upstream's `2xx`, against what the grant committed to; `CONFIRMED`, or `EFFECT_MISMATCH`, which the authority turns into a breach                                                                                                                                                                                                                 | That the platform's other records, or the business, agree; `CONFIRMED` at the authority needs an observer on its allowlist; any write the profile names no effect for holds only the upstream's acknowledgement (`PENDING`)                             |
-| Refusal observation (`REFUSAL_OBSERVATION`)               | The target's version read before the decision and again after the refusal: `UNCHANGED` means no write landed on that one resource in that window, by any route                                                                                                                                                                                                                                                                                  | Anything about another resource, another time, or a route a later write might take; a write the profile names no read for is not observed                                                                                                               |
-| Shadow observation (`ShadowPipeline`, `mode: "SHADOW"`)   | What Decionis would have decided about an action that already ran: a verdict and a dossier, no grant                                                                                                                                                                                                                                                                                                                                            | Enforcement, a grant, or a no-write test environment; the production write happened as before                                                                                                                                                           |
-| Library boundary (this package)                           | Intent capture, the gate, verification, and claim-before-handler dispatch inside the trusted integration                                                                                                                                                                                                                                                                                                                                        | Host isolation, IAM, network egress, credential storage, or incident response                                                                                                                                                                           |
-| Trusted executor (`createTrustedExecutor`)                | What one process verifies about itself and enforces at its own door: the host posture `HostPosture` can observe, caller principals with roles and their own credentials, egress sealed to the origins `EgressPolicy` was configured with, a durable attempt journal reconciled by `StartupReconciler`, the ceilings in `HardLimits`, BEAP-vocabulary effect evidence, `HaltSwitch`, and hash-chained evidence with an offline-verifiable export | Node or kernel isolation, a CNI actually enforcing the NetworkPolicies the kit declares, an HSM or KMS, the authority's policy, or a bank's core correctness                                                                                            |
-| Executor evidence bundle (`agent-safe.evidence-bundle/1`) | What one executor process can say about an incident: both hash-chained streams as it still held them, the open attempts, the posture by check, the chain heads, a configuration digest, and every file's own digest                                                                                                                                                                                                                             | Origin, unless a signature over the manifest verifies against a key the reader brought; completeness, since it carries a bounded window and says how many lines it dropped; and it holds no parameter, no provider body, no secret and no digest of one |
+[What each record establishes, and what it does not](./docs/evidence-records.md) sets the five
+side by side.
 
 ### Verify Decision Dossiers
 
@@ -342,69 +320,70 @@ agentsafe verify intent conformance/vectors conformance/agent-safe-intent-v1.jso
 [`decionis/php-client`](https://packagist.org/packages/decionis/php-client) (PHP 8.1 or later,
 Apache-2.0) reproduces the canonical bytes and hash of every vector; Decionis for Drupal uses it.
 
-## Production invariants
-
-```text
-request → normalize intent → enforce-and-bind → ALLOW | BLOCK | ESCALATE
-
-ALLOW    → claim-token → forward the exact authorized action, once → capture effect → finalize-token
-           COMMITTED | FAILED | INDETERMINATE
-BLOCK    → nothing is forwarded
-ESCALATE → nothing is forwarded → Presence, or a managed ceremony Decionis runs → signed approval
-           evidence → Decionis reauthorization → a new grant → claim → execute once → finalize
-```
-
-1. Agent input contains only the proposed action, target, and parameters. Tenant, actor, downstream target, and credentials come from trusted runtime configuration.
-2. The exact canonical intent is hashed and expires quickly.
-3. Decionis independently decides. Network errors, malformed responses, missing grants, or binding mismatches fail closed.
-4. Presence proves a human approved that exact intent; Presence never directly authorizes execution. Decionis verifies the receipt and re-evaluates policy.
-5. The grant is bound to the intent, decision, audience, and expiry and is claimed atomically before the handler runs; the attempt outcome is finalized with the authority afterwards as evidence, never as authority.
-6. Downstream credentials exist only behind the trusted executor.
-7. Every decision is evidence-bearing. An ALLOW whose response lacks a dossier identifier or grant is refused as non-executable, and an executed result retains its consumed `{decisionId, dossierId, grantId}` binding. A dossier identifier is never an execution credential.
-
-An `ESCALATE` is never turned into an `ALLOW` locally. The protocol pages under
-[`docs/authority`](./docs/authority/execution-binding.md) cover
-[ExecutionBinding](./docs/authority/execution-binding.md),
-[claim and finalize](./docs/authority/claim-finalize.md), [Presence](./docs/authority/presence.md),
-[evidence](./docs/authority/evidence.md) and [SCITT statement profiles](./docs/authority/scitt.md).
-The [Verifying Provider Profile](./docs/authority/verifying-provider.md) lets a system of record
-refuse what the authority never claimed, with [vectors](./conformance/provider/README.md) and
-verifiers for [Envoy `ext_authz`](./verifiers/envoy/README.md), [Kong](./verifiers/kong/README.md),
-[Spring and Apigee](./verifiers/spring/README.md), [Rust tower](./verifiers/rust/README.md) and
-[ASP.NET Core](./verifiers/dotnet/README.md). Read [`docs/trust-boundary.md`](./docs/trust-boundary.md)
-before integrating a real downstream API.
-
 ## Examples
 
+### Start here
+
 - [`examples/basic-agent`](./examples/basic-agent): the smallest `BLOCK` flow.
+- [`examples/govern-tool-demo`](./examples/govern-tool-demo): one refund tool wrapped with `governTool()` in the Vercel AI SDK, OpenAI Agents SDK and LangChain shapes; `ALLOW` once, `ESCALATE` held, `BLOCK` refused and a changed argument refused, with no framework package.
+- [`examples/python`](./examples/python): a Python agent's tools, standard library only, sending their writes through `agentsafe proxy` and reading `ALLOW`, `ESCALATE`, `BLOCK` and an unreachable authority as tool results ([Python agents](./docs/frameworks/python.md)).
+- [`examples/mcp-tool-gate`](./examples/mcp-tool-gate): a real stdio MCP server with a governed tool.
+- [`examples/trusted-executor`](./examples/trusted-executor): `@decionis/agentsafe` over real HTTP, and the template an adopter starts from.
+
+### What it refuses
+
+- [`examples/golden-adversarial-demo`](./examples/golden-adversarial-demo): one golden path, eight attacks, zero unauthorized executions.
+- [`examples/infra-scale-demo`](./examples/infra-scale-demo): the Compromised Principal Test; seven attacks with a valid identity and credential, zero unauthorized effects.
+- [`examples/changed-conditions-demo`](./examples/changed-conditions-demo): the Changed Conditions Test; twenty-four attempts refused, sixteen legitimate counterparts completed exactly once.
+- [`examples/whisper-boundary-demo`](./examples/whisper-boundary-demo): a shopping agent steered by merchant text, a cart changed after signing, a lost delegation principal; six attacks, zero unauthorized effects.
+- [`examples/crm-outreach-demo`](./examples/crm-outreach-demo): a sales-development agent's CRM updates and outbound messages; six attacks, zero unauthorized effects.
+
+### By domain
+
 - [`examples/shopify-refund-agent`](./examples/shopify-refund-agent): amount-based `ALLOW`, `ESCALATE` and `BLOCK`.
 - [`examples/github-deploy-agent`](./examples/github-deploy-agent): environment and force-push controls.
 - [`examples/procurement-agent`](./examples/procurement-agent): an in-budget software request held while existing tools still have capacity.
-- [`examples/mcp-tool-gate`](./examples/mcp-tool-gate): a real stdio MCP server with a governed tool.
-- [`examples/govern-tool-demo`](./examples/govern-tool-demo): one refund tool wrapped with `governTool()` in the Vercel AI SDK, OpenAI Agents SDK and LangChain shapes; `ALLOW` once, `ESCALATE` held, `BLOCK` refused and a changed argument refused, with no framework package.
-- [`examples/python`](./examples/python): a Python agent's tools, standard library only, sending their writes through `agentsafe proxy` and reading `ALLOW`, `ESCALATE`, `BLOCK` and an unreachable authority as tool results ([Python agents](./docs/frameworks/python.md)).
-- [`examples/golden-adversarial-demo`](./examples/golden-adversarial-demo): one golden path, eight attacks, zero unauthorized executions.
-- [`examples/whisper-boundary-demo`](./examples/whisper-boundary-demo): a shopping agent steered by merchant text, a cart changed after signing, a lost delegation principal; six attacks, zero unauthorized effects.
-- [`examples/crm-outreach-demo`](./examples/crm-outreach-demo): a sales-development agent's CRM updates and outbound messages; six attacks, zero unauthorized effects.
-- [`examples/infra-scale-demo`](./examples/infra-scale-demo): the Compromised Principal Test; seven attacks with a valid identity and credential, zero unauthorized effects.
-- [`examples/changed-conditions-demo`](./examples/changed-conditions-demo): the Changed Conditions Test; twenty-four attempts refused, sixteen legitimate counterparts completed exactly once.
 - [`examples/staged-change-demo`](./examples/staged-change-demo): one production change as a governed plan of drain, deploy and re-enable, each step granted on its own.
 - [`examples/acceptance-demo`](./examples/acceptance-demo): `agentsafe accept` and `verify acceptance` against a gateway on loopback ([accept a deployment](./docs/deployment/acceptance.md)).
+
+### Human approval
+
 - [`examples/local-escalation`](./examples/local-escalation): both Presence modes against loopback doubles, no credentials.
 - [`examples/presence-live-approval`](./examples/presence-live-approval): a Presence-bound enforcement with a real FIDO2 ceremony; needs real credentials.
 - [`examples/presence-managed-approval`](./examples/presence-managed-approval): Decionis-managed Presence with no Presence credential in the executor.
-- [`examples/trusted-executor`](./examples/trusted-executor): `@decionis/agentsafe` over real HTTP, and the template an adopter starts from.
 
 ## Specifications and research
 
 - [Agent-Safe Intent v1](./spec/intent/v1/README.md) (`agent-safe.intent/1`): the binding, its canonical form and hash, a generated JSON Schema, and [framework coverage](./spec/intent/v1/frameworks.md) for OpenAI, the Vercel AI SDK and LangChain.
 - [The Compromised Principal Test v1](./spec/compromised-principal/v1/README.md) (`compromised-principal-test/1`): a valid principal with a valid credential to a permitted API proposes what nobody authorized; eight cases any boundary can run, read at the target, and what a result must state. Vendor-neutral; AgentSafe is one implementation that passes it.
 - [Decision Dossier v1](./spec/dossier/v1): the signed dossier format, written so anyone can build their own checker, with vectors in [`conformance/dossier/`](./conformance/dossier/).
-- [Banking Execution Authority Profile (BEAP)](https://banking.decionis.com) v1.0, mirrored under [`profiles/beap`](./profiles/beap/v1.0). It names `@decionis/agentsafe` as the reference Trusted Executor; [docs/beap-conformance.md](./docs/beap-conformance.md) lists the executor-side subset implemented here. The authority-side half (policy, grants, dossiers) is not in this repository.
 - Jejelowo, Festus. "The Execution Verifiability Gap: Why Model Governance Cannot Authorize Consequential Actions." Decionis Research, version 1.0, 21 August 2026. [Article](https://decionis.com/research/execution-verifiability-gap) · [PDF](https://decionis.com/research/execution-verifiability-gap-v1.0.pdf).
 
-Agent-Safe Intent, the Compromised Principal Test and BEAP are published by Decionis, not
-standards approved by any body.
+Agent-Safe Intent and the Compromised Principal Test are published by Decionis, not standards
+approved by any body.
+
+## Also in this repository
+
+The rest of this page is about governing your own agents' writes. The repository also carries:
+
+- **Govern**, the gate for CI workflows (GitHub Actions, GitLab CI, Jenkins), one static binary per
+  platform from the same releases ([its README](./govern/README.md#install)).
+- **The `decionis` command-line tool**, distributed from here; its source is not
+  ([install it](./docs/install/decionis-cli.md)).
+- **Presence**, for `ESCALATE`: [Presence](https://presence.decionis.com) verifies that a present
+  person approves that exact action on their own device. The signed Presence Record is evidence
+  that Decionis re-checks before it issues a grant, never authority on its own
+  ([Presence](./docs/authority/presence.md)).
+- **Banking**: the [Banking Execution Authority Profile (BEAP)](https://banking.decionis.com) v1.0,
+  mirrored under [`profiles/beap`](./profiles/beap/v1.0), names `@decionis/agentsafe` as the
+  reference Trusted Executor; [docs/beap-conformance.md](./docs/beap-conformance.md) lists the
+  executor-side subset implemented here. The authority-side half is not in this repository.
+- **Commerce**: released-source indexes for the Commerce Gate MCP client and its Claude Desktop
+  wrapper under [`packages/mcp`](./packages/mcp), and a gateway that
+  [holds the Fincra key](./docs/gateway/drupal-commerce.md) for a Drupal Commerce store.
+- **[Production invariants](./docs/production-invariants.md)**: the protocol the runtime keeps,
+  step by step, with the provider-side [verifiers](./verifiers) for Envoy, Kong, Spring and Apigee,
+  Rust and ASP.NET Core.
 
 ## Repository map
 
@@ -423,16 +402,6 @@ commerce, banking, proof of human, autonomous workflows, infrastructure), and th
 [glossary](./docs/glossary.md) explains each term in a sentence or two and links the page that
 defines it. Reviewing? [EVALUATION-PATH.md](./EVALUATION-PATH.md) says what to run in what order
 and what each piece of evidence establishes.
-
-## The Decionis CLI
-
-This repository is also the public distribution home of the `decionis` command-line tool. The CLI
-is not part of this repository's Apache-2.0 source; `Formula/` and `apps/` hold metadata only.
-
-- **npm**: `npm install -g decionis`
-- **Homebrew**: `brew tap decionis/agent-safe https://github.com/decionis/agent-safe-pipeline`, then `brew install decionis`
-- **Decionis app install**: `app install decionis` reads [`apps/decionis.json`](./apps/decionis.json)
-- **Windows**: download `decionis-windows-x64-<version>.zip` from a [release](https://github.com/decionis/agent-safe-pipeline/releases) and add `decionis\bin` to `PATH` until the `Decionis.CLI` WinGet manifest is accepted
 
 ## Status
 
@@ -473,8 +442,9 @@ contracts.
 ## Contributing, support and license
 
 [`CONTRIBUTING.md`](./CONTRIBUTING.md) is how a change lands: `pnpm verify` before a pull request,
-the coding, security and discovery rules, and signed-off commits. Questions and bug reports go to
-[GitHub issues](https://github.com/decionis/agent-safe-pipeline/issues). Report suspected
+the coding, security and discovery rules, and signed-off commits. Questions go to
+[Discussions](https://github.com/decionis/agent-safe-pipeline/discussions) and bug reports to
+[issues](https://github.com/decionis/agent-safe-pipeline/issues). Report suspected
 vulnerabilities through [GitHub's private advisory form](https://github.com/decionis/agent-safe-pipeline/security/advisories/new),
 not a public issue. [docs/reference/telemetry.md](./docs/reference/telemetry.md) says exactly what
 the runtime records and what it never sends.
