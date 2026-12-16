@@ -347,6 +347,21 @@ is how the registry admits it.
 entry exactly as a release tag has it, once npm carries that runtime version: each release calls
 it, and a maintainer can run it by hand with a tag (for example `v0.7.1`) to list a release that
 is already out. A version the registry already lists is left alone. The hosted form is listed where a listing can name a per-tenant address.
+
+`agentsafe mcp` has no tools of its own, so a directory that starts a server to read its tools
+(Glama does) runs it in front of the synthetic billing server in
+[`examples/mcp-tool-gate`](../../examples/mcp-tool-gate), in shadow with the local demo authority:
+no key and no network. From a checkout, after `pnpm install` and a build of the runtime and the
+example:
+
+```bash
+node packages/agentsafe/dist/Cli.js mcp --mode SHADOW \
+  --profile examples/mcp-tool-gate/billing.mcp.json --read get_payment \
+  -- node examples/mcp-tool-gate/dist/Upstream.js
+```
+
+It lists `refund_payment` (governed) and `get_payment` (a read), and hides `close_account`, which the
+profile does not name.
 `@decionis/mcp` stays the separate server for policy authoring and local evaluation; this one
 governs tools.
 

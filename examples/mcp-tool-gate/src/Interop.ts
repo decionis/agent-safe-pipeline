@@ -26,30 +26,8 @@ import { LOOPBACK_ORIGIN, startHttpBilling } from "./UpstreamHttp.js";
 const cli = fileURLToPath(new URL("../../../packages/agentsafe/dist/Cli.js", import.meta.url));
 const upstream = fileURLToPath(new URL("./Upstream.js", import.meta.url));
 const work = mkdtempSync(join(tmpdir(), "agentsafe-mcp-interop-"));
-const profile = join(work, "billing.mcp.json");
-writeFileSync(
-  profile,
-  JSON.stringify({
-    profile: "agent-safe.profile.mcp/1",
-    id: "billing/mcp/v1",
-    title: "Synthetic billing MCP server",
-    system: "billing.example",
-    tools: [
-      {
-        tool: "refund_payment",
-        action: "payment.refund",
-        operation: "payments.refund",
-        summary: "Refund part or all of a payment.",
-        target: "billing:payment:{paymentId}",
-        consequential: ["paymentId", "amountMinor"],
-        arguments: {
-          paymentId: { type: "string", required: true, maxLength: 64 },
-          amountMinor: { type: "integer", required: true },
-        },
-      },
-    ],
-  }),
-);
+// The same profile a directory's inspection starts `agentsafe mcp` with (docs/authority/mcp-server.md).
+const profile = fileURLToPath(new URL("../billing.mcp.json", import.meta.url));
 
 let failures = 0;
 function check(name: string, ok: boolean, detail: unknown): void {
