@@ -222,6 +222,12 @@ const decision = await gate.evaluate(captured);
 const result = await executor.run(captured, decision);
 ```
 
+If your agent already runs on the Vercel AI SDK, the OpenAI Agents SDK or LangChain, wrap each
+consequential tool in `governTool()` from the `/vercel`, `/openai` or `/langchain` subpath instead:
+one line per tool, and the framework stays yours. The
+[`governTool()` guide](./docs/frameworks/govern-tool.md) has the outcomes and placements; it is on
+master and ships in the next pipeline release after 0.6.1.
+
 The executor accepts a captured intent and a decision, never an arbitrary callback from the agent.
 A sealed `ActionRegistry` maps action names to trusted handlers and validates parameters before it
 consumes a single-use grant. The demos use a fixture authority that refuses to run under
@@ -372,6 +378,7 @@ before integrating a real downstream API.
 - [`examples/procurement-agent`](./examples/procurement-agent): an in-budget software request held while existing tools still have capacity.
 - [`examples/mcp-tool-gate`](./examples/mcp-tool-gate): a real stdio MCP server with a governed tool.
 - [`examples/govern-tool-demo`](./examples/govern-tool-demo): one refund tool wrapped with `governTool()` in the Vercel AI SDK, OpenAI Agents SDK and LangChain shapes; `ALLOW` once, `ESCALATE` held, `BLOCK` refused and a changed argument refused, with no framework package.
+- [`examples/python`](./examples/python): a Python agent's tools, standard library only, sending their writes through `agentsafe proxy` and reading `ALLOW`, `ESCALATE`, `BLOCK` and an unreachable authority as tool results ([Python agents](./docs/frameworks/python.md)).
 - [`examples/golden-adversarial-demo`](./examples/golden-adversarial-demo): one golden path, eight attacks, zero unauthorized executions.
 - [`examples/whisper-boundary-demo`](./examples/whisper-boundary-demo): a shopping agent steered by merchant text, a cart changed after signing, a lost delegation principal; six attacks, zero unauthorized effects.
 - [`examples/crm-outreach-demo`](./examples/crm-outreach-demo): a sales-development agent's CRM updates and outbound messages; six attacks, zero unauthorized effects.
@@ -407,9 +414,11 @@ standards approved by any body.
 - [`ARCHITECTURE.md`](./ARCHITECTURE.md), [`THREAT-MODEL.md`](./THREAT-MODEL.md), [`SECURITY-EVIDENCE.md`](./SECURITY-EVIDENCE.md): trust boundary, abuse analysis and the control-to-evidence map with published gaps.
 - [`FIXTURE-PROVENANCE.md`](./FIXTURE-PROVENANCE.md), [`DEPENDENCY-LICENSES.md`](./DEPENDENCY-LICENSES.md), [`PUBLICATION-SIGNOFFS.md`](./PUBLICATION-SIGNOFFS.md): fixtures, licenses and the human decisions automation cannot make.
 
-New here? [ONBOARDING.md](./ONBOARDING.md) walks the adopter's path for five families (AI agent,
-commerce, banking, proof of human, autonomous workflows). Reviewing? [EVALUATION-PATH.md](./EVALUATION-PATH.md)
-says what to run in what order and what each piece of evidence establishes.
+New here? [ONBOARDING.md](./ONBOARDING.md) walks the adopter's path for six families (AI agent,
+commerce, banking, proof of human, autonomous workflows, infrastructure), and the
+[glossary](./docs/glossary.md) explains each term in a sentence or two and links the page that
+defines it. Reviewing? [EVALUATION-PATH.md](./EVALUATION-PATH.md) says what to run in what order
+and what each piece of evidence establishes.
 
 ## The Decionis CLI
 

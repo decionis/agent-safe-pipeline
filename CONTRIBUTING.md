@@ -32,6 +32,50 @@ Commerce Gate runtime retains its Apache-2.0 license and its historical Claude D
 retains its MIT license; their [public source indexes](./packages/mcp/README.md) preserve
 that history. Ongoing Commerce MCP contributions belong to Commerce.
 
+## Questions
+
+Ask questions in [GitHub Discussions](https://github.com/decionis/agent-safe-pipeline/discussions):
+how to adopt AgentSafe, whether it fits a workflow, what a term or a verdict means. Open an issue
+for a defect, a reproducible problem or a documentation gap; a question that turns out to be a
+defect moves to an issue. Report a suspected vulnerability privately, as [SECURITY.md](./SECURITY.md)
+describes, never in a discussion or an issue. [SUPPORT.md](./SUPPORT.md) lists where everything else
+goes.
+
+## Acknowledgement within 48 hours
+
+Every issue, discussion and pull request opened by someone outside the maintainers is acknowledged
+within 48 hours: a maintainer thanks the author and either reviews it or gives a date by which it
+will be reviewed, and keeps that date or says why it moved. The 48 hours is a commitment to answer,
+not to accept; a contribution may still be declined, with the reason. Vulnerability reports follow
+the targets in [SECURITY.md](./SECURITY.md) instead.
+
+## Documentation-only changes
+
+A change that touches only Markdown, and no code, test, fixture, specification or workflow, takes a
+lighter path. Before opening the pull request, run the three checks that can fail on prose:
+
+```bash
+pnpm exec prettier --check <the files you changed>
+pnpm lint:markdown
+pnpm discovery --check-links
+```
+
+The pre-commit hook still runs on commit. The test suites, type checks, the build and the mutation
+gate can be left to CI, which runs them on every pull request; a documentation change does not
+need `pnpm verify` or `pnpm mutation` locally. Two things still apply to prose: a claim that an
+endpoint, a package or a release is live must be verified before it is written, and an example
+uses synthetic identifiers and reserved domains only. Commits are signed off like any other.
+
+## Good first issues
+
+The [`good first issue`](https://github.com/decionis/agent-safe-pipeline/labels/good%20first%20issue)
+label marks an issue a maintainer has scoped for someone new to the repository: it names the files
+to change and what a finished change looks like, it needs no access to the hosted Decionis service,
+and it does not change the trust boundary (intent capture, the gate, grant verification or the
+claim). Comment on the issue to take it, so two people do not do the same work; a maintainer
+assigns it and answers questions in the issue. An issue that turns out to be larger than scoped
+loses the label and says why.
+
 ## DCO sign-off and review
 
 Human contributions use the [Developer Certificate of Origin](https://developercertificate.org/).

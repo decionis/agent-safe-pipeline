@@ -1,0 +1,113 @@
+# Glossary
+
+The words a newcomer meets in the README, the quickstart, ONBOARDING and the CLI's own output, in
+plain terms. Each entry links the page that defines it; when the two disagree, the linked page is
+right and this one is the bug.
+
+**`ALLOW`, `ESCALATE`, `BLOCK`.** The three verdicts. `ALLOW` means Decionis issued an execution
+grant; `ESCALATE` means a person must decide, and the action waits; `BLOCK` means nothing runs.
+([Concepts](./concepts.md))
+
+**`AUTHORITY_UNAVAILABLE`.** Decionis could not be asked. It is not a verdict: the gateway answers
+`503` with `Retry-After`, and what it forwards then is its [failure policy](./gateway/failure-policy.md).
+([README](../README.md#how-it-works))
+
+**BEAP (Banking Execution Authority Profile).** The banking profile, v1.0, that names
+`@decionis/agentsafe` the reference Trusted Executor, the process a bank deploys at the execution
+boundary. This repository implements the executor-side subset and claims no conformance level.
+([BEAP: what the executor implements](./beap-conformance.md))
+
+**Changed Conditions Test.** The test that an honest agent's authorized work is refused when the
+world changed between the decision and the commit: a new configuration, a withdrawn approval, a
+policy release. ([The Changed Conditions Test](./changed-conditions-test.md))
+
+**Claim and finalize.** An `ALLOW` is not permission; a claimed grant is. The executor claims the
+single-use grant immediately before the action runs, then reports what happened (`COMMITTED`,
+`FAILED` or `INDETERMINATE`) to Decionis as evidence. ([Claim and finalize](./authority/claim-finalize.md))
+
+**Compromised Principal Test.** The test that a valid identity with a valid credential, calling an
+API it may call, still cannot commit an action nobody authorized. It is a vendor-neutral
+specification any boundary can run. ([The Compromised Principal Test v1](../spec/compromised-principal/v1/README.md),
+[running it with AgentSafe](./compromised-principal-test.md))
+
+**Decision Dossier.** The record of why Decionis allowed, escalated or blocked an intent: the
+policy, the inputs and the grant's metadata, signed so anyone can check it against published keys.
+It is evidence, never an execution credential. ([Decision Dossiers](./decision-dossiers.md))
+
+**Decionis.** The hosted service that decides. AgentSafe decides nothing itself: it asks Decionis
+and does what the decision says. ([README](../README.md))
+
+**Direction Contract.** The signed agreement between a person, an agent and live policy under which
+Decionis decides for an organization. ([README](../README.md#how-it-works))
+
+**Edge evaluator.** Deciding inside your own deployment against a policy bundle Decionis signed,
+instead of asking Decionis about every intent. ([The edge evaluator](./edge-evaluator.md),
+[edge authority](./gateway/edge-authority.md))
+
+**Enforcement.** The mode in which decisions are binding: only an `ALLOW` with a claimed grant
+reaches the target. Compare shadow, below. ([Shadow mode](./shadow-mode.md))
+
+**Enforcement boundary.** Which gateway or executor admitted an effect, as an identity of its own
+that is bound inside the intent hash, so a dossier can say where the action passed.
+([The enforcement boundary](./authority/enforcement-boundary.md))
+
+**Execution intent.** The immutable, short-lived, hashed statement of exactly what an agent
+proposes, captured together with context only the trusted runtime may supply, such as the
+idempotency key; the agent's proposal cannot carry it. ([Concepts](./concepts.md),
+[execution intent](./execution-intent.md), [Agent-Safe Intent v1](../spec/intent/v1/README.md))
+
+**ExecutionBinding.** What Decionis binds its decision and its grant to: the captured intent, so a
+grant issued for one action cannot be presented for another.
+([ExecutionBinding](./authority/execution-binding.md))
+
+**Fail closed, fail open.** What the gateway does with a
+consequential request when Decionis cannot be asked. Fail closed, the default, forwards nothing;
+fail open forwards it ungoverned and records that it did. A route that releases money always fails
+closed. ([Failure policy](./gateway/failure-policy.md))
+
+**Govern.** The workflow gate: one Decionis verdict in front of a CI step (a deploy, a migration,
+a release), with the command run only on a claimed grant. ([Govern](./govern.md))
+
+**`governTool()`.** The wrapper that puts an agent framework's tool (Vercel AI SDK, OpenAI Agents
+SDK, LangChain) behind the same decision, from inside the agent's code.
+([Govern an agent framework's tool call](./frameworks/govern-tool.md))
+
+**Grant.** A signed, single-use permission bound to one allowed intent. Only a grant authorizes an
+action, and only once. ([Concepts](./concepts.md))
+
+**`HELD`.** The execution state of an `ESCALATE`: the gateway answers `202` with a `resume` path,
+keeps the request until the intent expires and forwards nothing unless a fresh `ALLOW` arrives.
+([Presence](./authority/presence.md))
+
+**`INDETERMINATE`.** Dispatch began and its completion could not be proved (a timeout, a `5xx`, no
+answer). The side effect may have happened, so it is reconciled first, never retried as an ordinary
+failure. ([Execution outcomes](./execution-outcomes.md))
+
+**Local demo authority (`local/demo`).** What the gateway uses when it has no Decionis key: a
+stand-in on loopback with a synthetic policy, labelled `local/demo` on every line and refused in
+production (`NODE_ENV=production`). ([README](../README.md#quickstart),
+[deployment](./gateway/deployment.md))
+
+**Presence.** Decionis's human verification: on an `ESCALATE`, a named person approves that exact
+action on their own device. It never authorizes anything itself; Decionis decides again with its
+evidence. ([Presence](./authority/presence.md), [human approval](./human-approval.md))
+
+**Presence Record.** The signed result of a Presence ceremony: which person completed which
+verification for which exact intent. Evidence that Decionis re-checks, never authority on its own.
+([Presence evidence](./presence-evidence.md))
+
+**Provisional workspace.** A free Decionis workspace minted with no signup, email or card
+(`agentsafe login --provision`): 50 governed decisions a month, shadow only, and every dossier it
+leaves marked `provisional_anonymous`. ([README](../README.md#get-a-signed-decision-dossier))
+
+**Shadow.** The mode in which every action goes through unchanged while Decionis
+records what it would have decided. It cannot stop, delay or change anything, and any grant
+returned is discarded. It is how you see the decisions before they bind. ([Shadow mode](./shadow-mode.md))
+
+**Trusted executor.** The process that holds the downstream credentials and runs an action only on
+a claimed grant: `@decionis/agentsafe` as `agentsafe serve`. The agent never holds those
+credentials. ([Trust boundary](./trust-boundary.md), [deploy](../deploy/README.md))
+
+**Verifying Provider Profile.** The provider's half of the boundary: how a system of record checks
+for itself that a write arrived with a claimed grant, and refuses one that did not.
+([Verifying Provider Profile](./authority/verifying-provider.md))

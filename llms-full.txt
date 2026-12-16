@@ -30,7 +30,8 @@ AgentSafe is the runtime that installs: `@decionis/agentsafe`, one executable, i
 - CLI, configuration, environment and telemetry references: https://github.com/decionis/agent-safe-pipeline/blob/master/docs/reference/cli.md, https://github.com/decionis/agent-safe-pipeline/blob/master/docs/reference/config.md, https://github.com/decionis/agent-safe-pipeline/blob/master/docs/reference/environment.md, https://github.com/decionis/agent-safe-pipeline/blob/master/docs/reference/telemetry.md
 - Distribution discovery and ADR 0001 (what existed, what was reused, why the gateway is a second ingress and not a second implementation): https://github.com/decionis/agent-safe-pipeline/blob/master/docs/architecture/distribution-discovery.md
 - Evaluation path (which artefact, who owns which control, what each piece of evidence establishes): https://github.com/decionis/agent-safe-pipeline/blob/master/EVALUATION-PATH.md
-- Onboarding (the adopter's journey, walked for AI agent, commerce, banking, proof of human, and autonomous workflows): https://github.com/decionis/agent-safe-pipeline/blob/master/ONBOARDING.md
+- Onboarding (the adopter's journey, walked for AI agent, commerce, banking, proof of human, autonomous workflows and infrastructure): https://github.com/decionis/agent-safe-pipeline/blob/master/ONBOARDING.md
+- Glossary (the words a newcomer meets in the README, the quickstart, ONBOARDING and the CLI's output, in plain terms, each linked to the page that defines it): https://github.com/decionis/agent-safe-pipeline/blob/master/docs/glossary.md
 - Contributor guide: https://github.com/decionis/agent-safe-pipeline/blob/master/CONTRIBUTING.md
 - Architecture: https://github.com/decionis/agent-safe-pipeline/blob/master/ARCHITECTURE.md
 - Threat model: https://github.com/decionis/agent-safe-pipeline/blob/master/THREAT-MODEL.md
@@ -63,6 +64,7 @@ AgentSafe is the runtime that installs: `@decionis/agentsafe`, one executable, i
 - Decision Dossiers: https://github.com/decionis/agent-safe-pipeline/blob/master/docs/decision-dossiers.md
 - Open-core boundary: https://github.com/decionis/agent-safe-pipeline/blob/master/OPEN-CORE.md
 - Intent hash conformance vector: https://github.com/decionis/agent-safe-pipeline/blob/master/conformance/agent-safe-intent-v1.json
+- `governTool()` (one wrapper per consequential tool from the `/vercel`, `/openai` and `/langchain` subpaths of `@decionis/agent-safe-pipeline`, on master and released after 0.6.1: the mode is required, a refusal comes back as a tool result with a verdict, `executed` and a retry hint, `inProcess` or `executor` placement; ADR 0012 records the decisions and how the build differs from the design): https://github.com/decionis/agent-safe-pipeline/blob/master/docs/frameworks/govern-tool.md, https://github.com/decionis/agent-safe-pipeline/blob/master/docs/architecture/decisions/0012-govern-tool.md
 - Framework coverage vectors (an OpenAI `function_call` item, a Vercel AI SDK `tool-call` part and a LangChain `ToolCall`, each with the proposal it becomes, the trusted context, the binding, the hash, and a coverage row): https://github.com/decionis/agent-safe-pipeline/blob/master/conformance/frameworks/openai.json, https://github.com/decionis/agent-safe-pipeline/blob/master/conformance/frameworks/vercel.json, https://github.com/decionis/agent-safe-pipeline/blob/master/conformance/frameworks/langchain.json
 - Fixture provenance: https://github.com/decionis/agent-safe-pipeline/blob/master/FIXTURE-PROVENANCE.md
 - Dependency licenses: https://github.com/decionis/agent-safe-pipeline/blob/master/DEPENDENCY-LICENSES.md
@@ -115,6 +117,7 @@ The repository is canonical at https://github.com/decionis/agent-safe-pipeline; 
 - Example: examples/procurement-agent
 - Example: examples/mcp-tool-gate
 - Example: examples/govern-tool-demo
+- Example: examples/python
 - Example: examples/presence-live-approval
 - Example: examples/presence-managed-approval
 

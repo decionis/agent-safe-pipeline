@@ -1,9 +1,10 @@
 # ADR 0012: `governTool()`, one wrapper per agent framework
 
-Status: proposed, 2026-12-15. This is a design ahead of its implementation. Nothing named here is
-exported yet. The [design page](../../frameworks/govern-tool.md) is written first, as the page a
-developer would read; the implementation follows it, and either changes it in the same pull
-request or keeps to it.
+Status: accepted, 2026-12-15. The [design page](../../frameworks/govern-tool.md) was written
+first, as the page a developer would read, and the implementation followed it. It is on master and
+ships in the next release of `@decionis/agent-safe-pipeline` after 0.6.1. Where the build
+differs from the design, [Differences from the design](#differences-from-the-design) says how, and
+the page describes what was built.
 
 ## Problem
 
@@ -119,13 +120,35 @@ null` means the outcome was lost after dispatch, and a second attempt is never m
 - One line per tool changes in the developer's code, and the framework stays theirs.
 - A new framework is a subpath, a conformance vector under `conformance/frameworks/` and a row in
   the coverage matrix, in that order.
-- The subpaths' structural types are checked against the frameworks' current releases in the
-  test suite, and the versions they were read against are stated on the design page. A framework
-  change that breaks them is a correction there.
+- The subpaths' structural types are driven in the test suite by the
+  [framework coverage vectors](../../../conformance/frameworks), and the page states the date the
+  shapes were read. No framework is imported, so no version is pinned; a framework change that
+  breaks a shape is a correction to the vectors and the page.
 - `inProcess` in `ENFORCEMENT` is no stronger than the process it runs in. The design page says so
   where the option is introduced, not only in troubleshooting.
 - Nothing here phones home. A hosted authority sees the intent it is asked about, exactly as it
   does from `IntentCapture` today.
+
+## Differences from the design
+
+The build keeps to decisions 1 to 7, with these differences, all recorded on the design page:
+
+- **The Vercel argument check.** The AI SDK parses the model's input before it calls `execute`,
+  so `/vercel` never sees an argument the schema dropped. The check in decision 3 runs under
+  `/openai` and `/langchain`; under `/vercel` the schema's own strictness stands in for it.
+- **Shadow gaps.** In `SHADOW`, a call that cannot become an intent runs and nothing is recorded,
+  because there is no intent to observe. With the executor placement, observations go to
+  `onObservation` only; the executor keeps its own record.
+- **Mixed modes.** A governor in `SHADOW` in front of an executor in enforcement cannot stop the
+  executor. The answer comes back marked `GOVERNOR_MODE_MISMATCH`, and the page says to run both
+  in the same mode.
+- **More outcomes than the table had.** A provider that refuses after `ALLOW`, an executor answer
+  that was lost and an executor refusal each have their own row, and the reasons gained
+  `AUTHORITY_UNAVAILABLE`, `EXECUTOR_UNAVAILABLE`, `EXECUTOR_RESPONSE_INVALID` and
+  `EXECUTOR_HTTP_<status>`. Construction errors carry a code each.
+- **Decision 8 is deferred.** The target template, the argument check and the digest recheck live
+  under `packages/pipeline/src/tool/`, and `McpGuard` still has its own. Moving `McpGuard` onto them
+  is a change to the runtime package with its own review, not part of this one.
 
 ## What this does not do
 
