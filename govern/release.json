@@ -1,6 +1,12 @@
 {
-  "version": "",
-  "tag": "",
+  "version": "2.2.0",
+  "tag": "v0.7.0",
   "base": "https://github.com/decionis/agent-safe-pipeline/releases/download",
-  "sha256": {}
+  "sha256": {
+    "darwin-arm64": "f42c77f20ec65909d5a6246dd12c734a95948c9a6410312a0777758cbec5dfc2",
+    "darwin-x64": "e16da760adcc2bc3594f4577ee34319fdd9e6256a0c4c5ca335735be305cc191",
+    "linux-arm64": "69feefe912eedddd32d4e2fcfbd27888146d40e2c5b8f331a5789ab6f2f7b308",
+    "linux-x64": "dd6911ce069bebfb030fc02d066310ca7b3f274e07715c55bca0bbcb356f5b93",
+    "windows-x64": "e9fcbf529d805ce9b6c239b0a672aaca4eb1c21b592de75cc05a744ca791e657"
+  }
 }
