@@ -3,3 +3,4 @@ packages:
   - "examples/*"
   - "govern"
   - "tests/integration/contract"
+  - "packaging/cli/runtime"
