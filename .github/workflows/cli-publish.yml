@@ -186,13 +186,23 @@ jobs:
     needs: [prepare, release-windows]
     runs-on: windows-latest
     concurrency: cli-winget-${{ github.ref }}
+    outputs:
+      pull_number: ${{ steps.submit.outputs.pull_number }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
       - name: Verify the public download and submit the three manifests to Microsoft
+        id: submit
         shell: pwsh
         env:
           VERSION: ${{ needs.prepare.outputs.version }}
           WINGET_GITHUB_TOKEN: ${{ secrets.WINGET_GITHUB_TOKEN }}
         run: ./scripts/cli/Submit.ps1 -Version $env:VERSION
+
+  winget-cla:
+    needs: winget
+    if: needs.winget.outputs.pull_number != ''
+    uses: ./.github/workflows/winget-cla.yml
+    with:
+      pull_number: ${{ needs.winget.outputs.pull_number }}

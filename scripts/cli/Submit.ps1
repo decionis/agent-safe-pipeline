@@ -26,11 +26,22 @@ if ($indexed.StatusCode -ne 404) { throw "WinGet catalog returned HTTP $($indexe
 $title = "Decionis.CLI version $Version"
 $env:GH_TOKEN = $env:WINGET_GITHUB_TOKEN
 $login = gh api user --jq .login
-$pulls = gh pr list --repo microsoft/winget-pkgs --author $login --state open --search "Decionis.CLI $Version in:title" --json title,url | ConvertFrom-Json
-foreach ($pull in $pulls) {
-  if ($pull.title -ceq $title) { Write-Output $pull.url; exit 0 }
+function Find-Submission {
+  $pulls = gh pr list --repo microsoft/winget-pkgs --author $login --state open --search "Decionis.CLI $Version in:title" --json title,number | ConvertFrom-Json
+  return ($pulls | Where-Object { $_.title -ceq $title } | Select-Object -First 1).number
 }
-$tool = Join-Path $root 'wingetcreate.exe'
-Invoke-WebRequest 'https://github.com/microsoft/winget-create/releases/download/v1.28.1.0/wingetcreate.exe' -OutFile $tool
-if ((Get-FileHash $tool -Algorithm SHA256).Hash -ne '63D980BA79E97042395BD6EB5992C2DB9E01E9E7A8A22958A95C288F27310413') { throw 'Unexpected WingetCreate executable.' }
-& $tool submit --no-open --prtitle $title --token $env:WINGET_GITHUB_TOKEN "$root/manifests"
+$number = Find-Submission
+if (!$number) {
+  $tool = Join-Path $root 'wingetcreate.exe'
+  Invoke-WebRequest 'https://github.com/microsoft/winget-create/releases/download/v1.28.1.0/wingetcreate.exe' -OutFile $tool
+  if ((Get-FileHash $tool -Algorithm SHA256).Hash -ne '63D980BA79E97042395BD6EB5992C2DB9E01E9E7A8A22958A95C288F27310413') { throw 'Unexpected WingetCreate executable.' }
+  & $tool submit --no-open --prtitle $title --token $env:WINGET_GITHUB_TOKEN "$root/manifests"
+  # GitHub search indexes new PRs asynchronously. Submit only once.
+  for ($attempt = 0; $attempt -lt 12 -and !$number; $attempt++) {
+    Start-Sleep -Seconds 5
+    $number = Find-Submission
+  }
+  if (!$number) { throw 'WinGet submitted the manifests but the PR is not visible in search yet. Use the Microsoft PR number to run the CLA check.' }
+}
+Write-Output "WinGet submission https://github.com/microsoft/winget-pkgs/pull/$number"
+if ($env:GITHUB_OUTPUT) { "pull_number=$number" >> $env:GITHUB_OUTPUT }

@@ -1,0 +1,32 @@
+name: Check WinGet contributor agreement
+run-name: WinGet CLA for microsoft/winget-pkgs#${{ inputs.pull_number }}
+
+on:
+  workflow_call:
+    inputs:
+      pull_number:
+        required: true
+        type: string
+  workflow_dispatch:
+    inputs:
+      pull_number:
+        description: Pull request number in microsoft/winget-pkgs
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Check Microsoft’s CLA decision
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PULL_NUMBER: ${{ inputs.pull_number }}
+        run: node scripts/cli/WinGetCla.mjs "$PULL_NUMBER"
