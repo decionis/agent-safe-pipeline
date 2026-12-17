@@ -13,8 +13,18 @@ exercise this path with a checksum-pinned, already-public CLI fixture.
 
 Once npm serves the exact bytes with provenance, the release bot opens a Homebrew formula PR.
 The WinGet job verifies the public ZIP and submits a version, installer and locale manifest using
-`WINGET_GITHUB_TOKEN`. The formula requires tap review. WinGet publication requires Microsoft's
-acceptance.
+`WINGET_GITHUB_TOKEN`. The formula requires tap review. Microsoft reviews the WinGet submission.
+
+The WinGet submission passes its Microsoft PR number to **Check WinGet contributor agreement**.
+If Microsoft applies `Needs-CLA` or its `license/cla` check asks for action, the job stops and
+links to the PR and the signing instructions. The GitHub user who submitted the PR follows
+the bot’s instructions to sign in an individual capacity or, if authorized, on behalf of their
+company. [Microsoft contributor license agreements](https://opensource.microsoft.com/cla/).
+
+After signing, rerun the failed CLA job. For an existing submission, including one from an older
+release tag, run **Check WinGet contributor agreement** from `master` with the Microsoft PR
+number. This read-only job checks the same PR. It clears when the `Needs-CLA` label is absent
+and Microsoft’s current-head check passes. Microsoft then continues its catalog review.
 
 To retry a single channel, dispatch `cli-publish.yml` against the existing CLI tag with target
 `npm`, `homebrew` or `winget`. Each job checks published assets before taking a release action.
