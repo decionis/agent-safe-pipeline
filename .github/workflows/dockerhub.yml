@@ -199,7 +199,7 @@ jobs:
           OVERVIEW_FILE: packaging/dockerhub/README.md
           # Docker Hub shows this line under the repository's title; it takes
           # at most 100 characters.
-          SHORT_DESCRIPTION: "The execution boundary for AI agents: intent captured, decided by Decionis, forwarded once."
+          SHORT_DESCRIPTION: "Lets AI agents call real APIs and MCP tools within authority you delegate, with a verifiable record."
         shell: bash
         run: |
           set -euo pipefail
