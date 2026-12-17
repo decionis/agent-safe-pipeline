@@ -10,23 +10,23 @@ class Govern < Formula
 
   on_macos do
     on_arm do
-      url "https://github.com/decionis/agent-safe-pipeline/releases/download/v0.7.0/govern-2.2.0-darwin-arm64.tar.gz"
-      sha256 "f42c77f20ec65909d5a6246dd12c734a95948c9a6410312a0777758cbec5dfc2"
+      url "https://github.com/decionis/agent-safe-pipeline/releases/download/v0.7.1/govern-2.2.0-darwin-arm64.tar.gz"
+      sha256 "1815cccea579b75256960b487d36e46819432bcc6c038bdfce53849a7dee916f"
     end
     on_intel do
-      url "https://github.com/decionis/agent-safe-pipeline/releases/download/v0.7.0/govern-2.2.0-darwin-x64.tar.gz"
-      sha256 "e16da760adcc2bc3594f4577ee34319fdd9e6256a0c4c5ca335735be305cc191"
+      url "https://github.com/decionis/agent-safe-pipeline/releases/download/v0.7.1/govern-2.2.0-darwin-x64.tar.gz"
+      sha256 "826369d70364028e1dd823036a3499cf2b61f7eaaa765835cd446cc424801f7d"
     end
   end
 
   on_linux do
     on_arm do
-      url "https://github.com/decionis/agent-safe-pipeline/releases/download/v0.7.0/govern-2.2.0-linux-arm64.tar.gz"
-      sha256 "69feefe912eedddd32d4e2fcfbd27888146d40e2c5b8f331a5789ab6f2f7b308"
+      url "https://github.com/decionis/agent-safe-pipeline/releases/download/v0.7.1/govern-2.2.0-linux-arm64.tar.gz"
+      sha256 "80aca01f5fcbdf5e08edef37065e609259992c7c3200f3a23f6f5df3be99cf2a"
     end
     on_intel do
-      url "https://github.com/decionis/agent-safe-pipeline/releases/download/v0.7.0/govern-2.2.0-linux-x64.tar.gz"
-      sha256 "dd6911ce069bebfb030fc02d066310ca7b3f274e07715c55bca0bbcb356f5b93"
+      url "https://github.com/decionis/agent-safe-pipeline/releases/download/v0.7.1/govern-2.2.0-linux-x64.tar.gz"
+      sha256 "a259485102a66775c07923ee1360ea41b81c759ce9f02985dacbe9742a24a0c4"
     end
   end
 
