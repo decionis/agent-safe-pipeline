@@ -1,0 +1,10 @@
+{
+  "core": "09f801967af89f86c5d72ef3a635bc724f678a9d",
+  "dependencies": {
+    "commander": "12.1.0",
+    "yaml": "2.9.1",
+    "zod": "4.6.7"
+  },
+  "sha256": "81f970e4e31b124a7c535f8caa703347256e11f60d1f2f338a9f3c6fba0bebf9",
+  "version": "0.3.0"
+}
