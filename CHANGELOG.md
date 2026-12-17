@@ -3,6 +3,27 @@
 Releases of `@decionis/agent-safe-pipeline` (the library) and `@decionis/agentsafe` (the runtime).
 Each entry names what an adopter can rely on and what they must do, if anything.
 
+## Library 0.7.2, runtime 0.11.1 — 2026-12-16
+
+AgentSafe 0.11.1 changes how the MCP Registry describes `agentsafe mcp`, and adds a workflow that publishes the registry entry for an existing release. The runtime behaves as in 0.11.0. The signed distribution uses the library release tag `v0.7.2`.
+
+### Runtime: the MCP Registry entry says what the proxy is for
+
+The registry entry `com.decionis/agentsafe` now describes `agentsafe mcp` as: "Puts another MCP
+server's tools behind authority you delegate; each call leaves a verifiable record." The old
+description listed the wire verdicts. A directory shows this text to people who have not met
+them yet. The verdicts themselves are unchanged. Entries already published keep their text, so
+0.11.0 keeps the old line. Nothing to do.
+
+### Release: the MCP Registry entry can be published for a release that is already out
+
+The MCP Registry entry, `com.decionis/agentsafe`, is published by its own workflow,
+`.github/workflows/mcp-registry.yml`, from a release tag. The release calls it, and a maintainer
+can run it by hand: runtime 0.11.0 shipped before `MCP_PRIVATE_KEY` and
+`MCP_REGISTRY_PUBLISH_ENABLED` were set, and the step it replaces ran only inside the release that
+created the tag. A version the registry already lists is left alone. The MCP server page, ADR
+0013, the README and `llms.txt` now say that `agentsafe mcp` ships in 0.11.0. Nothing to do.
+
 ## Library 0.7.1, runtime 0.11.0 — 2026-12-16
 
 AgentSafe 0.11.0 serves MCP tools over stdio and streamable HTTP. A hosted tenant can serve its MCP gateway at `/mcp` and resume a session on any of its replicas. The signed distribution uses the library release tag `v0.7.1`.

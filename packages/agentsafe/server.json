@@ -2,20 +2,20 @@
   "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
   "name": "com.decionis/agentsafe",
   "title": "AgentSafe",
-  "description": "Governs another MCP server's tools: Decionis decides ALLOW, ESCALATE or BLOCK before each call runs.",
+  "description": "Puts another MCP server's tools behind authority you delegate; each call leaves a verifiable record.",
   "websiteUrl": "https://github.com/decionis/agent-safe-pipeline/blob/master/docs/authority/mcp-server.md",
   "repository": {
     "url": "https://github.com/decionis/agent-safe-pipeline",
     "source": "github",
     "subfolder": "packages/agentsafe"
   },
-  "version": "0.11.0",
+  "version": "0.11.1",
   "packages": [
     {
       "registryType": "npm",
       "registryBaseUrl": "https://registry.npmjs.org",
       "identifier": "@decionis/agentsafe",
-      "version": "0.11.0",
+      "version": "0.11.1",
       "runtimeHint": "npx",
       "transport": {
         "type": "stdio"

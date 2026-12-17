@@ -50,28 +50,55 @@ describe("the MCP Registry entry", () => {
   });
 
   it("is published by the release, after the runtime package is on npm, with a pinned publisher", async () => {
-    const workflow = parse(await read(".github/workflows/deploy.yml"));
-    const steps = workflow.jobs.release.steps;
-    const at = (name) => steps.findIndex((step) => step.name === name);
-    const publish = steps[at("Publish the MCP server entry to the MCP Registry")];
-    assert.ok(publish, "the release publishes the entry");
-    assert.ok(
-      at("Publish the MCP server entry to the MCP Registry") >
-        at("Publish the runtime package to npm through trusted publishing"),
-    );
-    assert.match(publish.if, /vars\.NPM_PUBLISH_RUNTIME_ENABLED == 'true'/);
-    assert.match(publish.if, /vars\.MCP_REGISTRY_PUBLISH_ENABLED == 'true'/);
-    assert.match(publish.if, /github\.event_name == 'push'/);
+    const deploy = parse(await read(".github/workflows/deploy.yml"));
+    const call = deploy.jobs["mcp-registry"];
+    assert.ok(call, "the release publishes the entry");
+    assert.deepEqual(call.needs, ["release"]);
+    assert.equal(call.uses, "./.github/workflows/mcp-registry.yml");
+    assert.match(call.if, /needs\.release\.outputs\.runtime_published == 'true'/);
+    assert.match(call.if, /vars\.MCP_REGISTRY_PUBLISH_ENABLED == 'true'/);
+    assert.equal(call.with.tag, "${{ needs.release.outputs.release_tag }}");
     // The secret Decionis's own entries are published with, for the key decionis.com serves.
+    assert.equal(call.secrets.MCP_PRIVATE_KEY, "${{ secrets.MCP_PRIVATE_KEY }}");
+    const outputs = deploy.jobs.release.outputs;
+    assert.equal(outputs.release_tag, "${{ steps.release.outputs.tag }}");
+    // Published only by a run that created the release and published the runtime to npm.
+    assert.match(outputs.runtime_published, /steps\.release\.outputs\.exists != 'true'/);
+    assert.match(outputs.runtime_published, /github\.event_name == 'push'/);
+    assert.match(outputs.runtime_published, /vars\.NPM_PUBLISH_RUNTIME_ENABLED == 'true'/);
+    assert.ok(
+      deploy.jobs.release.steps.every((step) => !/MCP Registry/.test(step.name ?? "")),
+      "one place publishes the entry",
+    );
+  });
+
+  it("can be published by hand for a release that is already out, from that release's tag", async () => {
+    const workflow = parse(await read(".github/workflows/mcp-registry.yml"));
+    assert.deepEqual(Object.keys(workflow.on).sort(), ["workflow_call", "workflow_dispatch"]);
+    assert.equal(workflow.on.workflow_call.secrets.MCP_PRIVATE_KEY.required, true);
+    assert.deepEqual(workflow.permissions, { contents: "read" });
+    const steps = workflow.jobs.publish.steps;
+    const at = (name) => steps.findIndex((step) => step.name === name);
+    const checkout = steps[at("Check out the release tag")];
+    assert.equal(checkout.with.ref, "refs/tags/${{ inputs.tag }}");
+    assert.equal(checkout.with["persist-credentials"], false);
+    assert.ok(at("Check the release tag") < at("Check out the release tag"));
+    assert.match(steps[at("Check the release tag")].run, /\^v\[0-9\]\+/);
+    const publish = steps[at("Publish the entry")];
     assert.equal(publish.env.MCP_PRIVATE_KEY, "${{ secrets.MCP_PRIVATE_KEY }}");
     assert.match(publish.env.MCP_PUBLISHER_SHA256, /^[0-9a-f]{64}$/);
-    assert.match(publish.run, /sha256sum --check --strict/);
-    assert.match(publish.run, /npm view "\$NPM_PACKAGE@\$RELEASE_VERSION" mcpName/);
-    assert.match(publish.run, /mcp-publisher" validate/);
-    assert.match(publish.run, /mcp-publisher" login http --domain decionis\.com\n/);
-    assert.doesNotMatch(publish.run, /--private-key/);
-    assert.match(publish.run, /registry\.modelcontextprotocol\.io\/v0\/servers\?search=/);
-    assert.match(publish.run, /mcp-publisher" publish/);
-    assert.match(publish.run, /a prerelease; the MCP Registry lists releases only/);
+    const run = publish.run;
+    assert.match(run, /sha256sum --check --strict/);
+    assert.match(run, /npm view "\$NPM_PACKAGE@\$release_version" mcpName/);
+    assert.match(run, /mcp-publisher" validate/);
+    // mcp-publisher reads MCP_PRIVATE_KEY from the environment when no key flag is given.
+    assert.match(run, /mcp-publisher" login http --domain decionis\.com\n/);
+    assert.doesNotMatch(run, /--private-key/);
+    assert.match(run, /mcp-publisher" publish/);
+    assert.match(run, /registry\.modelcontextprotocol\.io\/v0\/servers\?search=/);
+    assert.match(run, /a prerelease; the MCP Registry lists releases only/);
+    // A second run for a listed version does nothing, before it needs the key.
+    assert.ok(run.indexOf("is already listed") < run.indexOf("MCP_PRIVATE_KEY is not set"));
+    assert.ok(run.indexOf("is already listed") < run.indexOf('mcp-publisher" publish'));
   });
 });
