@@ -1,0 +1,17 @@
+# yaml-language-server: $schema=https://aka.ms/winget-manifest.installer.1.28.0.schema.json
+PackageIdentifier: Decionis.CLI
+PackageVersion: __VERSION__
+Commands:
+  - decionis
+MinimumOSVersion: 10.0.17763.0
+InstallerType: zip
+NestedInstallerType: portable
+NestedInstallerFiles:
+  - RelativeFilePath: decionis\bin\decionis.exe
+    PortableCommandAlias: decionis
+Installers:
+  - Architecture: x64
+    InstallerUrl: https://github.com/decionis/agent-safe-pipeline/releases/download/decionis-cli-v__VERSION__/decionis-windows-x64-__VERSION__.zip
+    InstallerSha256: __ZIP_SHA256__
+ManifestType: installer
+ManifestVersion: 1.28.0
