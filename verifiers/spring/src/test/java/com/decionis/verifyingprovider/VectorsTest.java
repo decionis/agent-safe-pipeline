@@ -21,6 +21,7 @@ import java.time.ZoneOffset;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Optional;
 import java.util.stream.Stream;
@@ -82,7 +83,13 @@ public class VectorsTest {
         provider.path("authority_issuer").asText(),
         Duration.ofSeconds(provider.path("clock_window_seconds").asLong()),
         new MemoryReplayStore(clock),
-        clock));
+        clock,
+        "refuse".equals(provider.path("delegation").asText())
+            ? ProviderOptions.Delegation.REFUSE
+            : ProviderOptions.Delegation.ACCEPT,
+        provider.has("environment")
+            ? Optional.of(provider.path("environment").textValue())
+            : Optional.empty()));
   }
 
   static ProviderRequest requestOf(JsonNode request) {
@@ -96,13 +103,21 @@ public class VectorsTest {
         request.path("method").asText(), request.path("path").asText(), body, headers);
   }
 
-  /** The vector's own read of the target, for step 9: none given, a version, or gone (null). */
+  /**
+   * The vector's own read of the target: for step 9, none given, a version, or gone (null); for
+   * step 7a, the resource the provider names, or none.
+   */
   static Optional<ProviderTarget> targetOf(JsonNode request) {
-    if (!request.has("target_version")) {
-      return Optional.empty();
+    Optional<ProviderTarget> read = Optional.empty();
+    if (request.has("target_version")) {
+      JsonNode version = request.path("target_version");
+      read = Optional.of(version.isNull() ? ProviderTarget.gone() : ProviderTarget.at(version.textValue()));
     }
-    JsonNode version = request.path("target_version");
-    return Optional.of(version.isNull() ? ProviderTarget.gone() : ProviderTarget.at(version.textValue()));
+    if (!request.has("target_resource")) {
+      return read;
+    }
+    String resource = request.path("target_resource").textValue();
+    return Optional.of(read.map(target -> target.named(resource)).orElse(ProviderTarget.naming(resource)));
   }
 
   /** The version the attestation names, handed back on an acceptance or a step 9 refusal. */
@@ -192,6 +207,68 @@ public class VectorsTest {
       assertTrue(verdict.accepted(), target + ": " + verdict.reasonCode());
       assertEquals(verdict.attestation().expectedStateVersion(), Optional.empty(), target.toString());
     }
+  }
+
+  @Test
+  public void stepSevenAHandsBackTheChainItHeld() throws IOException {
+    JsonNode vector = vector(vectorsDirectory().resolve("delegation-sub-delegated-accepts.json"));
+    Verdict verdict = providerFor(vector)
+        .verify(firstRequestOf(vector), ProviderTarget.naming("wires/synthetic-vendor-7781"));
+    assertTrue(verdict.accepted(), verdict.reasonCode());
+    assertEquals(verdict.attestation().delegation(), Optional.of(new AttestedDelegation(
+        "payments.wire.send",
+        "44444444-4444-4444-8444-000000000002",
+        "agent:subcontractor-agent",
+        "00000000-0000-4000-8000-000000000010",
+        List.of("44444444-4444-4444-8444-000000000002", "44444444-4444-4444-8444-000000000001"))));
+
+    JsonNode own = vector(vectorsDirectory().resolve("dispatch-attested-accepts.json"));
+    Verdict undelegated = providerFor(own).verify(firstRequestOf(own));
+    assertTrue(undelegated.accepted(), undelegated.reasonCode());
+    assertEquals(undelegated.attestation().delegation(), Optional.empty());
+  }
+
+  @Test
+  public void stepSevenALeavesAnUnnamedResourceToTheAuthority() throws IOException {
+    // The narrowest link allows one beneficiary; a provider that names another refuses, leaving
+    // the grant unspent, and one that names none effects what the authority decided.
+    JsonNode vector = vector(vectorsDirectory().resolve("delegation-resource-outside-the-narrowest-link.json"));
+    ProviderRequest request = firstRequestOf(vector);
+    VerifyingProvider verifying = providerFor(vector);
+    assertEquals(verifying.verify(request, ProviderTarget.at("\"1\"").named("wires/synthetic-vendor-9999")),
+        new Verdict(false, Verdict.DELEGATION_OUT_OF_SCOPE, null));
+    Verdict unnamed = verifying.verify(request, ProviderTarget.at("\"1\""));
+    assertTrue(unnamed.accepted(), unnamed.reasonCode());
+    assertEquals(verifying.verify(request), new Verdict(false, Verdict.GRANT_REPLAYED, null));
+  }
+
+  @Test
+  public void stepSevenAMatchesActionsAndEnvironmentsWithoutRegardToCaseInAnyLocale() {
+    Locale before = Locale.getDefault();
+    Locale.setDefault(Locale.forLanguageTag("tr-TR"));
+    try {
+      assertTrue(VerifyingProvider.actionWithin(List.of("payments.wire.*"), "PAYMENTS.WIRE.SEND"));
+      assertTrue(VerifyingProvider.actionWithin(List.of("Payments.Wire.Send"), "payments.wire.send"));
+      assertTrue(VerifyingProvider.environmentWithin(List.of("production"), "PRODUCTION"));
+      assertTrue(VerifyingProvider.environmentWithin(List.of(), "staging"));
+      assertFalse(VerifyingProvider.environmentWithin(List.of("production"), "staging"));
+    } finally {
+      Locale.setDefault(before);
+    }
+    // A `.*` entry is a prefix that ends at the dot: it does not cover the bare namespace.
+    assertFalse(VerifyingProvider.actionWithin(List.of("payments.wire.*"), "payments.wire"));
+    assertFalse(VerifyingProvider.actionWithin(List.of("payments.wire.*"), "payments.wires.send"));
+    assertFalse(VerifyingProvider.actionWithin(List.of("payments.*.send"), "payments.wire.send"));
+  }
+
+  @Test
+  public void stepSevenAMatchesResourcesWithCase() {
+    assertTrue(VerifyingProvider.resourceWithin(List.of(), "wires/anything"));
+    assertTrue(VerifyingProvider.resourceWithin(List.of("wires/synthetic-vendor-*"), "wires/synthetic-vendor-7781"));
+    assertTrue(VerifyingProvider.resourceWithin(List.of("wires/7781"), "wires/7781"));
+    assertTrue(VerifyingProvider.resourceWithin(List.of("*"), "anything"));
+    assertFalse(VerifyingProvider.resourceWithin(List.of("wires/synthetic-vendor-*"), "Wires/synthetic-vendor-7781"));
+    assertFalse(VerifyingProvider.resourceWithin(List.of("wires/7781"), "wires/77812"));
   }
 
   @Test

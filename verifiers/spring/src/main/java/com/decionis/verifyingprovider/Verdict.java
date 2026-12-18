@@ -14,6 +14,9 @@ public record Verdict(boolean accepted, String reasonCode, ClaimAttestation atte
   public static final String ATTESTATION_INVALID = "ATTESTATION_INVALID";
   public static final String ATTESTATION_DOES_NOT_DESCRIBE_THIS_REQUEST =
       "ATTESTATION_DOES_NOT_DESCRIBE_THIS_REQUEST";
+  public static final String DELEGATION_NOT_ACCEPTED = "DELEGATION_NOT_ACCEPTED";
+  public static final String DELEGATION_INVALID = "DELEGATION_INVALID";
+  public static final String DELEGATION_OUT_OF_SCOPE = "DELEGATION_OUT_OF_SCOPE";
   public static final String GRANT_REPLAYED = "GRANT_REPLAYED";
   public static final String TARGET_STATE_CHANGED = "TARGET_STATE_CHANGED";
 

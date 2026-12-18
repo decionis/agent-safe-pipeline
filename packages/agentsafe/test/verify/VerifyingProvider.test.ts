@@ -8,6 +8,7 @@ import { SignedRequestCredential } from "../../src/credential/SignedRequestCrede
 import { SecretHandle } from "../../src/secrets/SecretHandle.js";
 import {
   ATTESTATION_TYPE,
+  DELEGATION_DETAILS_TYPE,
   JCS_PROFILE,
   MemoryReplayStore,
   parseIJson,
@@ -47,6 +48,10 @@ interface Vector {
     readonly clock_window_seconds: number;
     readonly now: string;
     readonly authority_issuer: string;
+    /** The environment the provider runs in, for step 7a; absent, it states none. */
+    readonly environment?: string;
+    /** Whether it effects delegated grants, for step 7a; absent, it does. */
+    readonly delegation?: "accept" | "refuse";
   };
   readonly executor_keys: ReadonlyArray<
     | { readonly keyid: string; readonly alg: "ed25519"; readonly public_pem: string }
@@ -57,6 +62,8 @@ interface Vector {
     ReceivedRequest & {
       /** The provider's own read of the target, for step 9; null when it no longer exists. */
       readonly target_version?: string | null;
+      /** The resource the request would change, as the provider names it, for step 7a. */
+      readonly target_resource?: string;
       readonly expect: {
         readonly outcome: "ACCEPT" | "REFUSE";
         readonly reason_code?: string;
@@ -85,6 +92,10 @@ function optionsFor(vector: Vector): VerifyingProviderOptions {
     authorityJwks: vector.authority_jwks,
     authorityIssuer: vector.provider.authority_issuer,
     clockWindowSeconds: vector.provider.clock_window_seconds,
+    ...(vector.provider.environment === undefined
+      ? {}
+      : { environment: vector.provider.environment }),
+    ...(vector.provider.delegation === undefined ? {} : { delegation: vector.provider.delegation }),
     replay: new MemoryReplayStore(() => now),
     now: () => now,
   };
@@ -94,7 +105,7 @@ describe("agent-safe.verifying-provider/1 conformance", () => {
   const files = readdirSync(VECTORS).filter((name) => name.endsWith(".json"));
 
   it("finds the vectors", () => {
-    expect(files.length).toBeGreaterThanOrEqual(20);
+    expect(files.length).toBeGreaterThanOrEqual(56);
   });
 
   for (const file of files) {
@@ -105,7 +116,16 @@ describe("agent-safe.verifying-provider/1 conformance", () => {
       const options = optionsFor(vector);
       for (const request of vector.requests) {
         const target =
-          request.target_version === undefined ? undefined : { version: request.target_version };
+          request.target_version === undefined && request.target_resource === undefined
+            ? undefined
+            : {
+                ...(request.target_version === undefined
+                  ? {}
+                  : { version: request.target_version }),
+                ...(request.target_resource === undefined
+                  ? {}
+                  : { resource: request.target_resource }),
+              };
         const verdict = verifyProviderRequest(request, options, target);
         if (request.expect.outcome === "ACCEPT") {
           expect(verdict).toMatchObject({ accepted: true, reasonCode: null });
@@ -523,6 +543,286 @@ describe("verifyProviderRequest", () => {
   it("names the refusal body the profile gives", () => {
     expect(refusalBody("GRANT_REPLAYED")).toBe(
       '{"status":"REJECTED","reason_code":"GRANT_REPLAYED"}',
+    );
+  });
+});
+
+describe("step 7a, the delegation", () => {
+  const TYPE = DELEGATION_DETAILS_TYPE;
+  const ROOT = "delegation-root";
+  const SUB = "delegation-sub";
+  const link = (identifier: string, overrides: Record<string, unknown> = {}) => ({
+    type: TYPE,
+    identifier,
+    actions: ["payments.wire.*"],
+    locations: ["wires/vendor-*"],
+    environments: ["production"],
+    ...overrides,
+  });
+  const vendor = { sub: "agent:vendor", org_id: "org-vendor", delegation_id: ROOT };
+  const oneLink = {
+    action: "payments.wire.send",
+    act: vendor,
+    authorization_details: [link(ROOT)],
+  };
+  const twoLinks = {
+    action: "payments.wire.send",
+    act: { sub: "agent:sub", org_id: "org-sub", delegation_id: SUB, act: vendor },
+    authorization_details: [link(SUB, { parent: ROOT, locations: ["wires/vendor-1"] }), link(ROOT)],
+  };
+  const under = (chain: Record<string, unknown>): Promise<ReceivedRequest> =>
+    dispatch({ claimAttestation: attestation({ ...claims, ...chain }) });
+  const verdictOf = async (
+    chain: Record<string, unknown>,
+    overrides: Partial<VerifyingProviderOptions> = {},
+    resource: string | undefined = "wires/vendor-1",
+  ): Promise<ProviderVerdict> => {
+    const replay = new MemoryReplayStore(() => NOW);
+    const verdict = verifyProviderRequest(
+      await under(chain),
+      options({ environment: "production", replay, ...overrides }),
+      resource === undefined ? undefined : { resource },
+    );
+    // A refusal at step 7a is not a presentation; an acceptance is.
+    expect(replay.size).toBe(verdict.accepted ? 1 : 0);
+    return verdict;
+  };
+
+  it("accepts a chain the request is inside, and hands back who acted under which links", async () => {
+    const verdict = await verdictOf(twoLinks);
+    expect(verdict).toMatchObject({ accepted: true, reasonCode: null });
+    expect(verdict.attestation?.delegation).toEqual({
+      action: "payments.wire.send",
+      delegationId: SUB,
+      agent: "agent:sub",
+      agentOrgId: "org-sub",
+      chain: [SUB, ROOT],
+    });
+    expect((await verdictOf(oneLink, { delegation: "accept" })).attestation?.delegation).toEqual({
+      action: "payments.wire.send",
+      delegationId: ROOT,
+      agent: "agent:vendor",
+      agentOrgId: "org-vendor",
+      chain: [ROOT],
+    });
+  });
+
+  it("hands back no delegation for the customer's own grant, even at a provider that refuses them", async () => {
+    for (const delegation of ["accept", "refuse"] as const) {
+      const verdict = verifyProviderRequest(await dispatch(), options({ delegation }), {
+        resource: "anything",
+      });
+      expect(verdict.accepted).toBe(true);
+      expect(Object.keys(verdict.attestation!)).not.toContain("delegation");
+    }
+  });
+
+  it("refuses any part of a chain at a provider that effects none, before reading its form", async () => {
+    for (const chain of [oneLink, { action: "x" }, { act: 1 }, { authorization_details: [] }]) {
+      expect(code(await verdictOf(chain, { delegation: "refuse" }))).toBe(
+        "DELEGATION_NOT_ACCEPTED",
+      );
+    }
+  });
+
+  it("refuses a chain the authority does not issue", async () => {
+    const { act: _act, ...noActor } = oneLink;
+    const { action: _action, ...noAction } = oneLink;
+    const { authorization_details: _details, ...noDetails } = oneLink;
+    void [_act, _action, _details];
+    const five = ["d1", "d2", "d3", "d4", "d5"];
+    let deep: Record<string, unknown> | undefined;
+    for (const id of [...five].reverse()) {
+      deep = { sub: "agent:a", org_id: "o", delegation_id: id, ...(deep ? { act: deep } : {}) };
+    }
+    const malformed: Record<string, unknown>[] = [
+      noActor,
+      noAction,
+      noDetails,
+      { ...oneLink, action: "" },
+      { ...oneLink, action: 7 },
+      { ...oneLink, authorization_details: link(ROOT) },
+      { ...oneLink, authorization_details: [] },
+      {
+        action: "payments.wire.send",
+        act: deep,
+        authorization_details: five.map((id, index) =>
+          link(id, index < 4 ? { parent: five[index + 1] } : {}),
+        ),
+      },
+      { ...oneLink, authorization_details: ["link"] },
+      { ...oneLink, authorization_details: [null] },
+      { ...twoLinks, authorization_details: [link(SUB, { parent: ROOT }), null] },
+      { ...twoLinks, authorization_details: [link(SUB, { parent: ROOT }), ["root"]] },
+      { action: "payments.wire.send", authorization_details: [] },
+      { action: "payments.wire.send", act: vendor, authorization_details: [] },
+      { ...oneLink, act: "agent:vendor" },
+      { ...oneLink, act: { ...vendor, sub: "user:vendor" } },
+      { ...oneLink, act: { ...vendor, sub: 5 } },
+      { ...oneLink, act: { ...vendor, org_id: "" } },
+      { ...oneLink, act: { ...vendor, delegation_id: SUB } },
+      { ...oneLink, act: { ...vendor, act: { ...vendor, delegation_id: SUB } } },
+      { ...oneLink, act: { ...vendor, act: null } },
+      { ...oneLink, authorization_details: [link(ROOT, { type: "other" })] },
+      { ...oneLink, authorization_details: [link("", {})], act: { ...vendor, delegation_id: "" } },
+      { ...oneLink, authorization_details: [link(ROOT, { actions: [] })] },
+      { ...oneLink, authorization_details: [link(ROOT, { actions: "payments.wire.*" })] },
+      { ...oneLink, authorization_details: [link(ROOT, { actions: ["payments.wire.*", ""] })] },
+      { ...oneLink, authorization_details: [link(ROOT, { actions: undefined })] },
+      { ...oneLink, authorization_details: [link(ROOT, { locations: "wires/*" })] },
+      { ...oneLink, authorization_details: [link(ROOT, { locations: [3] })] },
+      { ...oneLink, authorization_details: [link(ROOT, { environments: "production" })] },
+      { ...oneLink, authorization_details: [link(ROOT, { parent: SUB })] },
+      { ...twoLinks, authorization_details: [link(SUB), link(ROOT)] },
+      { ...twoLinks, authorization_details: [link(SUB, { parent: 1 }), link(ROOT)] },
+      { ...twoLinks, authorization_details: [link(SUB, { parent: "elsewhere" }), link(ROOT)] },
+      { ...twoLinks, authorization_details: [link(SUB, { parent: ROOT }), "root"] },
+      { ...twoLinks, act: { sub: "agent:sub", org_id: "org-sub", delegation_id: SUB } },
+    ];
+    for (const chain of malformed) {
+      expect(code(await verdictOf(chain))).toBe("DELEGATION_INVALID");
+    }
+  });
+
+  it("accepts a chain of four links, the customer's delegation and three below it", async () => {
+    const ids = ["d1", "d2", "d3", "d4"];
+    let act: Record<string, unknown> | undefined;
+    for (const id of [...ids].reverse()) {
+      act = { sub: `agent:${id}`, org_id: `org-${id}`, delegation_id: id, ...(act ? { act } : {}) };
+    }
+    const verdict = await verdictOf({
+      action: "payments.wire.send",
+      act,
+      authorization_details: ids.map((id, index) =>
+        link(id, index < 3 ? { parent: ids[index + 1] } : {}),
+      ),
+    });
+    expect(verdict.attestation?.delegation).toEqual({
+      action: "payments.wire.send",
+      delegationId: "d1",
+      agent: "agent:d1",
+      agentOrgId: "org-d1",
+      chain: ids,
+    });
+  });
+
+  it("reads a link without locations or environments as allowing any", async () => {
+    const open = {
+      ...oneLink,
+      authorization_details: [link(ROOT, { locations: undefined, environments: undefined })],
+    };
+    expect((await verdictOf(open, { environment: "staging" }, "ledger/other")).accepted).toBe(true);
+  });
+
+  it("matches the action exactly or under a prefix, without regard to case", async () => {
+    const actions = (list: string[], action: string) => ({
+      ...oneLink,
+      action,
+      authorization_details: [link(ROOT, { actions: list })],
+    });
+    expect((await verdictOf(actions(["Payments.Wire.Send"], "payments.wire.SEND"))).accepted).toBe(
+      true,
+    );
+    expect((await verdictOf(actions(["PAYMENTS.WIRE.*"], "payments.wire.send"))).accepted).toBe(
+      true,
+    );
+    expect((await verdictOf(actions(["other", "payments.*"], "Payments.wire.send"))).accepted).toBe(
+      true,
+    );
+    for (const [list, action] of [
+      [["payments.wire.*"], "payments.wirex.send"],
+      [["payments.wire.*"], "payments.wire"],
+      [["payments.wire.send"], "payments.wire.sends"],
+      [["payments.wire.send"], "payments.wire"],
+      [["payments.wire"], "payments.wire.send"],
+      [["payments.wire*"], "payments.wirex"],
+    ] as const) {
+      expect(code(await verdictOf(actions([...list], action)))).toBe("DELEGATION_OUT_OF_SCOPE");
+    }
+  });
+
+  it("matches the resource exactly or under a prefix, with case", async () => {
+    const at = (locations: string[], resource: string) =>
+      verdictOf({ ...oneLink, authorization_details: [link(ROOT, { locations })] }, {}, resource);
+    expect((await at(["wires/vendor-1"], "wires/vendor-1")).accepted).toBe(true);
+    expect((await at(["other", "wires/*"], "wires/vendor-1")).accepted).toBe(true);
+    expect((await at(["*"], "anything")).accepted).toBe(true);
+    for (const [locations, resource] of [
+      [["wires/vendor-1"], "wires/vendor-12"],
+      [["wires/vendor-1"], "wires/vendor-"],
+      [["wires/vendor-1"], "Wires/vendor-1"],
+      [["wires/vendor-*"], "wires/other"],
+      [["wires/vendor-*"], "WIRES/vendor-1"],
+    ] as const) {
+      expect(code(await at([...locations], resource))).toBe("DELEGATION_OUT_OF_SCOPE");
+    }
+  });
+
+  it("matches the environment without regard to case, and checks none the provider does not state", async () => {
+    const within = (environments: string[], environment: string | undefined) =>
+      verdictOf(
+        { ...oneLink, authorization_details: [link(ROOT, { environments })] },
+        environment === undefined ? {} : { environment },
+      );
+    expect((await within(["staging", "Production"], "PRODUCTION")).accepted).toBe(true);
+    expect(
+      verifyProviderRequest(await under(oneLink), options(), { resource: "wires/vendor-1" })
+        .accepted,
+    ).toBe(true);
+    expect(code(await within(["production"], "staging"))).toBe("DELEGATION_OUT_OF_SCOPE");
+    expect(code(await within(["production"], "productions"))).toBe("DELEGATION_OUT_OF_SCOPE");
+  });
+
+  it("holds the action, resource and environment inside every link, not only the one acted under", async () => {
+    const outsideRoot = {
+      ...twoLinks,
+      authorization_details: [
+        link(SUB, { parent: ROOT, actions: ["payments.*"], locations: [], environments: [] }),
+        link(ROOT, { actions: ["payments.ach.*"] }),
+      ],
+    };
+    expect(code(await verdictOf(outsideRoot))).toBe("DELEGATION_OUT_OF_SCOPE");
+    const resourceOutsideRoot = {
+      ...twoLinks,
+      authorization_details: [
+        link(SUB, { parent: ROOT, locations: [] }),
+        link(ROOT, { locations: ["wires/other-*"] }),
+      ],
+    };
+    expect(code(await verdictOf(resourceOutsideRoot))).toBe("DELEGATION_OUT_OF_SCOPE");
+    const environmentOutsideRoot = {
+      ...twoLinks,
+      authorization_details: [
+        link(SUB, { parent: ROOT, environments: [] }),
+        link(ROOT, { environments: ["staging"] }),
+      ],
+    };
+    expect(code(await verdictOf(environmentOutsideRoot))).toBe("DELEGATION_OUT_OF_SCOPE");
+    expect(code(await verdictOf(twoLinks, {}, "wires/vendor-2"))).toBe("DELEGATION_OUT_OF_SCOPE");
+  });
+
+  it("leaves the resource to the authority when the provider names none, and step 9 to the write when it states no version", async () => {
+    expect((await verdictOf(twoLinks, {}, undefined)).accepted).toBe(true);
+    const versioned = {
+      ...claims,
+      ...oneLink,
+      binding: { ...claims.binding, expected_state_version: '"3"' },
+    };
+    const verdict = verifyProviderRequest(
+      await dispatch({ claimAttestation: attestation(versioned) }),
+      options({ environment: "production" }),
+      { resource: "wires/vendor-1" },
+    );
+    expect(verdict).toMatchObject({ accepted: true, reasonCode: null });
+    expect(verdict.attestation?.binding.expected_state_version).toBe('"3"');
+  });
+
+  it("checks the delegation only after the attestation describes the request", async () => {
+    const request = await dispatch({
+      claimAttestation: attestation({ ...claims, ...oneLink, sub: "another-grant" }),
+    });
+    expect(code(verifyProviderRequest(request, options({ delegation: "refuse" })))).toBe(
+      "ATTESTATION_DOES_NOT_DESCRIBE_THIS_REQUEST",
     );
   });
 });

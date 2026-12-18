@@ -154,17 +154,20 @@ const refuse = (code) => ({ outcome: "REFUSE", reason_code: code });
  * `target_version` is the provider's own read of the target, for step 9: a
  * string, or null for a target that no longer exists; absent, the provider
  * states none and applies the attested version at its write.
+ * `target_resource` is the resource the request would change, as the provider
+ * names it, for step 7a; absent, the provider names none.
  */
 const request = (
   headers,
   expect,
-  { method = "POST", path = PATH, body = BODY, targetVersion } = {},
+  { method = "POST", path = PATH, body = BODY, targetVersion, targetResource } = {},
 ) => ({
   method,
   path,
   headers,
   body,
   ...(targetVersion === undefined ? {} : { target_version: targetVersion }),
+  ...(targetResource === undefined ? {} : { target_resource: targetResource }),
   expect,
 });
 
@@ -606,6 +609,272 @@ vector(
       ),
     ],
   );
+}
+
+{
+  // Step 7a: a grant a vendor's agent claimed under a delegation from the
+  // customer, ORG_ID. The authority re-checked the chain at the claim and
+  // copied it into the attestation: the action the grant names, RFC 8693
+  // `act` nested one level per link, and RFC 9396 `authorization_details`,
+  // the link acted under first.
+  const DETAILS_TYPE = "https://decionis.com/authorization/execution-delegation";
+  const VENDOR_ORG = "00000000-0000-4000-8000-000000000009";
+  const SUBCONTRACTOR_ORG = "00000000-0000-4000-8000-000000000010";
+  const ROOT = "44444444-4444-4444-8444-000000000001";
+  const SUB = "44444444-4444-4444-8444-000000000002";
+  const RESOURCE = "wires/synthetic-vendor-7781";
+  const link = (identifier, overrides = {}) => ({
+    type: DETAILS_TYPE,
+    identifier,
+    actions: ["payments.wire.*"],
+    locations: ["wires/synthetic-vendor-*"],
+    environments: ["production"],
+    allowance: { org_id: ORG_ID, key: "vendor-payouts" },
+    valid_from: iso(NOW - 86_400),
+    valid_until: iso(NOW + 86_400 * 30),
+    ...overrides,
+  });
+  const vendorAgent = { sub: "agent:vendor-payout-agent", org_id: VENDOR_ORG, delegation_id: ROOT };
+  const oneLink = {
+    action: "payments.wire.send",
+    act: vendorAgent,
+    authorization_details: [link(ROOT)],
+  };
+  const twoLinks = {
+    action: "payments.wire.send",
+    act: {
+      sub: "agent:subcontractor-agent",
+      org_id: SUBCONTRACTOR_ORG,
+      delegation_id: SUB,
+      act: vendorAgent,
+    },
+    authorization_details: [
+      link(SUB, { parent: ROOT, locations: [RESOURCE] }),
+      link(ROOT, { sub_delegation_depth: 1 }),
+    ],
+  };
+  const under = async (chain) =>
+    signed({
+      grant: {
+        id: GRANT_ID,
+        decisionId: DECISION_ID,
+        claimAttestation: attest(claimsFor(chain)),
+      },
+    });
+  const production = { environment: "production" };
+  const delegated = await under(oneLink);
+  vector(
+    "delegation-attested-accepts",
+    "VP-2",
+    "A grant a vendor's agent claimed under the customer's delegation: the action, this resource and this environment are inside the link, and the provider accepts.",
+    [request(delegated, accept, { targetResource: RESOURCE })],
+    production,
+  );
+  vector(
+    "delegation-sub-delegated-accepts",
+    "VP-2",
+    "A chain of two links, the vendor's subcontractor acting under a sub-delegation of the customer's delegation: inside both, accepted.",
+    [request(await under(twoLinks), accept, { targetResource: RESOURCE })],
+    production,
+  );
+  vector(
+    "delegation-unstated-resource-and-environment-accepts",
+    "VP-2",
+    "A provider that names neither its resource nor its environment checks the action alone, and leaves the rest to the authority, which checked it when the grant was decided.",
+    [request(delegated, accept)],
+  );
+  vector(
+    "delegation-environment-compared-case-insensitively",
+    "VP-2",
+    "Environments are compared without regard to case, as the authority compares them.",
+    [request(delegated, accept, { targetResource: RESOURCE })],
+    { environment: "Production" },
+  );
+  vector(
+    "delegation-refused-by-provider",
+    "VP-2",
+    "A provider that effects only what the customer's own agents do refuses a delegated grant, whatever its chain.",
+    [request(delegated, refuse("DELEGATION_NOT_ACCEPTED"), { targetResource: RESOURCE })],
+    { ...production, delegation: "refuse" },
+  );
+  vector(
+    "delegation-refusing-provider-accepts-the-customers-own",
+    "VP-2",
+    "The same provider accepts a grant the customer's own agent claimed: there is no chain to refuse.",
+    [request(dispatch, accept, { targetResource: RESOURCE })],
+    { ...production, delegation: "refuse" },
+  );
+  vector(
+    "delegation-resource-out-of-scope",
+    "VP-2",
+    "The request would change a resource no link names.",
+    [
+      request(delegated, refuse("DELEGATION_OUT_OF_SCOPE"), {
+        targetResource: "wires/another-beneficiary",
+      }),
+    ],
+    production,
+  );
+  vector(
+    "delegation-resource-outside-the-narrowest-link",
+    "VP-2",
+    "The resource is inside the customer's delegation but not inside the sub-delegation acted under: every link must hold it.",
+    [
+      request(await under(twoLinks), refuse("DELEGATION_OUT_OF_SCOPE"), {
+        targetResource: "wires/synthetic-vendor-9999",
+      }),
+    ],
+    production,
+  );
+  vector(
+    "delegation-environment-out-of-scope",
+    "VP-2",
+    "The provider runs in an environment the link does not list.",
+    [request(delegated, refuse("DELEGATION_OUT_OF_SCOPE"), { targetResource: RESOURCE })],
+    { environment: "staging" },
+  );
+  vector(
+    "delegation-action-out-of-scope",
+    "VP-2",
+    "The grant names an action outside the link's actions.",
+    [
+      request(
+        await under({ ...oneLink, action: "payments.ach.send" }),
+        refuse("DELEGATION_OUT_OF_SCOPE"),
+        {
+          targetResource: RESOURCE,
+        },
+      ),
+    ],
+    production,
+  );
+  vector(
+    "delegation-refusal-leaves-the-grant-unspent",
+    "VP-2",
+    "Step 7a comes before the presentation is recorded: a request refused as out of scope is not a presentation, and the same attestation for the resource it covers is then accepted.",
+    [
+      request(delegated, refuse("DELEGATION_OUT_OF_SCOPE"), {
+        targetResource: "wires/another-beneficiary",
+      }),
+      request(delegated, accept, { targetResource: RESOURCE }),
+    ],
+    production,
+  );
+  vector(
+    "delegation-wildcard-does-not-cover-its-namespace",
+    "VP-2",
+    "An action entry ending `.*` covers the actions below its prefix, not the prefix itself: `payments.wire.*` does not cover `payments.wire`.",
+    [
+      request(
+        await under({ ...oneLink, action: "payments.wire" }),
+        refuse("DELEGATION_OUT_OF_SCOPE"),
+        {
+          targetResource: RESOURCE,
+        },
+      ),
+    ],
+    production,
+  );
+  const invalid = async (name, description, chain) =>
+    vector(
+      name,
+      "VP-2",
+      description,
+      [request(await under(chain), refuse("DELEGATION_INVALID"), { targetResource: RESOURCE })],
+      production,
+    );
+  await invalid(
+    "delegation-actor-names-another-link",
+    "The actor names a delegation other than the link at the same place.",
+    { ...oneLink, act: { ...vendorAgent, delegation_id: SUB } },
+  );
+  await invalid(
+    "delegation-parent-missing",
+    "The sub-delegation does not name the link above it as its parent.",
+    {
+      ...twoLinks,
+      authorization_details: [link(SUB, { locations: [RESOURCE] }), link(ROOT)],
+    },
+  );
+  await invalid(
+    "delegation-root-names-a-parent",
+    "The last link, the delegation the customer granted, names a parent: it is not the root of the chain.",
+    { ...oneLink, authorization_details: [link(ROOT, { parent: SUB })] },
+  );
+  await invalid(
+    "delegation-actors-outnumber-links",
+    "The actor nests one level deeper than there are links.",
+    {
+      ...oneLink,
+      act: { ...vendorAgent, act: { sub: "agent:other", org_id: VENDOR_ORG, delegation_id: SUB } },
+    },
+  );
+  await invalid(
+    "delegation-actor-not-an-agent",
+    "The actor is not an agent: its subject is not `agent:`.",
+    { ...oneLink, act: { ...vendorAgent, sub: "user:someone" } },
+  );
+  await invalid(
+    "delegation-link-of-another-type",
+    "A link whose authorization details type is not the delegation type.",
+    { ...oneLink, authorization_details: [link(ROOT, { type: "https://example.com/other" })] },
+  );
+  await invalid(
+    "delegation-link-without-actions",
+    "A link that lists no actions allows none, and is not one the authority issues.",
+    { ...oneLink, authorization_details: [link(ROOT, { actions: [] })] },
+  );
+  await invalid(
+    "delegation-chain-too-long",
+    "Five links: more than the delegation the customer granted and three levels below it.",
+    (() => {
+      const ids = [1, 2, 3, 4, 5].map((n) => `44444444-4444-4444-8444-00000000010${String(n)}`);
+      let act;
+      for (const id of [...ids].reverse()) {
+        act = {
+          sub: "agent:vendor-payout-agent",
+          org_id: VENDOR_ORG,
+          delegation_id: id,
+          ...(act ? { act } : {}),
+        };
+      }
+      return {
+        action: "payments.wire.send",
+        act,
+        authorization_details: ids.map((id, index) =>
+          link(id, index + 1 < ids.length ? { parent: ids[index + 1] } : {}),
+        ),
+      };
+    })(),
+  );
+  await invalid(
+    "delegation-null-claim-is-present",
+    "A delegation claim whose value is null is present: the step applies, and a null action is not one.",
+    { action: null },
+  );
+  await invalid(
+    "delegation-root-parent-null",
+    "The last link names its parent as null: a parent member at all means it is not the root.",
+    { ...oneLink, authorization_details: [link(ROOT, { parent: null })] },
+  );
+  {
+    const { act: _act, ...withoutAct } = oneLink;
+    void _act;
+    await invalid(
+      "delegation-chain-without-actor",
+      "The links without the actor: the chain names no agent that acted.",
+      withoutAct,
+    );
+  }
+  {
+    const { action: _action, ...withoutAction } = oneLink;
+    void _action;
+    await invalid(
+      "delegation-chain-without-action",
+      "The chain without the action the grant names: there is nothing to hold inside it.",
+      withoutAction,
+    );
+  }
 }
 
 const only = process.argv.slice(2);

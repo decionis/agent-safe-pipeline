@@ -31,6 +31,8 @@ EXECUTOR_KEYS_FILE=executor-keys.json ./extauthz
 | `AUTHORITY_ISSUER`     | the `iss` the provider trusts                                                                                                             | `https://decionis.com`                                                    |
 | `CLOCK_WINDOW_SECONDS` | how far `created` may lie from now, each way                                                                                              | `300`                                                                     |
 | `EFFECTS`              | whether the endpoints behind this hop effect; `false` verifies reads at VP-1 alone                                                        | `true`                                                                    |
+| `DELEGATION`           | `accept`, or `refuse` to effect only what the customer's own agents do (step 7a, below)                                                   | `accept`                                                                  |
+| `ENVIRONMENT`          | the environment the endpoints behind this hop run in, `production` or `staging`, checked against every delegation link (step 7a)          | empty, none stated                                                        |
 | `MAX_BODY_BYTES`       | the body bound; a larger body is refused with `413`                                                                                       | `1048576`                                                                 |
 | `PATH_PREFIX`          | Envoy's `path_prefix`, removed before the path is verified                                                                                | empty                                                                     |
 | `LISTEN`               | the address to listen on                                                                                                                  | `127.0.0.1:9001`                                                          |
@@ -85,6 +87,27 @@ verifier refuses, it never waves through. Verify with the path as Envoy received
 rewrite: put this filter ahead of rewrites in the chain, or hand it the same `path_prefix` you
 set here. `allowed_upstream_headers` must name `x-agent-safe-expected-state-version`, or Envoy
 drops the version the server hands on.
+
+## The delegation (step 7a)
+
+When a vendor's agent acted for the customer under a delegation, or a sub-delegation of one, the
+attestation carries `action`, `act` and `authorization_details`: the action the grant names, the
+agent that acted, and every link of the chain. The authority checked the whole chain when it
+decided and again when it attested the claim. What is left is the provider's, after step 7 and
+before the grant is recorded, so a refusal here leaves the grant unspent:
+
+- `DELEGATION_NOT_ACCEPTED` when `DELEGATION=refuse`;
+- `DELEGATION_INVALID` when the chain is not one the authority issues: one to four links, one
+  `act` level per link naming that link's `identifier`, each link naming the next as its `parent`
+  and the last naming none;
+- `DELEGATION_OUT_OF_SCOPE` when some link does not allow the action, the resource or the
+  environment.
+
+This server cannot name the resource a request would change, so it leaves that check to the
+authority, and checks the environment only when `ENVIRONMENT` states one. A service that names
+its resource passes it, `&verifier.Target{Resource: "wires/vendor-1", VersionUnread: true}`, and
+every link that lists `locations` must allow it. An accepted delegated grant hands the chain back
+in `verdict.Attestation.Delegation`.
 
 ## The target's version (step 9)
 

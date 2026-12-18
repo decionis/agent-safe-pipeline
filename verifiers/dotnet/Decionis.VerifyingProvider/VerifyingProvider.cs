@@ -20,6 +20,12 @@ public sealed class VerifyingProvider
 {
     public const string AttestationType = "decionis-claim-attestation+jwt";
     public const string JcsProfile = "RFC8785/JCS";
+
+    /// <summary>The RFC 9396 <c>authorization_details</c> type of one link of a delegation chain.</summary>
+    public const string DelegationDetailsType = "https://decionis.com/authorization/execution-delegation";
+
+    /// <summary>The most links a chain has: the delegation the customer granted and three below it.</summary>
+    public const int DelegationMaxLinks = 4;
     private const string Label = "agentsafe";
 
     internal static readonly string[] BaseComponents =
@@ -48,9 +54,10 @@ public sealed class VerifyingProvider
 
     /// <summary>
     /// The whole procedure for one received request. <paramref name="target"/>
-    /// is the provider's own read of what the request would change, for step 9;
-    /// without it the step is the provider's, at its write, with the accepted
-    /// claims' <see cref="ClaimAttestation.ExpectedStateVersion"/>.
+    /// is the provider's own read of what the request would change: its
+    /// resource, for step 7a, and its version, for step 9; without a version
+    /// the step is the provider's, at its write, with the accepted claims'
+    /// <see cref="ClaimAttestation.ExpectedStateVersion"/>.
     /// </summary>
     public Verdict Verify(ProviderRequest request, ProviderTarget? target = null)
     {
@@ -64,9 +71,10 @@ public sealed class VerifyingProvider
             return new Verdict(true, null, null);
         }
         ClaimAttestation attestation;
+        JsonElement claims;
         try
         {
-            attestation = AttestationOf(request.Headers.TryGetValue("x-agent-safe-claim-attestation", out var compact) ? compact : null);
+            attestation = AttestationOf(request.Headers.TryGetValue("x-agent-safe-claim-attestation", out var compact) ? compact : null, out claims);
         }
         catch (Exception e) when (e is FormatException or JsonException or ArgumentException or InvalidOperationException)
         {
@@ -80,6 +88,17 @@ public sealed class VerifyingProvider
         {
             return Verdict.Refuse(Verdict.AttestationDoesNotDescribeThisRequest);
         }
+        // Step 7a, before the presentation is recorded: a delegation this provider
+        // will not effect leaves the grant unspent here.
+        var refusal = DelegationRefusal(claims, target, out var delegation);
+        if (refusal is not null)
+        {
+            return Verdict.Refuse(refusal);
+        }
+        if (delegation is not null)
+        {
+            attestation = attestation with { Delegation = delegation };
+        }
         // The record is kept to the end of the second `exp` falls in, never shorter than `exp`.
         var expiresAt = DateTimeOffset.FromUnixTimeSeconds((long)Math.Ceiling(attestation.Exp));
         if (!options.Replay.Record(attestation.Sub, expiresAt))
@@ -91,7 +110,7 @@ public sealed class VerifyingProvider
         // byte for byte as a strong If-Match compares. A target that no longer
         // exists is at no version.
         if (attestation.ExpectedStateVersion is { } expected
-            && target is not null
+            && target is { HasVersion: true }
             && !string.Equals(target.Version, expected, StringComparison.Ordinal))
         {
             return new Verdict(false, Verdict.TargetStateChanged, attestation);
@@ -276,8 +295,9 @@ public sealed class VerifyingProvider
     }
 
     // Step 6: the attestation by form, key, signature, issuer and the shape of
-    // its claims; the claims when it is the authority's.
-    private ClaimAttestation AttestationOf(string? compact)
+    // its claims; the claims when it is the authority's, and all of them, for
+    // step 7a.
+    private ClaimAttestation AttestationOf(string? compact, out JsonElement all)
     {
         var parts = (compact ?? "").Split('.');
         if (parts.Length != 3)
@@ -331,6 +351,7 @@ public sealed class VerifyingProvider
         {
             throw new ArgumentException("issuer");
         }
+        all = claims.Clone();
         return attestation;
     }
 
@@ -352,6 +373,183 @@ public sealed class VerifyingProvider
         {
             throw new ArgumentException("describes another request");
         }
+    }
+
+    // Step 7a: the delegation, when the attestation carries one. The authority
+    // re-checked the whole chain when it attested the claim (every link active,
+    // inside its validity and hours, none wider than the one above), so a chain
+    // revoked before the claim has no attestation; what is left is the
+    // provider's: that it effects delegated work at all, that the chain is one
+    // the authority issues, and that the action, this resource and this
+    // environment are inside every link. The refusal code, or null when it
+    // holds or there is no chain.
+    private string? DelegationRefusal(JsonElement claims, ProviderTarget? target, out AttestedDelegation? delegation)
+    {
+        delegation = null;
+        if (!claims.TryGetProperty("act", out _)
+            && !claims.TryGetProperty("authorization_details", out _)
+            && !claims.TryGetProperty("action", out _))
+        {
+            return null;
+        }
+        if (!options.AcceptsDelegations)
+        {
+            return Verdict.DelegationNotAccepted;
+        }
+        var links = ChainOf(claims, out delegation);
+        if (links is null)
+        {
+            return Verdict.DelegationInvalid;
+        }
+        var resource = target?.Resource;
+        var environment = options.Environment;
+        foreach (var link in links)
+        {
+            if (!ActionWithin(link.Actions, delegation!.Action)
+                || (resource is not null && !ResourceWithin(link.Locations, resource))
+                || (environment is not null && !EnvironmentWithin(link.Environments, environment)))
+            {
+                delegation = null;
+                return Verdict.DelegationOutOfScope;
+            }
+        }
+        return null;
+    }
+
+    private sealed record ChainLink(string Id, List<string> Actions, List<string> Locations, List<string> Environments);
+
+    // Step 7a's form: the chain the attestation carries, read back into its
+    // links and the agent that acted, or null when it is not one the authority
+    // issues. `act` nests one level per link, the agent acting under the
+    // narrowest first; `authorization_details` lists the same links in the same
+    // order, each naming the one above it as its `parent`, the last naming none.
+    private static List<ChainLink>? ChainOf(JsonElement claims, out AttestedDelegation? delegation)
+    {
+        delegation = null;
+        var action = NonEmpty(claims, "action");
+        if (action is null
+            || !claims.TryGetProperty("authorization_details", out var details)
+            || details.ValueKind != JsonValueKind.Array
+            || details.GetArrayLength() > DelegationMaxLinks)
+        {
+            return null;
+        }
+        var entries = new List<JsonElement>();
+        foreach (var entry in details.EnumerateArray())
+        {
+            if (entry.ValueKind != JsonValueKind.Object)
+            {
+                return null;
+            }
+            entries.Add(entry);
+        }
+        var links = new List<ChainLink>();
+        JsonElement? actor = claims.TryGetProperty("act", out var act) ? act : null;
+        string? agent = null;
+        string? agentOrgId = null;
+        for (var index = 0; index < entries.Count; index++)
+        {
+            if (actor is not { ValueKind: JsonValueKind.Object } current)
+            {
+                return null;
+            }
+            var entry = entries[index];
+            var sub = NonEmpty(current, "sub");
+            var orgId = NonEmpty(current, "org_id");
+            var identifier = NonEmpty(entry, "identifier");
+            var actions = TextsOf(entry, "actions", true);
+            var locations = TextsOf(entry, "locations", false);
+            var environments = TextsOf(entry, "environments", false);
+            var parentNamed = entry.TryGetProperty("parent", out var parent);
+            var parentHolds = index + 1 == entries.Count
+                ? !parentNamed
+                : parentNamed && parent.ValueKind == JsonValueKind.String
+                    && Text(entries[index + 1], "identifier") is { } above
+                    && parent.GetString() == above;
+            if (sub is null
+                || !sub.StartsWith("agent:", StringComparison.Ordinal)
+                || orgId is null
+                || Text(entry, "type") != DelegationDetailsType
+                || identifier is null
+                || Text(current, "delegation_id") != identifier
+                || actions is null
+                || locations is null
+                || environments is null
+                || !parentHolds)
+            {
+                return null;
+            }
+            agent ??= sub;
+            agentOrgId ??= orgId;
+            links.Add(new ChainLink(identifier, actions, locations, environments));
+            actor = current.TryGetProperty("act", out var up) ? up : null;
+        }
+        // One actor for each link, and no more; and at least one link.
+        if (actor is not null || agent is null || agentOrgId is null)
+        {
+            return null;
+        }
+        delegation = new AttestedDelegation(action, links[0].Id, agent, agentOrgId, links.ConvertAll(link => link.Id).AsReadOnly());
+        return links;
+    }
+
+    // A list of non-empty strings; an absent one, where it may be absent, as
+    // none; null for anything else, and for an empty list where one is required.
+    private static List<string>? TextsOf(JsonElement element, string name, bool required)
+    {
+        if (!element.TryGetProperty(name, out var value))
+        {
+            return required ? null : new List<string>();
+        }
+        if (value.ValueKind != JsonValueKind.Array)
+        {
+            return null;
+        }
+        var texts = new List<string>();
+        foreach (var item in value.EnumerateArray())
+        {
+            if (item.ValueKind != JsonValueKind.String || item.GetString() is not { Length: > 0 } text)
+            {
+                return null;
+            }
+            texts.Add(text);
+        }
+        return required && texts.Count == 0 ? null : texts;
+    }
+
+    // Exact, or under a `prefix.*`; case-insensitive, as the authority matches a decision type.
+    private static bool ActionWithin(List<string> actions, string action)
+    {
+        var wanted = action.ToLowerInvariant();
+        return actions.Exists(entry =>
+        {
+            var pattern = entry.ToLowerInvariant();
+            return pattern.EndsWith(".*", StringComparison.Ordinal)
+                ? wanted.StartsWith(pattern[..^1], StringComparison.Ordinal)
+                : string.Equals(wanted, pattern, StringComparison.Ordinal);
+        });
+    }
+
+    // Exact, or under one ending in `*`, with case; a link that names none allows any.
+    private static bool ResourceWithin(List<string> locations, string resource)
+    {
+        return locations.Count == 0
+            || locations.Exists(entry => entry.EndsWith('*')
+                ? resource.StartsWith(entry[..^1], StringComparison.Ordinal)
+                : string.Equals(resource, entry, StringComparison.Ordinal));
+    }
+
+    // Case-insensitive; a link that names no environment allows any.
+    private static bool EnvironmentWithin(List<string> environments, string environment)
+    {
+        var wanted = environment.ToLowerInvariant();
+        return environments.Count == 0
+            || environments.Exists(entry => string.Equals(entry.ToLowerInvariant(), wanted, StringComparison.Ordinal));
+    }
+
+    private static string? NonEmpty(JsonElement element, string name)
+    {
+        return Text(element, name) is { Length: > 0 } text ? text : null;
     }
 
     private static string Required(JsonElement element, string name)

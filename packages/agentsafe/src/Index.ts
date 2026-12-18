@@ -569,6 +569,7 @@ export {
   parseIJson,
   refusalBody,
   verifyProviderRequest,
+  type AttestedDelegation,
   type ClaimAttestationClaims,
   type ExecutorKey,
   type ProviderRefusalCode,

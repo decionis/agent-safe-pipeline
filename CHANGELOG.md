@@ -3,6 +3,23 @@
 Releases of `@decionis/agent-safe-pipeline` (the library) and `@decionis/agentsafe` (the runtime).
 Each entry names what an adopter can rely on and what they must do, if anything.
 
+## Unreleased
+
+### Verifying Provider Profile 0.5: a provider checks the delegation a vendor's agent acted under
+
+When a vendor's agent acts for a customer under a delegation, the authority's claim attestation
+now carries the chain: the action, RFC 8693 `act` nested once per link, and RFC 9396
+`authorization_details`. Step 7a of the profile (`docs/authority/verifying-provider.md`) checks
+it before the grant is recorded. A chain the authority does not issue is `DELEGATION_INVALID`.
+An action, a resource the provider names, or an environment it states that some link does not
+allow is `DELEGATION_OUT_OF_SCOPE`. A provider configured to refuse delegated grants answers
+`DELEGATION_NOT_ACCEPTED`. `verifyProviderRequest` and the Go, Java, Rust and .NET verifiers
+implement it from the same 24 new `delegation-*` vectors. `ProviderTarget` gains an optional
+`resource` and the options an optional `environment` and `delegation`. An accepted delegated
+grant hands back who acted under which links. The profile identifier is unchanged, and a
+provider that never sees a delegated grant behaves as before. Nothing to do. The Rust crate's
+`verify` now takes a `Target` struct instead of an `Option`; the crate is unpublished.
+
 ## Library 0.7.2, runtime 0.11.1 — 2026-12-16
 
 AgentSafe 0.11.1 changes how the MCP Registry describes `agentsafe mcp`, and adds a workflow that publishes the registry entry for an existing release. The runtime behaves as in 0.11.0. The signed distribution uses the library release tag `v0.7.2`.
