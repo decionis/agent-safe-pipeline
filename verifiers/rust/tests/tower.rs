@@ -67,6 +67,11 @@ fn the_layer_answers_the_vectors_outcomes() {
             "dispatch-replayed-within-lease",
             "payload-changed-after-claim",
             "copied-headers-unsigned",
+            // Step 7a's outcomes that do not turn on a resource the layer
+            // cannot name.
+            "delegation-attested-accepts",
+            "delegation-environment-out-of-scope",
+            "delegation-refused-by-provider",
         ] {
             let vector = load(&vectors_directory().join(format!("{name}.json")));
             let service =

@@ -1,11 +1,14 @@
 # Verifying Provider Profile
 
-`agent-safe.verifying-provider/1`, version 0.4, status **draft**. Section 7, the effect receipt, is
+`agent-safe.verifying-provider/1`, version 0.5, status **draft**. Section 7, the effect receipt, is
 normative as of version 0.2: the Decionis OpenAPI document carries it, the executor forwards it,
 and five implementations build one from the same vectors. Step 9, the target's state version, is
 new in 0.3: the attestation carries the version of the target the grant was decided against, and
 the same five implementations hold the write to it from the same vectors. Version 0.4 states what
-"the path" is: as the request line carries it, percent-encoding intact.
+"the path" is: as the request line carries it, percent-encoding intact. Step 7a, the delegation,
+is new in 0.5: when a vendor's agent acted for the customer under a delegation, the attestation
+carries the chain, and the same five implementations refuse a request outside it from the same
+vectors. A provider that never sees a delegated grant is unaffected.
 
 A system of record is the only party that can _refuse_ an instruction rather than merely fail to
 receive it. [Bypass resistance](../bypass-resistance.md) ranks the three chokepoints an execution
@@ -200,6 +203,64 @@ refusal is `ATTESTATION_DOES_NOT_DESCRIBE_THIS_REQUEST`:
 A provider that effects for more than one organisation SHOULD also require `org_id` to be the
 organisation this endpoint effects for. `nbf` MAY be checked, with the step 3 window.
 
+**Step 7a, the delegation.** A grant may be minted for a customer's systems at the request of
+another organisation's agent, acting under a delegation the customer granted, or under a
+sub-delegation of one. The authority checks the whole chain when it decides, and again when it
+attests the claim: every link still active, inside its validity window and its hours, and none
+giving more than the link above it. A chain revoked or expired before the claim therefore has no
+attestation. What is left is the provider's: whether it effects delegated work at all, and whether
+the request is inside every link as the provider itself knows the request. The attestation then
+carries three more claims, all three or none:
+
+- `action`: the action type the grant names;
+- `act` (RFC 8693): the agent that acted, with `sub` (`agent:` and its id), `org_id` (its
+  organisation) and `delegation_id` (the delegation it acted under). Under a sub-delegation it
+  holds `act` again, the actor one link up, nested once per link;
+- `authorization_details` (RFC 9396): one object per link, the link acted under first and the
+  delegation the customer granted last. Each has `type`
+  `https://decionis.com/authorization/execution-delegation`, `identifier` (the delegation's id),
+  `actions`, optionally `locations` and `environments`, and `parent` (the `identifier` of the
+  next object) on every object but the last. Other members (the allowance, the validity window,
+  the hours) are the authority's.
+
+A claim is present when its name is in the claims, whatever its value, `null` included. When none
+of the three is present, this step does not apply. Otherwise, in this order:
+
+1. A provider configured to effect only what the customer's own agents do refuses with
+   `DELEGATION_NOT_ACCEPTED`. Providers accept delegated grants unless configured otherwise.
+2. All of the following MUST hold, else the refusal is `DELEGATION_INVALID`. "Text" means a JSON
+   string of at least one character.
+   - `action` is text, and `authorization_details` is an array of one to four elements, every
+     one an object;
+   - `act` is an object, and so is the `act` nested in it at every depth up to the number of
+     elements, and no further: the actor at the last depth has no `act` member at all;
+   - the actor at each depth has text `sub` beginning `agent:`, text `org_id`, and a
+     `delegation_id` equal to the `identifier` of the element at the same position;
+   - every element has `type` equal to `https://decionis.com/authorization/execution-delegation`;
+     text `identifier`; `actions`, a non-empty array of text; and `locations` and `environments`
+     each either absent or an array of text, possibly empty;
+   - every element but the last has `parent` equal to the next element's `identifier`, and the
+     last has no `parent` member at all.
+3. For every element, else `DELEGATION_OUT_OF_SCOPE`:
+   - `action` is in `actions`: equal to an entry, or, for an entry ending `.*`, beginning with the
+     entry less its `*`. So `payments.wire.*` covers `payments.wire.send` but not
+     `payments.wire`, and an entry ending in `*` without the dot is compared as it stands;
+   - when the provider names the resource the request would change, it is in `locations`: equal
+     to an entry, or, for an entry ending `*`, beginning with the entry less its `*`; compared
+     with case. An element with no `locations`, or an empty one, allows any resource;
+   - when the provider states the environment it runs in (`production`, `staging`), it is in
+     `environments`. An element with no `environments`, or an empty one, allows any.
+
+"Without regard to case", for actions and environments, means both sides lower-cased by Unicode's
+default case mapping, as JavaScript's `toLowerCase` does, and then compared exactly. The authority
+issues action types and environments in ASCII, and the vectors use nothing else.
+
+A provider that names no resource, or states no environment, leaves that check to the authority,
+which made it when the grant was decided; a provider that knows its own SHOULD state it. A stated
+resource or environment is text: an empty one is a configuration the profile does not define. The
+step comes before step 8 on purpose: a refusal here leaves the grant unrecorded, as any refusal
+before step 8 does.
+
 **Step 8, single presentation.** The provider keeps `sub` until `exp`. If `sub` was recorded by
 an earlier acceptance, the refusal is `GRANT_REPLAYED`. Otherwise the provider records it before
 effecting. The record MUST be visible to every instance that could effect this grant within the
@@ -240,6 +301,9 @@ attestation.
 | `SIGNATURE_INVALID_OR_INCOMPLETE`            | Not sent by the executor for this request, or not covering what an effecting provider requires |
 | `ATTESTATION_INVALID`                        | Not the authority's attestation                                                                |
 | `ATTESTATION_DOES_NOT_DESCRIBE_THIS_REQUEST` | The authority's attestation, but of another grant, decision, intent, body, or time             |
+| `DELEGATION_NOT_ACCEPTED`                    | A delegated grant, at a provider that effects only what the customer's own agents do           |
+| `DELEGATION_INVALID`                         | A delegation chain that is not one the authority issues                                        |
+| `DELEGATION_OUT_OF_SCOPE`                    | A delegated grant whose action, resource or environment some link does not allow               |
 | `GRANT_REPLAYED`                             | The authority's attestation of this request, already accepted once                             |
 | `TARGET_STATE_CHANGED`                       | The authority's attestation of this request, but the target moved on since it was decided      |
 
@@ -255,6 +319,10 @@ attestation cannot be presented again inside the lease, and never carried the cl
 digest, so it finalizes nothing. Together: no instruction effects at the provider that the
 authority did not claim for exactly these parameters, which is the property the first row of the
 bypass-resistance table names.
+
+When a vendor's agent acted under a delegation, the provider also knows which agent, under which
+chain, and that the action, the resource it names and its environment are inside every link. The
+chain was active when the authority attested the claim, within the lease.
 
 When the grant names a version, the effect is also made against the target's state the decision
 was made on, or not at all: a write decided while the target was at one version cannot land after
@@ -362,7 +430,8 @@ receipt is the provider's statement beside it, compared with it, not a replaceme
 is self-contained: the provider's settings (whether it effects, its clock window, the time to
 verify at, the issuer it trusts), the executor keys it knows, the authority JWKS, and a sequence of
 requests, each with the outcome the procedure MUST reach and, for step 9, the target's version as
-the provider read it and the version the attestation hands back. Every vector is generated by the
+the provider read it and the version the attestation hands back, and, for step 7a, the resource
+the provider names and the environment it states. Every vector is generated by the
 executor's own signer and an independent signer for the attestation, and is run, in this
 repository, by the reference verifier in `@decionis/agentsafe` (`verifyProviderRequest`), by the
 Go implementation in `verifiers/envoy`, by the Java implementation in `verifiers/spring`, by the
@@ -441,6 +510,11 @@ tier (section 1) at which it is deployed, since the vectors cannot.
   it, and then writing leaves a window in which another write lands. The comparison is atomic with
   the effect, or it is the write's own precondition; a provider that compares and then writes
   without a lock has implemented step 9's code, not its guarantee.
+- **A delegation revoked inside the lease.** Step 7a reads the chain as the authority attested it
+  at the claim, so a revocation after the claim reaches the provider only when the lease ends: 30
+  seconds by default at Decionis, and never more than 300. The grant itself is revoked with the delegation, which the executor's
+  finalize and the grant's status list show; a provider that needs a revocation to stop a claimed
+  grant inside its lease reads that status list too.
 - **A receipt is public too.** It is verifiable by anyone who holds the registered public key and a
   bearer for nothing: it names identifiers and digests, never parameters or the claim token. What
   it commits the provider to is what it says it did.

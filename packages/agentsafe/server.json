@@ -9,13 +9,13 @@
     "source": "github",
     "subfolder": "packages/agentsafe"
   },
-  "version": "0.11.1",
+  "version": "0.11.2",
   "packages": [
     {
       "registryType": "npm",
       "registryBaseUrl": "https://registry.npmjs.org",
       "identifier": "@decionis/agentsafe",
-      "version": "0.11.1",
+      "version": "0.11.2",
       "runtimeHint": "npx",
       "transport": {
         "type": "stdio"

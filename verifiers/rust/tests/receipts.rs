@@ -42,6 +42,7 @@ fn receipt_of(vector: &Value) -> Receipt {
             claim_token_digest: text(attestation, "claim_token_digest"),
             jti: text(attestation, "jti"),
             exp: attestation["exp"].as_f64().expect("exp"),
+            delegation: None,
         },
         idempotency_key: optional(input, "idempotency_key"),
         effect: Effect {
@@ -136,6 +137,7 @@ fn a_receipt_is_not_built_from_what_it_cannot_stand_behind() {
         claim_token_digest: "c".into(),
         jti: "a".into(),
         exp: 1.0,
+        delegation: None,
     };
     let good = Receipt {
         kid: "k".into(),

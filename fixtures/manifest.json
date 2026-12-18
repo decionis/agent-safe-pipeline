@@ -231,6 +231,150 @@
       "containsCustomerData": false
     },
     {
+      "path": "conformance/provider/vectors/delegation-action-out-of-scope.json",
+      "family": "Verifying provider conformance vector",
+      "source": "synthetic",
+      "containsCustomerData": false
+    },
+    {
+      "path": "conformance/provider/vectors/delegation-actor-names-another-link.json",
+      "family": "Verifying provider conformance vector",
+      "source": "synthetic",
+      "containsCustomerData": false
+    },
+    {
+      "path": "conformance/provider/vectors/delegation-actor-not-an-agent.json",
+      "family": "Verifying provider conformance vector",
+      "source": "synthetic",
+      "containsCustomerData": false
+    },
+    {
+      "path": "conformance/provider/vectors/delegation-actors-outnumber-links.json",
+      "family": "Verifying provider conformance vector",
+      "source": "synthetic",
+      "containsCustomerData": false
+    },
+    {
+      "path": "conformance/provider/vectors/delegation-attested-accepts.json",
+      "family": "Verifying provider conformance vector",
+      "source": "synthetic",
+      "containsCustomerData": false
+    },
+    {
+      "path": "conformance/provider/vectors/delegation-chain-too-long.json",
+      "family": "Verifying provider conformance vector",
+      "source": "synthetic",
+      "containsCustomerData": false
+    },
+    {
+      "path": "conformance/provider/vectors/delegation-chain-without-action.json",
+      "family": "Verifying provider conformance vector",
+      "source": "synthetic",
+      "containsCustomerData": false
+    },
+    {
+      "path": "conformance/provider/vectors/delegation-chain-without-actor.json",
+      "family": "Verifying provider conformance vector",
+      "source": "synthetic",
+      "containsCustomerData": false
+    },
+    {
+      "path": "conformance/provider/vectors/delegation-environment-compared-case-insensitively.json",
+      "family": "Verifying provider conformance vector",
+      "source": "synthetic",
+      "containsCustomerData": false
+    },
+    {
+      "path": "conformance/provider/vectors/delegation-environment-out-of-scope.json",
+      "family": "Verifying provider conformance vector",
+      "source": "synthetic",
+      "containsCustomerData": false
+    },
+    {
+      "path": "conformance/provider/vectors/delegation-link-of-another-type.json",
+      "family": "Verifying provider conformance vector",
+      "source": "synthetic",
+      "containsCustomerData": false
+    },
+    {
+      "path": "conformance/provider/vectors/delegation-link-without-actions.json",
+      "family": "Verifying provider conformance vector",
+      "source": "synthetic",
+      "containsCustomerData": false
+    },
+    {
+      "path": "conformance/provider/vectors/delegation-null-claim-is-present.json",
+      "family": "Verifying provider conformance vector",
+      "source": "synthetic",
+      "containsCustomerData": false
+    },
+    {
+      "path": "conformance/provider/vectors/delegation-parent-missing.json",
+      "family": "Verifying provider conformance vector",
+      "source": "synthetic",
+      "containsCustomerData": false
+    },
+    {
+      "path": "conformance/provider/vectors/delegation-refusal-leaves-the-grant-unspent.json",
+      "family": "Verifying provider conformance vector",
+      "source": "synthetic",
+      "containsCustomerData": false
+    },
+    {
+      "path": "conformance/provider/vectors/delegation-refused-by-provider.json",
+      "family": "Verifying provider conformance vector",
+      "source": "synthetic",
+      "containsCustomerData": false
+    },
+    {
+      "path": "conformance/provider/vectors/delegation-refusing-provider-accepts-the-customers-own.json",
+      "family": "Verifying provider conformance vector",
+      "source": "synthetic",
+      "containsCustomerData": false
+    },
+    {
+      "path": "conformance/provider/vectors/delegation-resource-out-of-scope.json",
+      "family": "Verifying provider conformance vector",
+      "source": "synthetic",
+      "containsCustomerData": false
+    },
+    {
+      "path": "conformance/provider/vectors/delegation-resource-outside-the-narrowest-link.json",
+      "family": "Verifying provider conformance vector",
+      "source": "synthetic",
+      "containsCustomerData": false
+    },
+    {
+      "path": "conformance/provider/vectors/delegation-root-names-a-parent.json",
+      "family": "Verifying provider conformance vector",
+      "source": "synthetic",
+      "containsCustomerData": false
+    },
+    {
+      "path": "conformance/provider/vectors/delegation-root-parent-null.json",
+      "family": "Verifying provider conformance vector",
+      "source": "synthetic",
+      "containsCustomerData": false
+    },
+    {
+      "path": "conformance/provider/vectors/delegation-sub-delegated-accepts.json",
+      "family": "Verifying provider conformance vector",
+      "source": "synthetic",
+      "containsCustomerData": false
+    },
+    {
+      "path": "conformance/provider/vectors/delegation-unstated-resource-and-environment-accepts.json",
+      "family": "Verifying provider conformance vector",
+      "source": "synthetic",
+      "containsCustomerData": false
+    },
+    {
+      "path": "conformance/provider/vectors/delegation-wildcard-does-not-cover-its-namespace.json",
+      "family": "Verifying provider conformance vector",
+      "source": "synthetic",
+      "containsCustomerData": false
+    },
+    {
       "path": "conformance/provider/vectors/dispatch-attested-accepts.json",
       "family": "Verifying provider conformance vector",
       "source": "synthetic",

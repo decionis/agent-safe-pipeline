@@ -1,4 +1,24 @@
+using System.Collections.Generic;
+
 namespace Decionis.VerifyingProvider;
+
+/// <summary>
+/// The delegation a grant was claimed under, when a vendor's agent acted for
+/// the customer, as step 7a read it: the action the grant names, the agent
+/// that acted, and every link from the delegation it acted under up to the one
+/// the customer granted.
+/// </summary>
+/// <param name="Action">The action type the grant names.</param>
+/// <param name="DelegationId">The delegation acted under, the first of <paramref name="Chain"/>.</param>
+/// <param name="Agent">The agent that acted, <c>agent:{id}</c>.</param>
+/// <param name="AgentOrgId">The organisation that agent belongs to.</param>
+/// <param name="Chain">Every delegation id, the one acted under first.</param>
+public sealed record AttestedDelegation(
+    string Action,
+    string DelegationId,
+    string Agent,
+    string AgentOrgId,
+    IReadOnlyList<string> Chain);
 
 /// <summary>
 /// The part of the attestation the provider reads; the authority's schema has
@@ -6,7 +26,8 @@ namespace Decionis.VerifyingProvider;
 /// what a receipt (<see cref="EffectReceipt"/>, VP-3) is built from.
 /// <see cref="ExpectedStateVersion"/> is the target's version the grant was
 /// decided against, when the attestation names one: the precondition of the
-/// write, compared as a strong <c>If-Match</c> is.
+/// write, compared as a strong <c>If-Match</c> is. <see cref="Delegation"/> is
+/// present only when the grant was claimed under a delegation, which step 7a held.
 /// </summary>
 public sealed record ClaimAttestation(
     string Iss,
@@ -19,7 +40,8 @@ public sealed record ClaimAttestation(
     string ClaimTokenDigest,
     string Jti,
     double Exp,
-    string? ExpectedStateVersion = null);
+    string? ExpectedStateVersion = null,
+    AttestedDelegation? Delegation = null);
 
 /// <summary>
 /// The outcome of the procedure for one request. <see cref="Attestation"/> is
@@ -35,6 +57,9 @@ public sealed record Verdict(bool Accepted, string? ReasonCode, ClaimAttestation
     public const string SignatureInvalidOrIncomplete = "SIGNATURE_INVALID_OR_INCOMPLETE";
     public const string AttestationInvalid = "ATTESTATION_INVALID";
     public const string AttestationDoesNotDescribeThisRequest = "ATTESTATION_DOES_NOT_DESCRIBE_THIS_REQUEST";
+    public const string DelegationNotAccepted = "DELEGATION_NOT_ACCEPTED";
+    public const string DelegationInvalid = "DELEGATION_INVALID";
+    public const string DelegationOutOfScope = "DELEGATION_OUT_OF_SCOPE";
     public const string GrantReplayed = "GRANT_REPLAYED";
     public const string TargetStateChanged = "TARGET_STATE_CHANGED";
 

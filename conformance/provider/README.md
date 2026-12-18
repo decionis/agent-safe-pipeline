@@ -54,7 +54,12 @@ reach for each.
   change, for step 9: a string, or `null` for a target that no longer exists. Absent, the provider
   states none and applies the attested version at its own write. It is ignored when the
   attestation names no version.
-- `expect.outcome` is `ACCEPT` or `REFUSE`; a refusal names its `reason_code`, one of the five the
+- `target_resource`, when present, is the resource the request would change, as the provider
+  names it, for step 7a. Absent, the provider names none and leaves the resource to the authority.
+- `provider.environment`, when present, is the environment the provider runs in, for step 7a;
+  absent, it states none. `provider.delegation` is `accept` or `refuse`, whether it effects grants
+  a vendor's agent claimed under a delegation; absent, it accepts them.
+- `expect.outcome` is `ACCEPT` or `REFUSE`; a refusal names its `reason_code`, one of the eight the
   profile defines. `expect.expected_state_version`, on an acceptance or a `TARGET_STATE_CHANGED`
   refusal, is the version the verdict's attestation MUST hand back; where `expect` names none, an
   accepted attestation MUST carry none. The `state-version-*` vectors pin step 9.
@@ -135,40 +140,64 @@ executor's wire format or the profile changes, never to make a failing implement
 
 ## What the cases cover
 
-| Vector                                               | Level | Refuses with, or accepts                      |
-| ---------------------------------------------------- | ----- | --------------------------------------------- |
-| `dispatch-attested-accepts`                          | VP-2  | accept                                        |
-| `dispatch-replayed-within-lease`                     | VP-2  | accept, then `GRANT_REPLAYED`                 |
-| `dispatch-hmac-attested-accepts`                     | VP-2  | accept                                        |
-| `attestation-digest-is-canonical-not-raw`            | VP-2  | accept                                        |
-| `read-base-components-accepts-for-read`              | VP-1  | accept, for a provider that effects nothing   |
-| `read-base-components-refused-by-effecting-provider` | VP-1  | `SIGNATURE_INVALID_OR_INCOMPLETE`             |
-| `copied-headers-unsigned`                            | VP-1  | `SIGNATURE_INVALID_OR_INCOMPLETE`             |
-| `body-altered-after-signing`                         | VP-1  | `SIGNATURE_INVALID_OR_INCOMPLETE`             |
-| `covered-header-altered-after-signing`               | VP-1  | `SIGNATURE_INVALID_OR_INCOMPLETE`             |
-| `signature-omits-grant-components`                   | VP-1  | `SIGNATURE_INVALID_OR_INCOMPLETE`             |
-| `unknown-keyid`                                      | VP-1  | `SIGNATURE_INVALID_OR_INCOMPLETE`             |
-| `created-outside-window`                             | VP-1  | `SIGNATURE_INVALID_OR_INCOMPLETE`             |
-| `dispatch-hmac-wrong-material`                       | VP-1  | `SIGNATURE_INVALID_OR_INCOMPLETE`             |
-| `attestation-signed-by-unknown-key`                  | VP-2  | `ATTESTATION_INVALID`                         |
-| `attestation-wrong-typ`                              | VP-2  | `ATTESTATION_INVALID`                         |
-| `attestation-payload-tampered`                       | VP-2  | `ATTESTATION_INVALID`                         |
-| `attestation-issuer-differs`                         | VP-2  | `ATTESTATION_INVALID`                         |
-| `attestation-lacks-claim-token-digest`               | VP-2  | `ATTESTATION_INVALID`                         |
-| `attestation-for-another-grant`                      | VP-2  | `ATTESTATION_DOES_NOT_DESCRIBE_THIS_REQUEST`  |
-| `attestation-for-another-decision`                   | VP-2  | `ATTESTATION_DOES_NOT_DESCRIBE_THIS_REQUEST`  |
-| `attestation-intent-hash-differs`                    | VP-2  | `ATTESTATION_DOES_NOT_DESCRIBE_THIS_REQUEST`  |
-| `payload-changed-after-claim`                        | VP-2  | `ATTESTATION_DOES_NOT_DESCRIBE_THIS_REQUEST`  |
-| `attestation-expired`                                | VP-2  | `ATTESTATION_DOES_NOT_DESCRIBE_THIS_REQUEST`  |
-| `attestation-canonicalization-profile-unknown`       | VP-2  | `ATTESTATION_DOES_NOT_DESCRIBE_THIS_REQUEST`  |
-| `body-not-i-json`                                    | VP-2  | `ATTESTATION_DOES_NOT_DESCRIBE_THIS_REQUEST`  |
-| `state-version-unchanged-accepts`                    | VP-2  | accept, handing the version back              |
-| `state-version-left-to-the-write`                    | VP-2  | accept, handing the version to the write      |
-| `state-version-not-named-ignores-target`             | VP-2  | accept                                        |
-| `state-version-changed-refused`                      | VP-2  | `TARGET_STATE_CHANGED`, then `GRANT_REPLAYED` |
-| `state-version-compared-strongly`                    | VP-2  | `TARGET_STATE_CHANGED`                        |
-| `state-version-target-gone-refused`                  | VP-2  | `TARGET_STATE_CHANGED`                        |
-| `state-version-not-a-string`                         | VP-2  | `ATTESTATION_INVALID`                         |
+| Vector                                                   | Level | Refuses with, or accepts                        |
+| -------------------------------------------------------- | ----- | ----------------------------------------------- |
+| `dispatch-attested-accepts`                              | VP-2  | accept                                          |
+| `dispatch-replayed-within-lease`                         | VP-2  | accept, then `GRANT_REPLAYED`                   |
+| `dispatch-hmac-attested-accepts`                         | VP-2  | accept                                          |
+| `attestation-digest-is-canonical-not-raw`                | VP-2  | accept                                          |
+| `read-base-components-accepts-for-read`                  | VP-1  | accept, for a provider that effects nothing     |
+| `read-base-components-refused-by-effecting-provider`     | VP-1  | `SIGNATURE_INVALID_OR_INCOMPLETE`               |
+| `copied-headers-unsigned`                                | VP-1  | `SIGNATURE_INVALID_OR_INCOMPLETE`               |
+| `body-altered-after-signing`                             | VP-1  | `SIGNATURE_INVALID_OR_INCOMPLETE`               |
+| `covered-header-altered-after-signing`                   | VP-1  | `SIGNATURE_INVALID_OR_INCOMPLETE`               |
+| `signature-omits-grant-components`                       | VP-1  | `SIGNATURE_INVALID_OR_INCOMPLETE`               |
+| `unknown-keyid`                                          | VP-1  | `SIGNATURE_INVALID_OR_INCOMPLETE`               |
+| `created-outside-window`                                 | VP-1  | `SIGNATURE_INVALID_OR_INCOMPLETE`               |
+| `dispatch-hmac-wrong-material`                           | VP-1  | `SIGNATURE_INVALID_OR_INCOMPLETE`               |
+| `attestation-signed-by-unknown-key`                      | VP-2  | `ATTESTATION_INVALID`                           |
+| `attestation-wrong-typ`                                  | VP-2  | `ATTESTATION_INVALID`                           |
+| `attestation-payload-tampered`                           | VP-2  | `ATTESTATION_INVALID`                           |
+| `attestation-issuer-differs`                             | VP-2  | `ATTESTATION_INVALID`                           |
+| `attestation-lacks-claim-token-digest`                   | VP-2  | `ATTESTATION_INVALID`                           |
+| `attestation-for-another-grant`                          | VP-2  | `ATTESTATION_DOES_NOT_DESCRIBE_THIS_REQUEST`    |
+| `attestation-for-another-decision`                       | VP-2  | `ATTESTATION_DOES_NOT_DESCRIBE_THIS_REQUEST`    |
+| `attestation-intent-hash-differs`                        | VP-2  | `ATTESTATION_DOES_NOT_DESCRIBE_THIS_REQUEST`    |
+| `payload-changed-after-claim`                            | VP-2  | `ATTESTATION_DOES_NOT_DESCRIBE_THIS_REQUEST`    |
+| `attestation-expired`                                    | VP-2  | `ATTESTATION_DOES_NOT_DESCRIBE_THIS_REQUEST`    |
+| `attestation-canonicalization-profile-unknown`           | VP-2  | `ATTESTATION_DOES_NOT_DESCRIBE_THIS_REQUEST`    |
+| `body-not-i-json`                                        | VP-2  | `ATTESTATION_DOES_NOT_DESCRIBE_THIS_REQUEST`    |
+| `state-version-unchanged-accepts`                        | VP-2  | accept, handing the version back                |
+| `state-version-left-to-the-write`                        | VP-2  | accept, handing the version to the write        |
+| `state-version-not-named-ignores-target`                 | VP-2  | accept                                          |
+| `state-version-changed-refused`                          | VP-2  | `TARGET_STATE_CHANGED`, then `GRANT_REPLAYED`   |
+| `state-version-compared-strongly`                        | VP-2  | `TARGET_STATE_CHANGED`                          |
+| `state-version-target-gone-refused`                      | VP-2  | `TARGET_STATE_CHANGED`                          |
+| `state-version-not-a-string`                             | VP-2  | `ATTESTATION_INVALID`                           |
+| `delegation-attested-accepts`                            | VP-2  | accept                                          |
+| `delegation-sub-delegated-accepts`                       | VP-2  | accept                                          |
+| `delegation-unstated-resource-and-environment-accepts`   | VP-2  | accept                                          |
+| `delegation-environment-compared-case-insensitively`     | VP-2  | accept                                          |
+| `delegation-refusing-provider-accepts-the-customers-own` | VP-2  | accept, for a provider that refuses delegations |
+| `delegation-refusal-leaves-the-grant-unspent`            | VP-2  | `DELEGATION_OUT_OF_SCOPE`, then accept          |
+| `delegation-refused-by-provider`                         | VP-2  | `DELEGATION_NOT_ACCEPTED`                       |
+| `delegation-resource-out-of-scope`                       | VP-2  | `DELEGATION_OUT_OF_SCOPE`                       |
+| `delegation-resource-outside-the-narrowest-link`         | VP-2  | `DELEGATION_OUT_OF_SCOPE`                       |
+| `delegation-environment-out-of-scope`                    | VP-2  | `DELEGATION_OUT_OF_SCOPE`                       |
+| `delegation-action-out-of-scope`                         | VP-2  | `DELEGATION_OUT_OF_SCOPE`                       |
+| `delegation-actor-names-another-link`                    | VP-2  | `DELEGATION_INVALID`                            |
+| `delegation-parent-missing`                              | VP-2  | `DELEGATION_INVALID`                            |
+| `delegation-root-names-a-parent`                         | VP-2  | `DELEGATION_INVALID`                            |
+| `delegation-actors-outnumber-links`                      | VP-2  | `DELEGATION_INVALID`                            |
+| `delegation-actor-not-an-agent`                          | VP-2  | `DELEGATION_INVALID`                            |
+| `delegation-link-of-another-type`                        | VP-2  | `DELEGATION_INVALID`                            |
+| `delegation-link-without-actions`                        | VP-2  | `DELEGATION_INVALID`                            |
+| `delegation-chain-too-long`                              | VP-2  | `DELEGATION_INVALID`                            |
+| `delegation-chain-without-actor`                         | VP-2  | `DELEGATION_INVALID`                            |
+| `delegation-chain-without-action`                        | VP-2  | `DELEGATION_INVALID`                            |
+| `delegation-wildcard-does-not-cover-its-namespace`       | VP-2  | `DELEGATION_OUT_OF_SCOPE`                       |
+| `delegation-null-claim-is-present`                       | VP-2  | `DELEGATION_INVALID`                            |
+| `delegation-root-parent-null`                            | VP-2  | `DELEGATION_INVALID`                            |
 
 `payload-changed-after-claim` is the case the profile exists for: the amount raised after the
 claim, the executor's signature valid over the changed body, the authority's attestation valid
@@ -176,6 +205,9 @@ over the original parameters, and the two digests disagreeing at the provider.
 `state-version-changed-refused` is its counterpart for the target: the parameters are exactly the
 ones decided, but someone else wrote to the record between the grant and the commit, so the
 provider reads another version and effects nothing.
+The `delegation-*` vectors pin step 7a: a vendor's agent acting for the customer under a chain of
+one or two links, and every way the chain can be out of scope at this provider or not one the
+authority issues.
 
 The receipt vectors:
 

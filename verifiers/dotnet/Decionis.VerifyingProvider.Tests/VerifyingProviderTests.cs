@@ -108,6 +108,87 @@ public class VerifyingProviderTests
         Assert.Null(verdict.Attestation!.ExpectedStateVersion);
     }
 
+    private static (VerifyingProvider Provider, ProviderRequest Request) First(string name, Func<ProviderOptions, ProviderOptions> configure)
+    {
+        var vector = Vector.Load(System.IO.Path.Combine(Vector.Directory(), name + ".json"));
+        return (new VerifyingProvider(configure(vector.Options())), vector.Requests[0].Received());
+    }
+
+    [Fact]
+    public void StepSevenAHandsBackTheChainItHeld()
+    {
+        var (provider, request) = First("delegation-sub-delegated-accepts");
+        var verdict = provider.Verify(request, ProviderTarget.OfResource("wires/synthetic-vendor-7781"));
+        Assert.True(verdict.Accepted, verdict.ReasonCode);
+        var delegation = verdict.Attestation!.Delegation!;
+        Assert.Equal("payments.wire.send", delegation.Action);
+        Assert.Equal("agent:subcontractor-agent", delegation.Agent);
+        Assert.Equal("00000000-0000-4000-8000-000000000010", delegation.AgentOrgId);
+        Assert.Equal("44444444-4444-4444-8444-000000000002", delegation.DelegationId);
+        Assert.Equal(new[] { "44444444-4444-4444-8444-000000000002", "44444444-4444-4444-8444-000000000001" }, delegation.Chain);
+        var (own, ownRequest) = First("dispatch-attested-accepts");
+        Assert.Null(own.Verify(ownRequest).Attestation!.Delegation);
+    }
+
+    [Fact]
+    public void StepSevenARefusesEveryDelegationAtAProviderThatAcceptsNoneBeforeReadingItsForm()
+    {
+        var (provider, request) = First("delegation-chain-without-actor", options => options with { AcceptsDelegations = false });
+        Assert.Equal(new Verdict(false, Verdict.DelegationNotAccepted, null), provider.Verify(request));
+        var (accepting, same) = First("delegation-chain-without-actor");
+        Assert.Equal(new Verdict(false, Verdict.DelegationInvalid, null), accepting.Verify(same));
+    }
+
+    [Theory]
+    [InlineData("wires/synthetic-vendor-7781", true)]
+    [InlineData("wires/synthetic-vendor-", true)]
+    [InlineData("wires/synthetic-vendor", false)]
+    [InlineData("WIRES/synthetic-vendor-7781", false)]
+    [InlineData("wires/another-beneficiary", false)]
+    public void StepSevenAComparesTheResourceWithCaseAndAStarAsAPrefix(string resource, bool within)
+    {
+        var (provider, request) = First("delegation-attested-accepts");
+        var verdict = provider.Verify(request, ProviderTarget.OfResource(resource));
+        Assert.Equal(within, verdict.Accepted);
+        Assert.Equal(within ? null : Verdict.DelegationOutOfScope, verdict.ReasonCode);
+    }
+
+    [Theory]
+    [InlineData("production", true)]
+    [InlineData("PRODUCTION", true)]
+    [InlineData("prod", false)]
+    [InlineData("staging", false)]
+    [InlineData(null, true)]
+    public void StepSevenAComparesTheEnvironmentWithoutCase(string? environment, bool within)
+    {
+        var (provider, request) = First("delegation-attested-accepts", options => options with { Environment = environment });
+        var verdict = provider.Verify(request);
+        Assert.Equal(within, verdict.Accepted);
+        Assert.Equal(within ? null : Verdict.DelegationOutOfScope, verdict.ReasonCode);
+    }
+
+    [Fact]
+    public void StepSevenALeavesTheGrantUnspentAndTheVersionUnread()
+    {
+        var (provider, request) = First("delegation-attested-accepts");
+        // Out of scope, and a version read beside it: step 7a comes first, so the
+        // refusal is the delegation's and nothing is recorded.
+        var outside = new ProviderTarget("\"anything\"") { Resource = "wires/another-beneficiary" };
+        Assert.Equal(new Verdict(false, Verdict.DelegationOutOfScope, null), provider.Verify(request, outside));
+        Assert.True(provider.Verify(request, ProviderTarget.OfResource("wires/synthetic-vendor-7781")).Accepted);
+        Assert.Equal(new Verdict(false, Verdict.GrantReplayed, null), provider.Verify(request));
+    }
+
+    [Fact]
+    public void StepNineComparesNoVersionForATargetNamedByItsResourceAlone()
+    {
+        var (provider, request) = First("state-version-unchanged-accepts");
+        var verdict = provider.Verify(request, ProviderTarget.OfResource("wires/anything"));
+        Assert.True(verdict.Accepted, verdict.ReasonCode);
+        Assert.Equal("\"17\"", verdict.Attestation!.ExpectedStateVersion);
+        Assert.Null(verdict.Attestation.Delegation);
+    }
+
     [Theory]
     [InlineData("{\"a\":1,\"a\":2}")]
     [InlineData("{\"x\":{\"a\":1,\"b\":2,\"a\":3}}")]
