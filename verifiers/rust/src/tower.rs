@@ -7,7 +7,7 @@
 //! verifying provider only when the system of record admits nothing but that
 //! hop (the profile's section 1).
 
-use crate::{verify, ClaimAttestation, Options, Refusal, Request, Verdict};
+use crate::{verify, ClaimAttestation, Options, Refusal, Request, Target, Verdict};
 use bytes::Bytes;
 use http::{header, HeaderMap, Request as HttpRequest, Response, StatusCode};
 use http_body_util::{BodyExt, Full, Limited};
@@ -113,7 +113,10 @@ where
             };
             // The layer cannot read the target, so it states none: step 9 is
             // the inner service's, at its write, with the attestation it is
-            // handed in the request's extensions.
+            // handed in the request's extensions. Nor does it name the
+            // resource, so step 7a leaves that to the authority, which checked
+            // it when the grant was decided; the environment, when the
+            // options state one, it holds every link to.
             let verdict = verify(
                 &Request {
                     method: parts.method.as_str(),
@@ -122,7 +125,7 @@ where
                     headers: &headers,
                 },
                 &options,
-                None,
+                Target::default(),
             );
             match verdict {
                 Verdict::Accepted(attestation) => {

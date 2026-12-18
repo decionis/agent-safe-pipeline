@@ -1,7 +1,7 @@
 //! An independent Rust implementation of the Verifying Provider Profile
 //! (`docs/authority/verifying-provider.md` in the agent-safe-pipeline
-//! repository), VP-1 and VP-2, written against the profile's text and held to
-//! its vectors. It shares no code with the executor; that is the point of a
+//! repository), VP-1 and VP-2, the delegation of step 7a included, written
+//! against the profile's text and held to its vectors. It shares no code with the executor; that is the point of a
 //! second implementation.
 //!
 //! [`verify`] is the whole procedure for one received request. With the
@@ -30,6 +30,10 @@ pub use receipt::{Effect, EffectStatus, Receipt, ReceiptError, RECEIPT_HEADER, R
 pub const ATTESTATION_TYPE: &str = "decionis-claim-attestation+jwt";
 /// The one canonicalization profile this version defines.
 pub const JCS_PROFILE: &str = "RFC8785/JCS";
+/// The RFC 9396 `authorization_details` type of one link of a delegation chain.
+pub const DELEGATION_DETAILS_TYPE: &str = "https://decionis.com/authorization/execution-delegation";
+/// The most links a chain has: the delegation the customer granted and three below it.
+pub const DELEGATION_MAX_LINKS: usize = 4;
 const LABEL: &str = "agentsafe";
 
 const BASE_COMPONENTS: [&str; 5] = [
@@ -56,6 +60,14 @@ pub enum Refusal {
     SignatureInvalidOrIncomplete,
     AttestationInvalid,
     AttestationDoesNotDescribeThisRequest,
+    /// A delegated grant, at a provider that effects only what the
+    /// customer's own agents do.
+    DelegationNotAccepted,
+    /// A delegation chain that is not one the authority issues.
+    DelegationInvalid,
+    /// A delegated grant whose action, resource or environment some link
+    /// does not allow.
+    DelegationOutOfScope,
     GrantReplayed,
     /// The provider's own refusal of a genuine, now spent, attestation: the
     /// target moved on. The claims are handed back, boxed as an acceptance's
@@ -73,6 +85,9 @@ impl Refusal {
             Refusal::AttestationDoesNotDescribeThisRequest => {
                 "ATTESTATION_DOES_NOT_DESCRIBE_THIS_REQUEST"
             }
+            Refusal::DelegationNotAccepted => "DELEGATION_NOT_ACCEPTED",
+            Refusal::DelegationInvalid => "DELEGATION_INVALID",
+            Refusal::DelegationOutOfScope => "DELEGATION_OUT_OF_SCOPE",
             Refusal::GrantReplayed => "GRANT_REPLAYED",
             Refusal::TargetStateChanged(_) => "TARGET_STATE_CHANGED",
         }
@@ -225,6 +240,17 @@ pub fn unix_now() -> u64 {
         .unwrap_or(0)
 }
 
+/// Whether a provider effects what a vendor's agent was delegated to do for
+/// the customer. Step 7a.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum DelegatedGrants {
+    /// Effect them, inside every link of the chain: the default.
+    #[default]
+    Accept,
+    /// Effect only what the customer's own agents do.
+    Refuse,
+}
+
 /// How this provider is configured.
 pub struct Options {
     /// Whether this endpoint effects anything; an effecting provider requires all eight components covered.
@@ -237,6 +263,14 @@ pub struct Options {
     pub authority_issuer: String,
     /// How far `created` may lie from now, each way, in seconds.
     pub clock_window_seconds: u64,
+    /// Whether this provider effects grants a vendor's agent claimed under a
+    /// delegation; [`DelegatedGrants::Accept`] unless configured otherwise.
+    pub delegation: DelegatedGrants,
+    /// The environment this provider runs in, as delegations name one
+    /// (`production`, `staging`), when it states one: a link that lists
+    /// environments must list it. A provider that knows its own should state
+    /// it. Step 7a.
+    pub environment: Option<String>,
     pub replay: Box<dyn ReplayStore>,
     /// The provider's clock, in seconds since the epoch.
     pub now: Box<dyn Fn() -> u64 + Send + Sync>,
@@ -272,14 +306,45 @@ pub struct ClaimAttestation {
     pub claim_token_digest: String,
     pub jti: String,
     pub exp: f64,
+    /// Present only when the grant was claimed under a delegation, which
+    /// step 7a held to the request.
+    pub delegation: Option<AttestedDelegation>,
 }
 
-/// What a request would change, as the provider reads it under the lock its
-/// effect takes, for step 9. A provider that cannot read it before effecting
-/// passes none, and applies the attestation's `expected_state_version` as its
-/// write's own precondition.
+/// The delegation a grant was claimed under, when a vendor's agent acted for
+/// the customer: the action the grant names, the agent that acted, and every
+/// link from the delegation it acted under up to the one the customer granted.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct AttestedDelegation {
+    pub action: String,
+    /// The delegation acted under, the first of `chain`.
+    pub delegation_id: String,
+    /// The agent that acted, `agent:{id}`.
+    pub agent: String,
+    /// The organisation that agent belongs to.
+    pub agent_org_id: String,
+    /// Every delegation id, the one acted under first.
+    pub chain: Vec<String>,
+}
+
+/// What a request would change, as the provider knows it: the resource, for
+/// step 7a, and its version, read under the lock its effect takes, for step
+/// 9. The default states neither.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct Target<'a> {
+    /// The resource the request would change, as the provider names it:
+    /// checked against every link's `locations`. Absent, step 7a leaves the
+    /// resource to the authority, which checked it when the grant was decided.
+    pub resource: Option<&'a str>,
+    /// The target's version now. A provider that cannot read it before
+    /// effecting states none, and applies the attestation's
+    /// `expected_state_version` as its write's own precondition.
+    pub version: Option<StateVersion<'a>>,
+}
+
+/// The target's version, as the provider read it for step 9.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Target<'a> {
+pub enum StateVersion<'a> {
     /// The target's version now: an entity tag with its quotes, a resource version.
     At(&'a str),
     /// The target no longer exists, so it is at no version.
@@ -305,10 +370,10 @@ pub fn content_digest(body: Option<&[u8]>) -> String {
 }
 
 /// The whole procedure for one received request. `target` is the provider's
-/// own read of what the request would change, for step 9; without it the step
-/// is the provider's, at its write, with the accepted claims'
-/// `expected_state_version`.
-pub fn verify(request: &Request<'_>, options: &Options, target: Option<Target<'_>>) -> Verdict {
+/// own read of what the request would change: its resource, for step 7a, and
+/// its version, for step 9; without a version the step is the provider's, at
+/// its write, with the accepted claims' `expected_state_version`.
+pub fn verify(request: &Request<'_>, options: &Options, target: Target<'_>) -> Verdict {
     let now = (options.now)();
     if !signature_holds(request, options, now) {
         return Verdict::Refused(Refusal::SignatureInvalidOrIncomplete);
@@ -316,7 +381,7 @@ pub fn verify(request: &Request<'_>, options: &Options, target: Option<Target<'_
     if !options.effects {
         return Verdict::Accepted(None);
     }
-    let Some(attestation) = attestation_of(
+    let Some((mut attestation, claims)) = attestation_of(
         request.headers.get("x-agent-safe-claim-attestation"),
         options,
     ) else {
@@ -324,6 +389,12 @@ pub fn verify(request: &Request<'_>, options: &Options, target: Option<Target<'_
     };
     if !described(&attestation, request, now) {
         return Verdict::Refused(Refusal::AttestationDoesNotDescribeThisRequest);
+    }
+    // Step 7a, before the presentation is recorded: a delegation this
+    // provider will not effect leaves the grant unspent here.
+    match delegation_of(&claims, options, target.resource) {
+        Ok(delegation) => attestation.delegation = delegation,
+        Err(refusal) => return Verdict::Refused(refusal),
     }
     if !options
         .replay
@@ -335,9 +406,12 @@ pub fn verify(request: &Request<'_>, options: &Options, target: Option<Target<'_
     // and now spent, and what refuses is the provider's own state, compared
     // byte for byte as a strong If-Match compares. A target that no longer
     // exists is at no version.
-    let changed = match (attestation.expected_state_version.as_deref(), target) {
-        (Some(expected), Some(Target::At(version))) => version != expected,
-        (Some(_), Some(Target::Gone)) => true,
+    let changed = match (
+        attestation.expected_state_version.as_deref(),
+        target.version,
+    ) {
+        (Some(expected), Some(StateVersion::At(version))) => version != expected,
+        (Some(_), Some(StateVersion::Gone)) => true,
         (None, _) | (_, None) => false,
     };
     if changed {
@@ -479,8 +553,12 @@ fn base64url(text: &str) -> Result<Vec<u8>, base64::DecodeError> {
 }
 
 // Step 6: the attestation by form, key, signature, issuer and the shape of
-// its claims; the claims when it is the authority's.
-fn attestation_of(compact: Option<&String>, options: &Options) -> Option<ClaimAttestation> {
+// its claims; what the provider reads of them, and the claims as received for
+// step 7a, when it is the authority's.
+fn attestation_of(
+    compact: Option<&String>,
+    options: &Options,
+) -> Option<(ClaimAttestation, Value)> {
     let compact = compact?;
     let mut parts = compact.split('.');
     let (header, payload, signature) = (parts.next()?, parts.next()?, parts.next()?);
@@ -524,11 +602,12 @@ fn attestation_of(compact: Option<&String>, options: &Options) -> Option<ClaimAt
         claim_token_digest: text(&claims, "claim_token_digest")?,
         jti: text(&claims, "jti")?,
         exp: claims.get("exp").and_then(Value::as_f64)?,
+        delegation: None,
     };
     if attestation.iss != options.authority_issuer {
         return None;
     }
-    Some(attestation)
+    Some((attestation, claims))
 }
 
 // Step 7: whether the attestation describes this request.
@@ -546,6 +625,163 @@ fn described(attestation: &ClaimAttestation, request: &Request<'_>, now: u64) ->
         && attestation.execution_payload_canonicalization_profile == JCS_PROFILE
         && attestation.execution_payload_digest == digest
         && attestation.exp.partial_cmp(&(now as f64)) == Some(std::cmp::Ordering::Greater)
+}
+
+// Step 7a: the delegation, when the attestation carries one. The authority
+// re-checked the whole chain when it attested the claim (every link active,
+// inside its validity and its hours, none wider than the one above), so a
+// chain revoked before the claim has no attestation; what is left is the
+// provider's: that it effects delegated work at all, that the chain is one the
+// authority issues, and that the action, this resource and this environment
+// are inside every link. None when there is no chain.
+fn delegation_of(
+    claims: &Value,
+    options: &Options,
+    resource: Option<&str>,
+) -> Result<Option<AttestedDelegation>, Refusal> {
+    if ["act", "authorization_details", "action"]
+        .iter()
+        .all(|name| claims.get(name).is_none())
+    {
+        return Ok(None);
+    }
+    if options.delegation == DelegatedGrants::Refuse {
+        return Err(Refusal::DelegationNotAccepted);
+    }
+    let Some((delegation, links)) = chain_of(claims) else {
+        return Err(Refusal::DelegationInvalid);
+    };
+    let environment = options.environment.as_deref();
+    for link in &links {
+        if !action_within(&link.actions, &delegation.action)
+            || resource.is_some_and(|resource| !resource_within(&link.locations, resource))
+            || environment
+                .is_some_and(|environment| !environment_within(&link.environments, environment))
+        {
+            return Err(Refusal::DelegationOutOfScope);
+        }
+    }
+    Ok(Some(delegation))
+}
+
+/// One link of a delegation chain, as far as the provider holds a request to it.
+struct ChainLink<'a> {
+    actions: Vec<&'a str>,
+    locations: Vec<&'a str>,
+    environments: Vec<&'a str>,
+}
+
+fn non_empty_text(value: Option<&Value>) -> Option<&str> {
+    value
+        .and_then(Value::as_str)
+        .filter(|text| !text.is_empty())
+}
+
+/// A list of non-empty strings, or an absent one as none when it may be
+/// absent; None for anything else, a required list that is empty included.
+fn texts_of(value: Option<&Value>, required: bool) -> Option<Vec<&str>> {
+    let Some(value) = value else {
+        return if required { None } else { Some(Vec::new()) };
+    };
+    let texts = value
+        .as_array()?
+        .iter()
+        .map(|entry| non_empty_text(Some(entry)))
+        .collect::<Option<Vec<_>>>()?;
+    if required && texts.is_empty() {
+        return None;
+    }
+    Some(texts)
+}
+
+/// Step 7a's form: the chain the attestation carries, read back into its
+/// links and the agent that acted, or None when it is not one the authority
+/// issues. `act` nests one level per link, the agent acting under the
+/// narrowest first; `authorization_details` lists the same links in the same
+/// order, each naming the one above it as its `parent`, the last naming none.
+fn chain_of(claims: &Value) -> Option<(AttestedDelegation, Vec<ChainLink<'_>>)> {
+    let action = non_empty_text(claims.get("action"))?;
+    let details = claims.get("authorization_details")?.as_array()?;
+    if details.len() > DELEGATION_MAX_LINKS || !details.iter().all(Value::is_object) {
+        return None;
+    }
+    let mut links = Vec::with_capacity(details.len());
+    let mut chain = Vec::with_capacity(details.len());
+    let mut actor = claims.get("act");
+    let mut leaf = None;
+    for (index, entry) in details.iter().enumerate() {
+        let acting = actor?.as_object()?;
+        let sub = non_empty_text(acting.get("sub")).filter(|sub| sub.starts_with("agent:"))?;
+        let org_id = non_empty_text(acting.get("org_id"))?;
+        let identifier = non_empty_text(entry.get("identifier"))?;
+        let parent = entry.get("parent");
+        let parent_holds = match details.get(index + 1) {
+            None => parent.is_none(),
+            Some(above) => parent == above.get("identifier"),
+        };
+        if entry.get("type").and_then(Value::as_str) != Some(DELEGATION_DETAILS_TYPE)
+            || acting.get("delegation_id").and_then(Value::as_str) != Some(identifier)
+            || !parent_holds
+        {
+            return None;
+        }
+        links.push(ChainLink {
+            actions: texts_of(entry.get("actions"), true)?,
+            locations: texts_of(entry.get("locations"), false)?,
+            environments: texts_of(entry.get("environments"), false)?,
+        });
+        chain.push(identifier.to_owned());
+        leaf.get_or_insert((sub, org_id));
+        actor = acting.get("act");
+    }
+    // One actor for each link, and no more, a null one included; and at least one link.
+    if actor.is_some() {
+        return None;
+    }
+    let (agent, agent_org_id) = leaf?;
+    Some((
+        AttestedDelegation {
+            action: action.to_owned(),
+            delegation_id: chain[0].clone(),
+            agent: agent.to_owned(),
+            agent_org_id: agent_org_id.to_owned(),
+            chain,
+        },
+        links,
+    ))
+}
+
+/// Exact, or under a `prefix.*`; without regard to case, as the authority
+/// matches a decision type.
+fn action_within(actions: &[&str], action: &str) -> bool {
+    let wanted = action.to_lowercase();
+    actions.iter().any(|entry| {
+        let pattern = entry.to_lowercase();
+        if pattern.ends_with(".*") {
+            wanted.starts_with(&pattern[..pattern.len() - 1])
+        } else {
+            wanted == pattern
+        }
+    })
+}
+
+/// Exact, or under one ending in `*`, with regard to case; a link that names
+/// none allows any.
+fn resource_within(locations: &[&str], resource: &str) -> bool {
+    locations.is_empty()
+        || locations.iter().any(|entry| match entry.strip_suffix('*') {
+            Some(prefix) => resource.starts_with(prefix),
+            None => resource == *entry,
+        })
+}
+
+/// Without regard to case; a link that names none allows any.
+fn environment_within(environments: &[&str], environment: &str) -> bool {
+    let wanted = environment.to_lowercase();
+    environments.is_empty()
+        || environments
+            .iter()
+            .any(|entry| entry.to_lowercase() == wanted)
 }
 
 #[cfg(test)]
@@ -574,5 +810,85 @@ mod tests {
         assert!(covered_components(r#"("@method" "x-other")"#).is_none());
         assert!(covered_components(r#"("@method)"#).is_none());
         assert!(covered_components(r#""@method""#).is_none());
+    }
+
+    fn link(identifier: &str, parent: Option<&str>) -> Value {
+        let mut link = serde_json::json!({
+            "type": DELEGATION_DETAILS_TYPE,
+            "identifier": identifier,
+            "actions": ["payments.wire.*"],
+        });
+        if let Some(parent) = parent {
+            link["parent"] = Value::from(parent);
+        }
+        link
+    }
+
+    fn actor(delegation_id: &str) -> Value {
+        serde_json::json!({ "sub": "agent:a", "org_id": "o", "delegation_id": delegation_id })
+    }
+
+    /// A chain of two links, the actor under the narrowest first.
+    fn two_links() -> Value {
+        let mut act = actor("d2");
+        act["act"] = actor("d1");
+        serde_json::json!({
+            "action": "payments.wire.send",
+            "act": act,
+            "authorization_details": [link("d2", Some("d1")), link("d1", None)],
+        })
+    }
+
+    #[test]
+    fn a_chain_reads_back_into_the_agent_and_its_links() {
+        let claims = two_links();
+        let (delegation, links) = chain_of(&claims).expect("a chain the authority issues");
+        assert_eq!(delegation.delegation_id, "d2");
+        assert_eq!(delegation.chain, ["d2", "d1"]);
+        assert_eq!(delegation.agent, "agent:a");
+        assert_eq!(links.len(), 2);
+    }
+
+    #[test]
+    fn a_chain_refuses_what_the_authority_never_issues() {
+        let broken: [fn(&mut Value); 8] = [
+            // A null actor beyond the last link is still one more actor.
+            |claims| claims["act"]["act"]["act"] = Value::Null,
+            // A null parent on the root is still a parent.
+            |claims| claims["authorization_details"][1]["parent"] = Value::Null,
+            |claims| claims["authorization_details"][0]["parent"] = Value::from("d9"),
+            |claims| claims["authorization_details"][1] = Value::from("d1"),
+            |claims| claims["authorization_details"][1]["locations"] = Value::Null,
+            |claims| claims["authorization_details"][1]["environments"] = serde_json::json!([""]),
+            |claims| claims["authorization_details"] = serde_json::json!([]),
+            |claims| claims["act"]["org_id"] = Value::from(""),
+        ];
+        for (index, breaking) in broken.iter().enumerate() {
+            let mut claims = two_links();
+            breaking(&mut claims);
+            assert!(chain_of(&claims).is_none(), "case {index}");
+        }
+        let mut five = two_links();
+        five["authorization_details"] = Value::Array(vec![link("d", None); 5]);
+        assert!(chain_of(&five).is_none());
+    }
+
+    #[test]
+    fn scope_matches_as_the_profile_compares() {
+        assert!(action_within(&["Payments.Wire.*"], "payments.wire.send"));
+        assert!(action_within(&["payments.wire.send"], "PAYMENTS.WIRE.SEND"));
+        // Only an entry ending `.*` is a prefix; a bare `*` is a name.
+        assert!(!action_within(&["payments.wire*"], "payments.wire.send"));
+        assert!(!action_within(&["payments.wire.*"], "payments.wire"));
+        assert!(resource_within(&[], "anything"));
+        assert!(resource_within(&["wires/vendor-*"], "wires/vendor-7781"));
+        assert!(!resource_within(&["wires/vendor-*"], "Wires/vendor-7781"));
+        assert!(!resource_within(
+            &["wires/vendor-7781"],
+            "wires/vendor-77810"
+        ));
+        assert!(environment_within(&[], "staging"));
+        assert!(environment_within(&["PRODUCTION"], "production"));
+        assert!(!environment_within(&["production"], "staging"));
     }
 }

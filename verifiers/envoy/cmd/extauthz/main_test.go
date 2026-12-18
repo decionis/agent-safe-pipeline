@@ -134,6 +134,43 @@ func TestHandlerAnswersTheVectorsOutcomes(t *testing.T) {
 	}
 }
 
+// The hop names no resource, so step 7a holds a delegated grant to the
+// provider's setting and its environment alone.
+func TestHandlerAppliesTheDelegationSettings(t *testing.T) {
+	for _, c := range []struct {
+		vector, delegation, environment string
+		status                          int
+		code                            string
+	}{
+		{"delegation-attested-accepts", "", "", http.StatusOK, ""},
+		{"delegation-resource-out-of-scope", "", "", http.StatusOK, ""},
+		{"delegation-attested-accepts", "refuse", "", http.StatusConflict, verifier.DelegationNotAccepted},
+		{"delegation-refusing-provider-accepts-the-customers-own", "refuse", "", http.StatusOK, ""},
+		{"delegation-attested-accepts", "", "Production", http.StatusOK, ""},
+		{"delegation-attested-accepts", "", "staging", http.StatusConflict, verifier.DelegationOutOfScope},
+		{"delegation-parent-missing", "", "", http.StatusConflict, verifier.DelegationInvalid},
+	} {
+		t.Setenv("DELEGATION", c.delegation)
+		t.Setenv("ENVIRONMENT", c.environment)
+		v := loadVector(t, c.vector)
+		w := serve(providerFor(t, v), v.Requests[0])
+		var refusal map[string]string
+		if c.status == http.StatusConflict {
+			if err := json.Unmarshal(w.Body.Bytes(), &refusal); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if w.Code != c.status || refusal["reason_code"] != c.code {
+			t.Errorf("%s, delegation %q, environment %q: %d %s", c.vector, c.delegation, c.environment, w.Code, w.Body.String())
+		}
+	}
+	// The rest of the environment is the last case's, which configured.
+	t.Setenv("DELEGATION", "Refuse")
+	if _, err := newProviderFromEnvironment(); err == nil || !strings.Contains(err.Error(), "DELEGATION") {
+		t.Fatalf("an unknown DELEGATION: %v", err)
+	}
+}
+
 func TestHandlerHandsOnTheAttestedStateVersionAndNoOtherOne(t *testing.T) {
 	sent := `"99"`
 	cases := []struct {

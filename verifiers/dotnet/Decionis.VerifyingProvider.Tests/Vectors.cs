@@ -18,6 +18,12 @@ public sealed class Vector
     public required long ClockWindowSeconds { get; init; }
     public required DateTimeOffset Now { get; init; }
     public required string AuthorityIssuer { get; init; }
+
+    /// <summary>Whether the provider effects delegated grants, for step 7a; absent, it accepts them.</summary>
+    public required bool AcceptsDelegations { get; init; }
+
+    /// <summary>The environment the provider states, for step 7a; null when it states none.</summary>
+    public required string? Environment { get; init; }
     public required List<ExecutorKey> ExecutorKeys { get; init; }
     public required Jwks AuthorityJwks { get; init; }
     public required List<VectorRequest> Requests { get; init; }
@@ -71,7 +77,7 @@ public sealed class Vector
                 Path = request.GetProperty("path").GetString()!,
                 Headers = headers,
                 Body = body.ValueKind == JsonValueKind.Null ? null : Encoding.UTF8.GetBytes(body.GetString()!),
-                Target = request.TryGetProperty("target_version", out var target) ? new ProviderTarget(target.ValueKind == JsonValueKind.Null ? null : target.GetString()) : null,
+                Target = TargetOf(request),
                 Outcome = expect.GetProperty("outcome").GetString()!,
                 ReasonCode = expect.TryGetProperty("reason_code", out var code) ? code.GetString() : null,
                 ExpectedStateVersion = expect.TryGetProperty("expected_state_version", out var version) ? version.GetString() : null,
@@ -86,16 +92,38 @@ public sealed class Vector
             ClockWindowSeconds = provider.GetProperty("clock_window_seconds").GetInt64(),
             Now = DateTimeOffset.Parse(provider.GetProperty("now").GetString()!, System.Globalization.CultureInfo.InvariantCulture),
             AuthorityIssuer = provider.GetProperty("authority_issuer").GetString()!,
+            AcceptsDelegations = !provider.TryGetProperty("delegation", out var delegation) || delegation.GetString() switch
+            {
+                "accept" => true,
+                "refuse" => false,
+                var other => throw new InvalidOperationException($"unknown delegation setting {other}"),
+            },
+            Environment = provider.TryGetProperty("environment", out var environment) ? environment.GetString() : null,
             ExecutorKeys = keys,
             AuthorityJwks = Jwks.Parse(root.GetProperty("authority_jwks").GetRawText()),
             Requests = requests,
         };
     }
 
+    /// <summary>
+    /// The provider's own read of the target: its version, for step 9, a null
+    /// version when it no longer exists; its resource, for step 7a; null when
+    /// the vector gives neither.
+    /// </summary>
+    private static ProviderTarget? TargetOf(JsonElement request)
+    {
+        var resource = request.TryGetProperty("target_resource", out var named) ? named.GetString() : null;
+        if (request.TryGetProperty("target_version", out var version))
+        {
+            return new ProviderTarget(version.ValueKind == JsonValueKind.Null ? null : version.GetString()) { Resource = resource };
+        }
+        return resource is null ? null : ProviderTarget.OfResource(resource);
+    }
+
     public ProviderOptions Options()
     {
         var now = Now;
-        return new ProviderOptions(Effects, ExecutorKeys, AuthorityJwks, AuthorityIssuer, TimeSpan.FromSeconds(ClockWindowSeconds), new MemoryReplayStore(() => now), () => now);
+        return new ProviderOptions(Effects, ExecutorKeys, AuthorityJwks, AuthorityIssuer, TimeSpan.FromSeconds(ClockWindowSeconds), new MemoryReplayStore(() => now), () => now, AcceptsDelegations, Environment);
     }
 }
 
@@ -106,7 +134,7 @@ public sealed class VectorRequest
     public required Dictionary<string, string> Headers { get; init; }
     public required byte[]? Body { get; init; }
 
-    /// <summary>The provider's own read of the target, for step 9: null when none is given, a null version when it no longer exists.</summary>
+    /// <summary>The provider's own read of the target, for steps 7a and 9: null when none is given, a null version when it no longer exists.</summary>
     public required ProviderTarget? Target { get; init; }
 
     public required string Outcome { get; init; }

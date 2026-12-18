@@ -65,6 +65,27 @@ it. An endpoint whose write must hold to the version applies `expected_state_ver
 write's precondition, a conditional write such as `If-Match`, atomically with the effect. Or it
 calls `Verify(request, target)` itself with the target's current version.
 
+## The delegation
+
+When a vendor's agent acted for the customer under a delegation the customer granted, or a
+sub-delegation of one, the attestation carries the chain: `action`, the agent that acted in `act`
+(RFC 8693), and one `authorization_details` link (RFC 9396) per delegation. That is step 7a, after
+step 7 and before the grant is recorded, so a refusal here leaves the grant unspent. A provider
+that effects only what the customer's own agents do sets `AcceptsDelegations: false`, and every
+delegated grant is `DELEGATION_NOT_ACCEPTED`; by default they are accepted. A chain that is not
+one the authority issues is `DELEGATION_INVALID`. An action, resource or environment some link
+does not allow is `DELEGATION_OUT_OF_SCOPE`.
+
+The provider states its environment once, `Environment: "production"` in `ProviderOptions`, and
+names the resource a request would change with the target:
+`Verify(request, ProviderTarget.OfResource("wires/vendor-7781"))`, or
+`new ProviderTarget(etag) { Resource = "wires/vendor-7781" }` beside a version it read. A provider
+that names no resource, or states no environment, leaves that check to the authority, which made
+it when the grant was decided. An accepted delegated grant hands back what step 7a read in
+`verdict.Attestation.Delegation`: the action, the agent and its organisation, and the chain of
+delegation ids, the one acted under first. The middleware applies the environment its options
+state and names no resource.
+
 ## Keys and the authority
 
 The executor names its key with `DOWNSTREAM_SIGNING_KEY_ID`; `ExecutorKey.Ed25519` takes that

@@ -15,8 +15,9 @@ import {
  * names the refusal. The signature half is `SignedRequestCredential.verify`,
  * unchanged; this adds what a provider does around it: the freshness window,
  * the key registry, the attestation, the canonical body digest, the single
- * presentation of a grant, and the target's state version the grant was
- * decided against. It is held to the same mutation gate,
+ * presentation of a grant, the delegation a vendor's agent acted under, and
+ * the target's state version the grant was decided against. It is held to
+ * the same mutation gate,
  * because a mutant that accepts what it should refuse is a provider that
  * effects what the authority never claimed.
  */
@@ -24,16 +25,40 @@ export type ProviderRefusalCode =
   | "SIGNATURE_INVALID_OR_INCOMPLETE"
   | "ATTESTATION_INVALID"
   | "ATTESTATION_DOES_NOT_DESCRIBE_THIS_REQUEST"
+  | "DELEGATION_INVALID"
+  | "DELEGATION_OUT_OF_SCOPE"
+  | "DELEGATION_NOT_ACCEPTED"
   | "GRANT_REPLAYED"
   | "TARGET_STATE_CHANGED";
 
 export const ATTESTATION_TYPE = "decionis-claim-attestation+jwt";
 export const JCS_PROFILE = "RFC8785/JCS";
+/** The RFC 9396 `authorization_details` type of one link of a delegation chain. */
+export const DELEGATION_DETAILS_TYPE = "https://decionis.com/authorization/execution-delegation";
+/** The most links a chain has: the delegation the customer granted and three below it. */
+export const DELEGATION_MAX_LINKS = 4;
 
 /** A key the provider issued to, or registered for, the executor, by the `keyid` a signature names. */
 export type ExecutorKey =
   | { readonly keyId: string; readonly algorithm: "ed25519"; readonly publicKeyPem: string }
   | { readonly keyId: string; readonly algorithm: "hmac-sha256"; readonly secret: Uint8Array };
+
+/**
+ * The delegation a grant was claimed under, when a vendor's agent acted for
+ * the customer: the action the grant names, the agent that acted, and every
+ * link from the delegation it acted under up to the one the customer granted.
+ */
+export interface AttestedDelegation {
+  readonly action: string;
+  /** The delegation acted under, the first of `chain`. */
+  readonly delegationId: string;
+  /** The agent that acted, `agent:{id}`. */
+  readonly agent: string;
+  /** The organisation that agent belongs to. */
+  readonly agentOrgId: string;
+  /** Every delegation id, the one acted under first. */
+  readonly chain: readonly string[];
+}
 
 /**
  * The claims of an attestation, as far as the provider reads them; the
@@ -59,6 +84,8 @@ export interface ClaimAttestationClaims {
   readonly claim_token_digest: string;
   readonly jti: string;
   readonly exp: number;
+  /** Present only when the grant was claimed under a delegation; step 7a held it. */
+  readonly delegation?: AttestedDelegation;
 }
 
 /**
@@ -68,7 +95,14 @@ export interface ClaimAttestationClaims {
  * attestation's `expected_state_version` as its write's own precondition.
  */
 export interface ProviderTarget {
-  readonly version: string | null;
+  /** For step 9; absent, the step is the provider's own, at its write. */
+  readonly version?: string | null;
+  /**
+   * The resource the request would change, as the provider names it, for step
+   * 7a: checked against every link's `locations`. Absent, the step leaves the
+   * resource to the authority, which checked it when the grant was decided.
+   */
+  readonly resource?: string;
 }
 
 /**
@@ -92,6 +126,18 @@ export interface VerifyingProviderOptions {
   readonly authorityIssuer: string;
   /** How far `created` may lie from `now`, each way. */
   readonly clockWindowSeconds: number;
+  /**
+   * Whether this provider effects what a vendor's agent was delegated to do
+   * for the customer (`"accept"`, the default) or only what the customer's
+   * own agents do (`"refuse"`). Step 7a.
+   */
+  readonly delegation?: "accept" | "refuse";
+  /**
+   * The environment this provider runs in, as delegations name one
+   * (`production`, `staging`), when it states one: a link that lists
+   * environments must list it. Step 7a.
+   */
+  readonly environment?: string;
   readonly replay: ReplayStore;
   readonly now?: () => number;
 }
@@ -287,6 +333,145 @@ function hasRepeatedName(json: string): boolean {
   return value(next());
 }
 
+interface ChainLink {
+  readonly id: string;
+  readonly actions: readonly string[];
+  readonly locations: readonly string[];
+  readonly environments: readonly string[];
+}
+
+const isRecord = (value: unknown): value is Record<string, unknown> =>
+  value !== null && typeof value === "object" && !Array.isArray(value);
+const isText = (value: unknown): value is string => typeof value === "string" && value !== "";
+/** A list of strings, or an absent one as none; null for anything else. */
+const textsOf = (value: unknown, required: boolean): readonly string[] | null => {
+  if (value === undefined && !required) return [];
+  if (!Array.isArray(value) || !value.every(isText)) return null;
+  return required && value.length === 0 ? null : (value as string[]);
+};
+
+/**
+ * Step 7a's form: the chain the attestation carries, read back into its
+ * links and the agent that acted, or null when it is not one the authority
+ * issues. `act` nests one level per link, the agent acting under the
+ * narrowest first; `authorization_details` lists the same links in the same
+ * order, each naming the one above it as its `parent`, the last naming none.
+ */
+function chainOf(claims: Record<string, unknown>): {
+  readonly delegation: AttestedDelegation;
+  readonly links: readonly ChainLink[];
+} | null {
+  const { action, act, authorization_details: details } = claims;
+  if (!isText(action) || !Array.isArray(details) || !details.every(isRecord)) return null;
+  if (details.length > DELEGATION_MAX_LINKS) return null;
+  const links: ChainLink[] = [];
+  let actor: unknown = act;
+  let leaf: { sub: string; org_id: string } | null = null;
+  for (const [index, entry] of (details as Record<string, unknown>[]).entries()) {
+    if (!isRecord(actor)) return null;
+    const { sub, org_id, delegation_id } = actor;
+    if (!isText(sub) || !sub.startsWith("agent:") || !isText(org_id)) return null;
+    const actions = textsOf(entry["actions"], true);
+    const locations = textsOf(entry["locations"], false);
+    const environments = textsOf(entry["environments"], false);
+    const above = details[index + 1] as Record<string, unknown> | undefined;
+    const parent = entry["parent"];
+    if (
+      entry["type"] !== DELEGATION_DETAILS_TYPE ||
+      !isText(entry["identifier"]) ||
+      delegation_id !== entry["identifier"] ||
+      actions === null ||
+      locations === null ||
+      environments === null ||
+      (above === undefined ? parent !== undefined : parent !== above["identifier"])
+    ) {
+      return null;
+    }
+    leaf ??= { sub, org_id };
+    links.push({ id: entry["identifier"], actions, locations, environments });
+    actor = actor["act"];
+  }
+  // One actor for each link, and no more; and at least one link.
+  if (actor !== undefined || leaf === null) return null;
+  return {
+    delegation: {
+      action,
+      delegationId: (links[0] as ChainLink).id,
+      agent: leaf.sub,
+      agentOrgId: leaf.org_id,
+      chain: links.map((link) => link.id),
+    },
+    links,
+  };
+}
+
+/** Exact, or under a `prefix.*`; case-insensitive, as the authority matches a decision type. */
+function actionWithin(actions: readonly string[], action: string): boolean {
+  const wanted = action.toLowerCase();
+  return actions.some((entry) => {
+    const pattern = entry.toLowerCase();
+    return pattern.endsWith(".*") ? wanted.startsWith(pattern.slice(0, -1)) : wanted === pattern;
+  });
+}
+
+/** Exact, or under one ending in `*`; a link that names none allows any. */
+function resourceWithin(locations: readonly string[], resource: string): boolean {
+  return (
+    locations.length === 0 ||
+    locations.some((entry) =>
+      entry.endsWith("*") ? resource.startsWith(entry.slice(0, -1)) : resource === entry,
+    )
+  );
+}
+
+/** A link that names no environment allows any; case-insensitive. */
+function environmentWithin(environments: readonly string[], environment: string): boolean {
+  const wanted = environment.toLowerCase();
+  return environments.length === 0 || environments.some((entry) => entry.toLowerCase() === wanted);
+}
+
+/**
+ * Step 7a: the delegation, when the attestation carries one. The authority
+ * re-checked the whole chain when it attested the claim (every link active,
+ * inside its validity and hours, none wider than the one above), so a chain
+ * revoked before the claim has no attestation; what is left is the
+ * provider's: that it effects delegated work at all, that the chain is one
+ * the authority issues, and that the action, this resource and this
+ * environment are inside every link. Null when it holds, or when there is no
+ * chain.
+ */
+function delegationRefusal(
+  claims: Record<string, unknown>,
+  options: VerifyingProviderOptions,
+  target: ProviderTarget | undefined,
+):
+  | { readonly code: "DELEGATION_INVALID" | "DELEGATION_OUT_OF_SCOPE" | "DELEGATION_NOT_ACCEPTED" }
+  | { readonly code: null; readonly delegation: AttestedDelegation | undefined } {
+  if (
+    claims["act"] === undefined &&
+    claims["authorization_details"] === undefined &&
+    claims["action"] === undefined
+  ) {
+    return { code: null, delegation: undefined };
+  }
+  if (options.delegation === "refuse") return { code: "DELEGATION_NOT_ACCEPTED" };
+  const chain = chainOf(claims);
+  if (chain === null) return { code: "DELEGATION_INVALID" };
+  const { delegation, links } = chain;
+  const resource = target?.resource;
+  const environment = options.environment;
+  for (const link of links) {
+    if (
+      !actionWithin(link.actions, delegation.action) ||
+      (resource !== undefined && !resourceWithin(link.locations, resource)) ||
+      (environment !== undefined && !environmentWithin(link.environments, environment))
+    ) {
+      return { code: "DELEGATION_OUT_OF_SCOPE" };
+    }
+  }
+  return { code: null, delegation };
+}
+
 /** The body as I-JSON, or null: not JSON, or a name repeated within one object. Lone surrogates are the canonicaliser's to refuse. */
 export function parseIJson(body: string): JsonValue | null {
   let value: unknown;
@@ -348,8 +533,9 @@ function described(
  * the attestation's claims for the provider's own record, or null for a read
  * a non-effecting provider verified at VP-1 alone; a refusal carries the code
  * the response body names. `target` is the provider's own read of what the
- * request would change, for step 9; without it the step is the provider's,
- * at its write, with the accepted claims' `expected_state_version`.
+ * request would change: its resource, for step 7a, and its version, for step
+ * 9; without a version the step is the provider's, at its write, with the
+ * accepted claims' `expected_state_version`.
  */
 export function verifyProviderRequest(
   received: ReceivedRequest,
@@ -377,6 +563,13 @@ export function verifyProviderRequest(
     attestation = null;
   }
   if (attestation === null) return REFUSE("ATTESTATION_DOES_NOT_DESCRIBE_THIS_REQUEST");
+  // Step 7a, before the presentation is recorded: a delegation this provider
+  // will not effect leaves the grant unspent here.
+  const delegated = delegationRefusal(claims, options, target);
+  if (delegated.code !== null) return REFUSE(delegated.code);
+  if (delegated.delegation !== undefined) {
+    attestation = { ...attestation, delegation: delegated.delegation };
+  }
   if (!options.replay.record(attestation.sub, attestation.exp * 1_000)) {
     return REFUSE("GRANT_REPLAYED");
   }
@@ -385,7 +578,7 @@ export function verifyProviderRequest(
   // byte for byte as a strong If-Match compares. A target that no longer
   // exists is at no version.
   const expected = attestation.binding.expected_state_version;
-  if (expected !== undefined && target !== undefined && target.version !== expected) {
+  if (expected !== undefined && target?.version !== undefined && target.version !== expected) {
     return { accepted: false, reasonCode: "TARGET_STATE_CHANGED", attestation };
   }
   return { accepted: true, reasonCode: null, attestation };

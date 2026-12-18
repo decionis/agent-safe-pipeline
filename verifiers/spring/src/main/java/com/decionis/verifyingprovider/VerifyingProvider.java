@@ -11,6 +11,7 @@ import java.util.ArrayList;
 import java.util.Base64;
 import java.util.HashSet;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
@@ -23,13 +24,19 @@ import javax.crypto.spec.SecretKeySpec;
 /**
  * An independent implementation of the Verifying Provider Profile
  * (docs/authority/verifying-provider.md in the agent-safe-pipeline repository),
- * VP-1 and VP-2, written against the profile's text and held to its vectors.
+ * VP-1 and VP-2 with step 7a, the delegation, written against the profile's
+ * text and held to its vectors.
  * It shares no code with the executor; that is the point of a second
  * implementation.
  */
 public final class VerifyingProvider {
   public static final String ATTESTATION_TYPE = "decionis-claim-attestation+jwt";
   public static final String JCS_PROFILE = "RFC8785/JCS";
+  /** The RFC 9396 {@code authorization_details} type of one link of a delegation chain. */
+  public static final String DELEGATION_DETAILS_TYPE =
+      "https://decionis.com/authorization/execution-delegation";
+  /** The most links a chain has: the delegation the customer granted and three below it. */
+  public static final int DELEGATION_MAX_LINKS = 4;
   private static final String LABEL = "agentsafe";
 
   static final List<String> BASE_COMPONENTS =
@@ -77,7 +84,7 @@ public final class VerifyingProvider {
 
   /**
    * The whole procedure for one received request, with the provider's own read of what the
-   * request would change, for step 9.
+   * request would change: the resource it names, for step 7a, and its version, for step 9.
    */
   public Verdict verify(ProviderRequest request, ProviderTarget target) {
     return verified(request, Objects.requireNonNull(target, "target"));
@@ -91,9 +98,11 @@ public final class VerifyingProvider {
     if (!options.effects()) {
       return new Verdict(true, null, null);
     }
+    JsonNode claims;
     ClaimAttestation attestation;
     try {
-      attestation = attestationOf(request.headers().get("x-agent-safe-claim-attestation"));
+      claims = claimsOf(request.headers().get("x-agent-safe-claim-attestation"));
+      attestation = attestationOf(claims);
     } catch (Exception e) {
       return Verdict.refuse(Verdict.ATTESTATION_INVALID);
     }
@@ -101,6 +110,22 @@ public final class VerifyingProvider {
       described(attestation, request, nowSeconds);
     } catch (Exception e) {
       return Verdict.refuse(Verdict.ATTESTATION_DOES_NOT_DESCRIBE_THIS_REQUEST);
+    }
+    // Step 7a, before the presentation is recorded: a delegation this provider will not effect
+    // leaves the grant unspent here.
+    if (claims.has("act") || claims.has("authorization_details") || claims.has("action")) {
+      if (options.delegation() == ProviderOptions.Delegation.REFUSE) {
+        return Verdict.refuse(Verdict.DELEGATION_NOT_ACCEPTED);
+      }
+      Chain chain = chainOf(claims);
+      if (chain == null) {
+        return Verdict.refuse(Verdict.DELEGATION_INVALID);
+      }
+      Optional<String> resource = target == null ? Optional.empty() : target.resource();
+      if (!chain.within(resource, options.environment())) {
+        return Verdict.refuse(Verdict.DELEGATION_OUT_OF_SCOPE);
+      }
+      attestation = attestation.withDelegation(chain.delegation());
     }
     // The record is kept to the end of the second `exp` falls in, never shorter than `exp`.
     Instant expiresAt = Instant.ofEpochSecond((long) Math.ceil(attestation.exp()));
@@ -112,6 +137,7 @@ public final class VerifyingProvider {
     // compares. A target that no longer exists is at no version.
     if (attestation.expectedStateVersion().isPresent()
         && target != null
+        && target.read()
         && !target.version().equals(attestation.expectedStateVersion())) {
       return new Verdict(false, Verdict.TARGET_STATE_CHANGED, attestation);
     }
@@ -241,9 +267,8 @@ public final class VerifyingProvider {
     return String.join("\n", lines).getBytes(StandardCharsets.UTF_8);
   }
 
-  // Step 6: the attestation by form, key, signature, issuer and the shape of its claims; the
-  // claims when it is the authority's.
-  private ClaimAttestation attestationOf(String compact) throws Exception {
+  // Step 6: the attestation by form, key and signature; its claims when it is the authority's.
+  private JsonNode claimsOf(String compact) throws Exception {
     String[] parts = compact == null ? new String[0] : compact.split("\\.", -1);
     if (parts.length != 3) {
       throw new IllegalArgumentException("form");
@@ -263,6 +288,14 @@ public final class VerifyingProvider {
       throw new IllegalArgumentException("signature");
     }
     JsonNode claims = JSON.readTree(base64url.decode(parts[1]));
+    if (claims == null || !claims.isObject()) {
+      throw new IllegalArgumentException("claims");
+    }
+    return claims;
+  }
+
+  // Step 6, continued: the issuer and the shape of the claims.
+  private ClaimAttestation attestationOf(JsonNode claims) {
     // The claims a provider compares, and the ones a receipt is built from, must be there in the
     // right type: an attestation without them is not one.
     JsonNode binding = claims.path("binding");
@@ -306,6 +339,155 @@ public final class VerifyingProvider {
         || !(attestation.exp() > nowSeconds)) {
       throw new IllegalArgumentException("describes another request");
     }
+  }
+
+  /** One link of a delegation chain, as step 7a reads it. */
+  private record Link(String id, List<String> actions, List<String> locations, List<String> environments) {}
+
+  /** A chain the authority issues: the delegation it summarises and its links, narrowest first. */
+  private record Chain(AttestedDelegation delegation, List<Link> links) {
+
+    // Step 7a's scope: the action, the resource the provider names and the environment it states,
+    // inside every link.
+    boolean within(Optional<String> resource, Optional<String> environment) {
+      for (Link link : links) {
+        if (!actionWithin(link.actions(), delegation.action())
+            || (resource.isPresent() && !resourceWithin(link.locations(), resource.get()))
+            || (environment.isPresent() && !environmentWithin(link.environments(), environment.get()))) {
+          return false;
+        }
+      }
+      return true;
+    }
+  }
+
+  /**
+   * Step 7a's form: the chain the attestation carries, read back into its links and the agent
+   * that acted, or null when it is not one the authority issues. {@code act} nests one level per
+   * link, the agent acting under the narrowest first; {@code authorization_details} lists the same
+   * links in the same order, each naming the one above it as its {@code parent}, the last naming
+   * none.
+   */
+  private static Chain chainOf(JsonNode claims) {
+    JsonNode action = claims.get("action");
+    JsonNode details = claims.get("authorization_details");
+    if (!isText(action) || details == null || !details.isArray()
+        || details.size() > DELEGATION_MAX_LINKS) {
+      return null;
+    }
+    for (JsonNode entry : details) {
+      if (!entry.isObject()) {
+        return null;
+      }
+    }
+    List<Link> links = new ArrayList<>();
+    JsonNode actor = claims.get("act");
+    String agent = null;
+    String agentOrgId = null;
+    for (int index = 0; index < details.size(); index++) {
+      if (actor == null || !actor.isObject()) {
+        return null;
+      }
+      JsonNode sub = actor.get("sub");
+      JsonNode orgId = actor.get("org_id");
+      if (!isText(sub) || !sub.textValue().startsWith("agent:") || !isText(orgId)) {
+        return null;
+      }
+      JsonNode entry = details.get(index);
+      JsonNode identifier = entry.get("identifier");
+      JsonNode type = entry.get("type");
+      JsonNode delegationId = actor.get("delegation_id");
+      List<String> actions = textsOf(entry.get("actions"), true);
+      List<String> locations = textsOf(entry.get("locations"), false);
+      List<String> environments = textsOf(entry.get("environments"), false);
+      JsonNode parent = entry.get("parent");
+      boolean last = index + 1 == details.size();
+      // The next link's identifier, or none after the last.
+      JsonNode above = last ? null : details.get(index + 1).get("identifier");
+      if (type == null || !DELEGATION_DETAILS_TYPE.equals(type.textValue())
+          || !isText(identifier)
+          || delegationId == null || !identifier.textValue().equals(delegationId.textValue())
+          || actions == null
+          || locations == null
+          || environments == null
+          || (last
+              ? parent != null
+              : !isText(parent) || !isText(above) || !parent.textValue().equals(above.textValue()))) {
+        return null;
+      }
+      if (agent == null) {
+        agent = sub.textValue();
+        agentOrgId = orgId.textValue();
+      }
+      links.add(new Link(identifier.textValue(), actions, locations, environments));
+      actor = actor.get("act");
+    }
+    // One actor for each link, and no more; and at least one link.
+    if (actor != null || links.isEmpty()) {
+      return null;
+    }
+    return new Chain(
+        new AttestedDelegation(action.textValue(), links.get(0).id(), agent, agentOrgId,
+            links.stream().map(Link::id).toList()),
+        List.copyOf(links));
+  }
+
+  /** Exact, or under a {@code prefix.*}; case-insensitive, as the authority matches a decision type. */
+  static boolean actionWithin(List<String> actions, String action) {
+    String wanted = action.toLowerCase(Locale.ROOT);
+    for (String entry : actions) {
+      String pattern = entry.toLowerCase(Locale.ROOT);
+      if (pattern.endsWith(".*")
+          ? wanted.startsWith(pattern.substring(0, pattern.length() - 1))
+          : wanted.equals(pattern)) {
+        return true;
+      }
+    }
+    return false;
+  }
+
+  /** Exact, or under one ending in {@code *}; case-sensitive; a link that names none allows any. */
+  static boolean resourceWithin(List<String> locations, String resource) {
+    if (locations.isEmpty()) {
+      return true;
+    }
+    for (String entry : locations) {
+      if (entry.endsWith("*")
+          ? resource.startsWith(entry.substring(0, entry.length() - 1))
+          : resource.equals(entry)) {
+        return true;
+      }
+    }
+    return false;
+  }
+
+  /** A link that names no environment allows any; case-insensitive. */
+  static boolean environmentWithin(List<String> environments, String environment) {
+    String wanted = environment.toLowerCase(Locale.ROOT);
+    return environments.isEmpty()
+        || environments.stream().anyMatch(entry -> entry.toLowerCase(Locale.ROOT).equals(wanted));
+  }
+
+  private static boolean isText(JsonNode node) {
+    return node != null && node.isTextual() && !node.textValue().isEmpty();
+  }
+
+  /** A list of non-empty strings, or an absent one as none; null for anything else. */
+  private static List<String> textsOf(JsonNode node, boolean required) {
+    if (node == null) {
+      return required ? null : List.of();
+    }
+    if (!node.isArray() || (required && node.isEmpty())) {
+      return null;
+    }
+    List<String> texts = new ArrayList<>();
+    for (JsonNode element : node) {
+      if (!isText(element)) {
+        return null;
+      }
+      texts.add(element.textValue());
+    }
+    return List.copyOf(texts);
   }
 
   private static String text(JsonNode node, String field) {

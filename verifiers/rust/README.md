@@ -1,8 +1,8 @@
 # Verifying provider in Rust, with a tower layer
 
 An independent Rust implementation of the
-[Verifying Provider Profile](../../docs/authority/verifying-provider.md), VP-1 and VP-2, as a
-library crate, `decionis-verifying-provider`, with a `tower` layer behind a feature flag for
+[Verifying Provider Profile](../../docs/authority/verifying-provider.md), VP-1 and VP-2 with the
+delegation of step 7a, as a library crate, `decionis-verifying-provider`, with a `tower` layer behind a feature flag for
 axum, hyper and anything else that speaks `http::Request`. It shares no code with
 `@decionis/agentsafe`, the Go verifier or the Java one; it is written against the profile's text
 and held to the profile's vectors, which every implementation must pass. `#![forbid(unsafe_code)]`
@@ -27,7 +27,7 @@ worth.
 ## The library
 
 ```rust
-use decionis_verifying_provider::{verify, ExecutorKey, Jwks, MemoryReplayStore, Options, Request, Target, Verdict};
+use decionis_verifying_provider::{verify, DelegatedGrants, ExecutorKey, Jwks, MemoryReplayStore, Options, Request, StateVersion, Target, Verdict};
 
 let options = Options {
     effects: true,                                                // this endpoint effects
@@ -35,11 +35,16 @@ let options = Options {
     authority_jwks: Jwks::parse(jwks_json)?,                      // from https://api.decionis.com/.well-known/decionis-execution-grant-jwks.json
     authority_issuer: "https://decionis.com".to_owned(),
     clock_window_seconds: 300,
+    delegation: DelegatedGrants::Accept,                          // or Refuse: only the customer's own agents
+    environment: Some("production".to_owned()),                  // the environment this provider runs in
     replay: Box::new(MemoryReplayStore::default()),               // one instance; share a store across instances
     now: Box::new(decionis_verifying_provider::unix_now),
 };
 
-let target = Some(Target::At(&etag));                             // read under the write's lock
+let target = Target {
+    resource: Some(&resource),                                    // as delegations' locations name it
+    version: Some(StateVersion::At(&etag)),                       // read under the write's lock
+};
 match verify(&Request { method, path, body, headers: &lower_case_headers }, &options, target) {
     Verdict::Accepted(attestation) => { /* effect once */ }
     Verdict::Refused(refusal) => { /* answer 409 with refusal.body() */ }
@@ -49,13 +54,25 @@ match verify(&Request { method, path, body, headers: &lower_case_headers }, &opt
 `verify` is the whole procedure for one received request; header names are lower case, and a
 covered header received twice is the caller's to refuse before it collapses the map.
 
-`target` is the service's own read of what the request would change, for the profile's step 9:
-`Target::At` its version now, `Target::Gone` when it no longer exists, or `None` when the service
-cannot read it first and applies the attestation's `expected_state_version` at its write, as a
-strong `If-Match` is applied. When the attestation names a version and the target is not at
+`target` is the service's own read of what the request would change. Its `version` is for the
+profile's step 9: `StateVersion::At` its version now, `StateVersion::Gone` when it no longer
+exists, or `None` when the service cannot read it first and applies the attestation's
+`expected_state_version` at its write, as a strong `If-Match` is applied. When the attestation names a version and the target is not at
 exactly it, byte for byte, the verdict is `Refused(Refusal::TargetStateChanged(attestation))`.
 The grant is recorded first, so it is spent. It is the one refusal that carries the attestation,
 for a receipt that says `REFUSED`. An attestation that names no version ignores the target.
+
+Its `resource` is for step 7a, with the options' `delegation` and `environment`. When a vendor's
+agent acted for the customer under a delegation, the attestation carries the chain: `action`, the
+agent in `act`, nested once per link, and the links in `authorization_details`. A provider set to
+`DelegatedGrants::Refuse` refuses it with `DELEGATION_NOT_ACCEPTED`; a chain not of the form the
+authority issues is `DELEGATION_INVALID`; an action, a resource or an environment some link does
+not allow is `DELEGATION_OUT_OF_SCOPE`. A resource or an environment the service does not state
+is left to the authority, which checked it when the grant was decided; a service that knows its
+own should state it. All three refusals come before the grant is recorded, so the grant is not
+spent. An accepted delegated grant carries the chain it was held to, as the attestation's
+`delegation`: the action, the agent and its organisation, and every delegation id, the one acted
+under first.
 
 After effecting, a service at VP-3 answers with its receipt, built from the attestation `verify`
 returned and signed with the service's own Ed25519 key, the public half of which the organisation
@@ -101,7 +118,9 @@ intact. A covered header received twice is a refusal; a body beyond the bound is
 layer ahead of any path rewrite, since the profile verifies the path as received. The inner
 service takes a `Full<Bytes>` body, which axum's and hyper's bodies are made from.
 
-The layer cannot read the target, so it passes none, and step 9 is the inner service's. An
+The layer cannot read the target, so it passes none, and step 9 is the inner service's. Nor does
+it name the resource, so step 7a holds the action, and the environment the options state, to every
+link, and leaves the resource to the authority. An
 accepted dispatch reaches the inner service with the `ClaimAttestation` the layer verified in
 its request extensions; axum's `Extension<ClaimAttestation>` reads it. The service applies its
 `expected_state_version`, when there is one, as its write's precondition, atomically with the

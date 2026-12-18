@@ -22,6 +22,10 @@
 //	AUTHORITY_ISSUER      the iss the provider trusts (https://decionis.com)
 //	CLOCK_WINDOW_SECONDS  how far `created` may lie from now, each way (300)
 //	EFFECTS               whether the endpoints behind this hop effect (true)
+//	DELEGATION            accept, or refuse to effect what a vendor's agent
+//	                      was delegated to do for the customer (accept)
+//	ENVIRONMENT           the environment the endpoints run in, checked
+//	                      against every delegation link's environments ("")
 //	MAX_BODY_BYTES        the body bound; more is refused (1048576)
 //	PATH_PREFIX           Envoy's path_prefix, removed before verifying ("")
 //
@@ -204,26 +208,30 @@ func (set *keySet) refreshOnce() bool {
 }
 
 type provider struct {
-	keys       []verifier.ExecutorKey
-	authority  *keySet
-	issuer     string
-	window     time.Duration
-	effects    bool
-	maxBody    int64
-	pathPrefix string
-	replay     verifier.ReplayStore
-	now        func() time.Time
+	keys              []verifier.ExecutorKey
+	authority         *keySet
+	issuer            string
+	window            time.Duration
+	effects           bool
+	refuseDelegations bool
+	environment       string
+	maxBody           int64
+	pathPrefix        string
+	replay            verifier.ReplayStore
+	now               func() time.Time
 }
 
 func (p *provider) options() verifier.Options {
 	return verifier.Options{
-		Effects:         p.effects,
-		ExecutorKeys:    p.keys,
-		AuthorityJWKS:   p.authority.get(),
-		AuthorityIssuer: p.issuer,
-		ClockWindow:     p.window,
-		Replay:          p.replay,
-		Now:             p.now,
+		Effects:           p.effects,
+		ExecutorKeys:      p.keys,
+		AuthorityJWKS:     p.authority.get(),
+		AuthorityIssuer:   p.issuer,
+		ClockWindow:       p.window,
+		RefuseDelegations: p.refuseDelegations,
+		Environment:       p.environment,
+		Replay:            p.replay,
+		Now:               p.now,
 	}
 }
 
@@ -255,8 +263,10 @@ func (p *provider) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		Body:    body,
 		Headers: headers,
 	}
-	// The hop cannot read the target, so it states none: step 9 is the
-	// system of record's, at its write, with the version handed on below.
+	// The hop cannot read the target, so it states none: it names no
+	// resource for step 7a, which leaves that check to the authority, and
+	// step 9 is the system of record's, at its write, with the version
+	// handed on below.
 	verdict := verifier.Verify(request, p.options(), nil)
 	if verdict.ReasonCode == verifier.AttestationInvalid && p.authority.refreshOnce() {
 		verdict = verifier.Verify(request, p.options(), nil)
@@ -317,20 +327,26 @@ func newProviderFromEnvironment() (*provider, error) {
 	if err != nil {
 		return nil, errors.New("EFFECTS must be true or false")
 	}
+	delegation := env("DELEGATION", "accept")
+	if delegation != "accept" && delegation != "refuse" {
+		return nil, errors.New("DELEGATION must be accept or refuse")
+	}
 	maxBody, err := strconv.ParseInt(env("MAX_BODY_BYTES", "1048576"), 10, 64)
 	if err != nil || maxBody <= 0 {
 		return nil, errors.New("MAX_BODY_BYTES must be a positive integer")
 	}
 	return &provider{
-		keys:       keys,
-		authority:  authority,
-		issuer:     env("AUTHORITY_ISSUER", defaultIssuer),
-		window:     time.Duration(window) * time.Second,
-		effects:    effects,
-		maxBody:    maxBody,
-		pathPrefix: os.Getenv("PATH_PREFIX"),
-		replay:     verifier.NewMemoryReplayStore(nil),
-		now:        time.Now,
+		keys:              keys,
+		authority:         authority,
+		issuer:            env("AUTHORITY_ISSUER", defaultIssuer),
+		window:            time.Duration(window) * time.Second,
+		effects:           effects,
+		refuseDelegations: delegation == "refuse",
+		environment:       os.Getenv("ENVIRONMENT"),
+		maxBody:           maxBody,
+		pathPrefix:        os.Getenv("PATH_PREFIX"),
+		replay:            verifier.NewMemoryReplayStore(nil),
+		now:               time.Now,
 	}, nil
 }
 

@@ -2,7 +2,9 @@
 //! the tests need no derive macro either.
 #![allow(dead_code)]
 
-use decionis_verifying_provider::{ExecutorKey, Jwks, MemoryReplayStore, Options, Request, Target};
+use decionis_verifying_provider::{
+    DelegatedGrants, ExecutorKey, Jwks, MemoryReplayStore, Options, Request, StateVersion, Target,
+};
 use serde_json::Value;
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
@@ -15,6 +17,10 @@ pub struct Vector {
     pub clock_window_seconds: u64,
     pub now: u64,
     pub authority_issuer: String,
+    /// The environment the provider states, for step 7a.
+    pub environment: Option<String>,
+    /// Whether the provider effects delegated grants; absent, it accepts them.
+    pub delegation: DelegatedGrants,
     pub executor_keys: Vec<ExecutorKey>,
     pub authority_jwks: Jwks,
     pub requests: Vec<VectorRequest>,
@@ -28,6 +34,8 @@ pub struct VectorRequest {
     /// The provider's own read of the target, for step 9: `None` for none,
     /// `Some(None)` when it no longer exists.
     pub target_version: Option<Option<String>>,
+    /// The resource the request would change, as the provider names it, for step 7a.
+    pub target_resource: Option<String>,
     pub outcome: String,
     pub reason_code: Option<String>,
     /// The version the attestation names, handed back on an acceptance or a
@@ -46,12 +54,15 @@ impl VectorRequest {
         }
     }
 
-    /// The target as the provider read it, when the vector gives one.
-    pub fn target(&self) -> Option<Target<'_>> {
-        self.target_version.as_ref().map(|version| match version {
-            Some(version) => Target::At(version),
-            None => Target::Gone,
-        })
+    /// The target as the provider knows it, as far as the vector gives it.
+    pub fn target(&self) -> Target<'_> {
+        Target {
+            resource: self.target_resource.as_deref(),
+            version: self.target_version.as_ref().map(|version| match version {
+                Some(version) => StateVersion::At(version),
+                None => StateVersion::Gone,
+            }),
+        }
     }
 }
 
@@ -105,6 +116,9 @@ pub fn load(path: &Path) -> Vector {
                 Value::Null => None,
                 version => Some(version.as_str().expect("target_version").to_owned()),
             }),
+            target_resource: request
+                .get("target_resource")
+                .map(|resource| resource.as_str().expect("target_resource").to_owned()),
             outcome: text(&request["expect"], "outcome"),
             reason_code: request["expect"]["reason_code"].as_str().map(str::to_owned),
             expected_state_version: request["expect"]["expected_state_version"]
@@ -120,6 +134,14 @@ pub fn load(path: &Path) -> Vector {
         clock_window_seconds: provider["clock_window_seconds"].as_u64().expect("window"),
         now: epoch_seconds(&text(provider, "now")),
         authority_issuer: text(provider, "authority_issuer"),
+        environment: provider
+            .get("environment")
+            .map(|environment| environment.as_str().expect("environment").to_owned()),
+        delegation: match provider.get("delegation").map(|value| value.as_str()) {
+            None | Some(Some("accept")) => DelegatedGrants::Accept,
+            Some(Some("refuse")) => DelegatedGrants::Refuse,
+            Some(other) => panic!("unknown delegation setting {other:?}"),
+        },
         executor_keys,
         authority_jwks: Jwks::parse(&value["authority_jwks"].to_string()).unwrap(),
         requests,
@@ -135,6 +157,8 @@ impl Vector {
             authority_jwks: self.authority_jwks.clone(),
             authority_issuer: self.authority_issuer.clone(),
             clock_window_seconds: self.clock_window_seconds,
+            delegation: self.delegation,
+            environment: self.environment.clone(),
             replay: Box::new(MemoryReplayStore::with_clock(move || now)),
             now: Box::new(move || now),
         }
