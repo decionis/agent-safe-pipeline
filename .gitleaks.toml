@@ -85,3 +85,17 @@ regexes = [
   '''^synthetic-replica-1$''',
   '''^GB82WEST12345698765432$''',
 ]
+
+# Published delegation fixtures signed with the two vector-only keys. Restrict
+# the exception to these three files and their four exact protected headers.
+[[allowlists]]
+description = "Public Delegation Spec v1 JWS test vectors"
+condition = "AND"
+paths = ['''(^|/)conformance/delegation/v1/(a2a|chain|grant-status)\.json$''']
+regexTarget = "secret"
+regexes = [
+  '''^eyJhbGciOiJFZERTQSIsImtpZCI6ImRlY2lvbmlzLWRlbGVnYXRpb24tdGVzdC12ZWN0b3ItMjAyNy0wMSIsInR5cCI6IkpXVCJ9\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$''',
+  '''^eyJhbGciOiJFZERTQSIsImtpZCI6ImRlY2lvbmlzLWRlbGVnYXRpb24tdGVzdC12ZWN0b3ItMjAyNy0wMSIsInR5cCI6InN0YXR1c2xpc3Qrand0In0\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$''',
+  '''^eyJhbGciOiJFZERTQSIsImtpZCI6ImRlY2lvbmlzLWdyYW50LXRlc3QtdmVjdG9yLTIwMjYtMTIiLCJ0eXAiOiJKV1QifQ\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$''',
+  '''^eyJhbGciOiJFZERTQSIsImtpZCI6ImRlY2lvbmlzLWdyYW50LXRlc3QtdmVjdG9yLTIwMjYtMTIiLCJ0eXAiOiJzdGF0dXNsaXN0K2p3dCJ9\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$''',
+]

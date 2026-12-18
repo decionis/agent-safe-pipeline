@@ -3,7 +3,15 @@
 Releases of `@decionis/agent-safe-pipeline` (the library) and `@decionis/agentsafe` (the runtime).
 Each entry names what an adopter can rely on and what they must do, if anything.
 
-## Unreleased
+## Library 0.8.0, runtime 0.11.2 — 2026-12-18
+
+### Conformance: the Delegation Spec v1 vectors are archived with each release
+
+`conformance/delegation/v1/` holds the test vectors of the Decionis Delegation Spec v1
+(docs.decionis.com/delegation-spec), byte for byte as docs.decionis.com publishes them: delegation
+chains, A2A messages, a token status list and the receipts of one delegation. A test holds each
+file to the published `index.json`. The fixture check now accepts the two `decionis.com` URIs the
+vectors use as names, exactly. Each release archives them under its DOI. Nothing to do.
 
 ### Verifying Provider Profile 0.5: a provider checks the delegation a vendor's agent acted under
 

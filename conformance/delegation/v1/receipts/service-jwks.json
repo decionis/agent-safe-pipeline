@@ -1,0 +1,11 @@
+{
+  "keys": [
+    {
+      "kty": "EC",
+      "x": "T2vyFGScMAywSxryrrRhVVqwmAFCd1eHPZgcWj4PTH0EFreANnRxYgrF46ntkf2g",
+      "y": "S0YTAElZaSxh7iEqwhK_mKS1D_AQ2I54CLa0j8cJ-T0GIYKjtNZIYGoXeSawL7Rp",
+      "crv": "P-384",
+      "kid": "service-key-1"
+    }
+  ]
+}

@@ -1,0 +1,5 @@
+{
+  "issuer": "did:x509:0:sha256:Up5Jgiw1I_dzs_NtF32z9pbFFTzAUEcUsYwVL0X2gwU::subject:O:Decionis",
+  "service": "https://transparency.example",
+  "note": "Test vectors: a test CA, dossier key and service key. The OpenTimestamps proofs are structural only; they commit to each digest but are not real Bitcoin proofs."
+}

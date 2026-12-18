@@ -103,6 +103,17 @@ const tenantPatterns = [
   /\btenantId:\s*["']([^"']+)["']/g,
   /["']tenant_id["']:\s*["']([^"']+)["']/g,
 ];
+/**
+ * URIs a protocol uses as names, never fetched: a client compares them as
+ * strings, so a vector must carry the real one. Each is exact, and each names
+ * a specification, not a host the fixture reaches.
+ */
+const identifierUris = new Set([
+  // The A2A extension a delegated request activates (decionis.delegation/v1).
+  "https://decionis.com/a2a/extensions/delegation/v1",
+  // The specification the published delegation vectors belong to.
+  "https://docs.decionis.com/delegation-spec",
+]);
 const failures = [];
 
 for (const path of fixtureFiles) {
@@ -127,7 +138,8 @@ for (const path of fixtureFiles) {
   if (path.startsWith("examples/") && /20\d\d-\d\d-\d\dT/.test(text)) {
     failures.push(`${path}: executable demos must derive timestamps at read time`);
   }
-  for (const match of text.matchAll(/https?:\/\/([^/"'\s]+)/g)) {
+  for (const match of text.matchAll(/https?:\/\/[^"'\s]+/g)) {
+    if (identifierUris.has(match[0])) continue;
     const hostname = new URL(match[0]).hostname;
     if (
       hostname !== "localhost" &&
