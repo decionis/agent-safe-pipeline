@@ -1,0 +1,1455 @@
+{
+  "description": "Delegation test vectors as A2A 1.0 messages under the Decionis delegation extension, produced by the Decionis API's own A2A adapter and delegation chain check. `send` is the JSON-RPC request an asking agent sends to POST /v1/a2a; `operation` is the Decionis call the adapter makes for it and the answer it got; `reply` is what the agent gets back. The delegations and the grant are those of vectors.json: verify a grant with that file's key, audience and status list, at its `chain_vector`'s `now`.",
+  "extension": "https://decionis.com/a2a/extensions/delegation/v1",
+  "vectors": {
+    "direct_valid": {
+      "description": "The vendor's agent asks under the delegation the customer granted it.",
+      "now": "2027-01-05T10:00:00.000Z",
+      "chain_vector": "direct_valid",
+      "delegations": [
+        {
+          "id": "5b6c7d8e-9fa0-4b12-83c4-e5f6a7b8c9d0",
+          "grantee_org_id": "1d2e3f4a-5b6c-4d7e-8f80-91a2b3c4d5e6",
+          "status": "ACTIVE"
+        }
+      ],
+      "send": {
+        "headers": {
+          "A2A-Version": "1.0",
+          "A2A-Extensions": "https://decionis.com/a2a/extensions/delegation/v1"
+        },
+        "body": {
+          "jsonrpc": "2.0",
+          "id": 1,
+          "method": "SendMessage",
+          "params": {
+            "message": {
+              "messageId": "b0000000-0000-4000-8000-000000000001",
+              "contextId": "c0000000-0000-4000-8000-000000000001",
+              "role": "ROLE_USER",
+              "parts": [
+                {
+                  "text": "Refund order:EU-1042"
+                },
+                {
+                  "data": {
+                    "protocol_version": "agent-safe.intent/1",
+                    "tenant_id": "00000000-0000-4000-8000-000000000005",
+                    "intent_id": "a0000000-0000-4000-8000-000000000001",
+                    "captured_at": "2027-01-05T10:00:00.000Z",
+                    "expires_at": "2027-01-05T10:05:00.000Z",
+                    "actor": {
+                      "id": "3f4a5b6c-7d8e-4f90-a1b2-c3d4e5f6a7b8",
+                      "type": "AI_AGENT"
+                    },
+                    "action": {
+                      "type": "refund.issue",
+                      "resource": "order:EU-1042",
+                      "parameters": {
+                        "amount": 4200
+                      }
+                    },
+                    "context": {
+                      "currency": "EUR"
+                    },
+                    "downstream_target": {
+                      "system": "shop",
+                      "environment": "production",
+                      "operation": "refund.issue"
+                    },
+                    "mode": "ENFORCEMENT",
+                    "intent_hash": "sha256:25be601f526561717cae43963b94316e952e33228fadf979b8a3ae830c0258d6"
+                  },
+                  "mediaType": "application/json"
+                }
+              ],
+              "metadata": {
+                "https://decionis.com/a2a/extensions/delegation/v1": {
+                  "delegation_id": "5b6c7d8e-9fa0-4b12-83c4-e5f6a7b8c9d0"
+                }
+              }
+            }
+          }
+        }
+      },
+      "operation": {
+        "call": {
+          "method": "POST",
+          "url": "/v1/authority/delegations/5b6c7d8e-9fa0-4b12-83c4-e5f6a7b8c9d0/grants",
+          "payload": {
+            "protocol_version": "agent-safe.intent/1",
+            "tenant_id": "00000000-0000-4000-8000-000000000005",
+            "intent_id": "a0000000-0000-4000-8000-000000000001",
+            "captured_at": "2027-01-05T10:00:00.000Z",
+            "expires_at": "2027-01-05T10:05:00.000Z",
+            "actor": {
+              "id": "3f4a5b6c-7d8e-4f90-a1b2-c3d4e5f6a7b8",
+              "type": "AI_AGENT"
+            },
+            "action": {
+              "type": "refund.issue",
+              "resource": "order:EU-1042",
+              "parameters": {
+                "amount": 4200
+              }
+            },
+            "context": {
+              "currency": "EUR"
+            },
+            "downstream_target": {
+              "system": "shop",
+              "environment": "production",
+              "operation": "refund.issue"
+            },
+            "mode": "ENFORCEMENT",
+            "intent_hash": "sha256:25be601f526561717cae43963b94316e952e33228fadf979b8a3ae830c0258d6",
+            "escalation": {
+              "mode": "MANAGED"
+            }
+          },
+          "idempotency_key": "a0000000-0000-4000-8000-000000000001"
+        },
+        "answer": {
+          "status": 200,
+          "body": {
+            "decision_id": "10000000-0000-4000-8000-000000000001",
+            "status": "ALLOW",
+            "should_execute": true,
+            "reason_codes": [],
+            "mode": "ENFORCEMENT",
+            "execution_token": "eyJhbGciOiJFZERTQSIsImtpZCI6ImRlY2lvbmlzLWRlbGVnYXRpb24tdGVzdC12ZWN0b3ItMjAyNy0wMSIsInR5cCI6IkpXVCJ9.eyJvcmdfaWQiOiIwMDAwMDAwMC0wMDAwLTQwMDAtODAwMC0wMDAwMDAwMDAwMDUiLCJkb3NzaWVyX2lkIjoiMDAwMDAwMDAtMDAwMC00MDAwLTgwMDAtMDAwMDAwMDAwMDAxIiwiZGVjaXNpb25faWQiOiIxMDAwMDAwMC0wMDAwLTQwMDAtODAwMC0wMDAwMDAwMDAwMDEiLCJhY3Rpb24iOiJyZWZ1bmQuaXNzdWUiLCJkZWNpc2lvbiI6ImFsbG93Iiwic2NvcGUiOiJleGVjdXRlIiwic3RhdHVzIjp7InN0YXR1c19saXN0Ijp7ImlkeCI6MSwidXJpIjoiaHR0cHM6Ly9hcGkuZGVjaW9uaXMuY29tL3YxL2F1dGhvcml0eS9zdGF0dXNsaXN0cy84ZTlmYTBiMS1jMmQzLTRlNDUtYjZmNy1iOGM5ZDBlMWYyYTMifX0sImFjdCI6eyJzdWIiOiJhZ2VudDozZjRhNWI2Yy03ZDhlLTRmOTAtYTFiMi1jM2Q0ZTVmNmE3YjgiLCJvcmdfaWQiOiIxZDJlM2Y0YS01YjZjLTRkN2UtOGY4MC05MWEyYjNjNGQ1ZTYiLCJkZWxlZ2F0aW9uX2lkIjoiNWI2YzdkOGUtOWZhMC00YjEyLTgzYzQtZTVmNmE3YjhjOWQwIn0sImF1dGhvcml6YXRpb25fZGV0YWlscyI6W3sidHlwZSI6Imh0dHBzOi8vZGVjaW9uaXMuY29tL2F1dGhvcml6YXRpb24vZXhlY3V0aW9uLWRlbGVnYXRpb24iLCJpZGVudGlmaWVyIjoiNWI2YzdkOGUtOWZhMC00YjEyLTgzYzQtZTVmNmE3YjhjOWQwIiwiYWN0aW9ucyI6WyJyZWZ1bmQuKiJdLCJsb2NhdGlvbnMiOlsib3JkZXI6RVUtKiJdLCJlbnZpcm9ubWVudHMiOlsicHJvZHVjdGlvbiJdLCJhbGxvd2FuY2UiOnsib3JnX2lkIjoiMDAwMDAwMDAtMDAwMC00MDAwLTgwMDAtMDAwMDAwMDAwMDA1Iiwia2V5IjoidmVuZG9yLXJlZnVuZHMifSwidmFsaWRfZnJvbSI6IjIwMjctMDEtMDFUMDA6MDA6MDAuMDAwWiIsInZhbGlkX3VudGlsIjoiMjAyNy0wMi0wMVQwMDowMDowMC4wMDBaIiwidGltZV93aW5kb3ciOnsidGltZV96b25lIjoiRXVyb3BlL0xvbmRvbiIsImRheXMiOlsiTU9OIiwiVFVFIiwiV0VEIiwiVEhVIiwiRlJJIl0sInN0YXJ0IjoiMDg6MDAiLCJlbmQiOiIxODowMCJ9LCJzdWJfZGVsZWdhdGlvbl9kZXB0aCI6MX1dLCJpc3MiOiJodHRwczovL2RlY2lvbmlzLmNvbSIsImp0aSI6IjIwMDAwMDAwLTAwMDAtNDAwMC04MDAwLTAwMDAwMDAwMDAwMSIsImlhdCI6MTc5OTE0MzIwMCwibmJmIjoxNzk5MTQzMjAwLCJleHAiOjE3OTkxNDM1MDAsInN1YiI6InN1cHBvcnQtYWdlbnQiLCJhdWQiOiJzaG9wOnJlZnVuZHMifQ.hmW275xqu2FJFjYeVvnRaeFuU38AP5iahbppaT2HNK4-30dx0H1yHYClnRn5MDL341Q88tu08emquHTwgOx6Bg",
+            "execution_token_jti": "20000000-0000-4000-8000-000000000001",
+            "execution_token_key_id": "decionis-delegation-test-vector-2027-01",
+            "execution_token_expires_at": "2027-01-05T10:05:00.000Z",
+            "dossier_id": "00000000-0000-4000-8000-000000000001"
+          }
+        }
+      },
+      "reply": {
+        "headers": {
+          "A2A-Extensions": "https://decionis.com/a2a/extensions/delegation/v1"
+        },
+        "body": {
+          "jsonrpc": "2.0",
+          "id": 1,
+          "result": {
+            "task": {
+              "id": "d0000000-0000-4000-8000-000000000001",
+              "contextId": "c0000000-0000-4000-8000-000000000001",
+              "status": {
+                "state": "TASK_STATE_COMPLETED",
+                "message": {
+                  "messageId": "d0000000-0000-4000-8000-000000000001:TASK_STATE_COMPLETED",
+                  "role": "ROLE_AGENT",
+                  "taskId": "d0000000-0000-4000-8000-000000000001",
+                  "contextId": "c0000000-0000-4000-8000-000000000001",
+                  "parts": [
+                    {
+                      "text": "The action may proceed. Claim its grant before running it; the grant works once."
+                    }
+                  ]
+                },
+                "timestamp": "2027-01-05T10:00:00.000Z"
+              },
+              "artifacts": [
+                {
+                  "artifactId": "decionis-decision",
+                  "name": "Decionis decision",
+                  "parts": [
+                    {
+                      "data": {
+                        "decision": {
+                          "decision_id": "10000000-0000-4000-8000-000000000001",
+                          "status": "ALLOW",
+                          "should_execute": true,
+                          "reason_codes": [],
+                          "mode": "ENFORCEMENT",
+                          "execution_token": "eyJhbGciOiJFZERTQSIsImtpZCI6ImRlY2lvbmlzLWRlbGVnYXRpb24tdGVzdC12ZWN0b3ItMjAyNy0wMSIsInR5cCI6IkpXVCJ9.eyJvcmdfaWQiOiIwMDAwMDAwMC0wMDAwLTQwMDAtODAwMC0wMDAwMDAwMDAwMDUiLCJkb3NzaWVyX2lkIjoiMDAwMDAwMDAtMDAwMC00MDAwLTgwMDAtMDAwMDAwMDAwMDAxIiwiZGVjaXNpb25faWQiOiIxMDAwMDAwMC0wMDAwLTQwMDAtODAwMC0wMDAwMDAwMDAwMDEiLCJhY3Rpb24iOiJyZWZ1bmQuaXNzdWUiLCJkZWNpc2lvbiI6ImFsbG93Iiwic2NvcGUiOiJleGVjdXRlIiwic3RhdHVzIjp7InN0YXR1c19saXN0Ijp7ImlkeCI6MSwidXJpIjoiaHR0cHM6Ly9hcGkuZGVjaW9uaXMuY29tL3YxL2F1dGhvcml0eS9zdGF0dXNsaXN0cy84ZTlmYTBiMS1jMmQzLTRlNDUtYjZmNy1iOGM5ZDBlMWYyYTMifX0sImFjdCI6eyJzdWIiOiJhZ2VudDozZjRhNWI2Yy03ZDhlLTRmOTAtYTFiMi1jM2Q0ZTVmNmE3YjgiLCJvcmdfaWQiOiIxZDJlM2Y0YS01YjZjLTRkN2UtOGY4MC05MWEyYjNjNGQ1ZTYiLCJkZWxlZ2F0aW9uX2lkIjoiNWI2YzdkOGUtOWZhMC00YjEyLTgzYzQtZTVmNmE3YjhjOWQwIn0sImF1dGhvcml6YXRpb25fZGV0YWlscyI6W3sidHlwZSI6Imh0dHBzOi8vZGVjaW9uaXMuY29tL2F1dGhvcml6YXRpb24vZXhlY3V0aW9uLWRlbGVnYXRpb24iLCJpZGVudGlmaWVyIjoiNWI2YzdkOGUtOWZhMC00YjEyLTgzYzQtZTVmNmE3YjhjOWQwIiwiYWN0aW9ucyI6WyJyZWZ1bmQuKiJdLCJsb2NhdGlvbnMiOlsib3JkZXI6RVUtKiJdLCJlbnZpcm9ubWVudHMiOlsicHJvZHVjdGlvbiJdLCJhbGxvd2FuY2UiOnsib3JnX2lkIjoiMDAwMDAwMDAtMDAwMC00MDAwLTgwMDAtMDAwMDAwMDAwMDA1Iiwia2V5IjoidmVuZG9yLXJlZnVuZHMifSwidmFsaWRfZnJvbSI6IjIwMjctMDEtMDFUMDA6MDA6MDAuMDAwWiIsInZhbGlkX3VudGlsIjoiMjAyNy0wMi0wMVQwMDowMDowMC4wMDBaIiwidGltZV93aW5kb3ciOnsidGltZV96b25lIjoiRXVyb3BlL0xvbmRvbiIsImRheXMiOlsiTU9OIiwiVFVFIiwiV0VEIiwiVEhVIiwiRlJJIl0sInN0YXJ0IjoiMDg6MDAiLCJlbmQiOiIxODowMCJ9LCJzdWJfZGVsZWdhdGlvbl9kZXB0aCI6MX1dLCJpc3MiOiJodHRwczovL2RlY2lvbmlzLmNvbSIsImp0aSI6IjIwMDAwMDAwLTAwMDAtNDAwMC04MDAwLTAwMDAwMDAwMDAwMSIsImlhdCI6MTc5OTE0MzIwMCwibmJmIjoxNzk5MTQzMjAwLCJleHAiOjE3OTkxNDM1MDAsInN1YiI6InN1cHBvcnQtYWdlbnQiLCJhdWQiOiJzaG9wOnJlZnVuZHMifQ.hmW275xqu2FJFjYeVvnRaeFuU38AP5iahbppaT2HNK4-30dx0H1yHYClnRn5MDL341Q88tu08emquHTwgOx6Bg",
+                          "execution_token_jti": "20000000-0000-4000-8000-000000000001",
+                          "execution_token_key_id": "decionis-delegation-test-vector-2027-01",
+                          "execution_token_expires_at": "2027-01-05T10:05:00.000Z",
+                          "dossier_id": "00000000-0000-4000-8000-000000000001"
+                        }
+                      },
+                      "mediaType": "application/json"
+                    }
+                  ]
+                }
+              ],
+              "metadata": {
+                "https://decionis.com/a2a/extensions/delegation/v1": {
+                  "delegation_id": "5b6c7d8e-9fa0-4b12-83c4-e5f6a7b8c9d0"
+                }
+              }
+            }
+          }
+        }
+      },
+      "expect": {
+        "task_state": "TASK_STATE_COMPLETED",
+        "decision_status": "ALLOW"
+      }
+    },
+    "sub_delegated_valid": {
+      "description": "The subcontractor's agent asks under the narrower delegation the vendor passed on to it.",
+      "now": "2027-01-05T10:00:00.000Z",
+      "chain_vector": "sub_delegated_valid",
+      "delegations": [
+        {
+          "id": "5b6c7d8e-9fa0-4b12-83c4-e5f6a7b8c9d0",
+          "grantee_org_id": "1d2e3f4a-5b6c-4d7e-8f80-91a2b3c4d5e6",
+          "status": "ACTIVE"
+        },
+        {
+          "id": "6c7d8e9f-a0b1-4c23-94d5-f6a7b8c9d0e1",
+          "grantee_org_id": "2e3f4a5b-6c7d-4e8f-9091-a2b3c4d5e6f7",
+          "status": "ACTIVE"
+        }
+      ],
+      "send": {
+        "headers": {
+          "A2A-Version": "1.0",
+          "A2A-Extensions": "https://decionis.com/a2a/extensions/delegation/v1"
+        },
+        "body": {
+          "jsonrpc": "2.0",
+          "id": 2,
+          "method": "SendMessage",
+          "params": {
+            "message": {
+              "messageId": "b0000000-0000-4000-8000-000000000002",
+              "contextId": "c0000000-0000-4000-8000-000000000002",
+              "role": "ROLE_USER",
+              "parts": [
+                {
+                  "text": "Refund order:EU-1042"
+                },
+                {
+                  "data": {
+                    "protocol_version": "agent-safe.intent/1",
+                    "tenant_id": "00000000-0000-4000-8000-000000000005",
+                    "intent_id": "a0000000-0000-4000-8000-000000000002",
+                    "captured_at": "2027-01-05T10:00:00.000Z",
+                    "expires_at": "2027-01-05T10:05:00.000Z",
+                    "actor": {
+                      "id": "4a5b6c7d-8e9f-4a01-b2c3-d4e5f6a7b8c9",
+                      "type": "AI_AGENT"
+                    },
+                    "action": {
+                      "type": "refund.issue",
+                      "resource": "order:EU-1042",
+                      "parameters": {
+                        "amount": 4200
+                      }
+                    },
+                    "context": {
+                      "currency": "EUR"
+                    },
+                    "downstream_target": {
+                      "system": "shop",
+                      "environment": "production",
+                      "operation": "refund.issue"
+                    },
+                    "mode": "ENFORCEMENT",
+                    "intent_hash": "sha256:e5c7575fd2bea771b021a8c9fe34de432e9ea9c6c85c3ab390b9954cbb8303c1"
+                  },
+                  "mediaType": "application/json"
+                }
+              ],
+              "metadata": {
+                "https://decionis.com/a2a/extensions/delegation/v1": {
+                  "delegation_id": "6c7d8e9f-a0b1-4c23-94d5-f6a7b8c9d0e1"
+                }
+              }
+            }
+          }
+        }
+      },
+      "operation": {
+        "call": {
+          "method": "POST",
+          "url": "/v1/authority/delegations/6c7d8e9f-a0b1-4c23-94d5-f6a7b8c9d0e1/grants",
+          "payload": {
+            "protocol_version": "agent-safe.intent/1",
+            "tenant_id": "00000000-0000-4000-8000-000000000005",
+            "intent_id": "a0000000-0000-4000-8000-000000000002",
+            "captured_at": "2027-01-05T10:00:00.000Z",
+            "expires_at": "2027-01-05T10:05:00.000Z",
+            "actor": {
+              "id": "4a5b6c7d-8e9f-4a01-b2c3-d4e5f6a7b8c9",
+              "type": "AI_AGENT"
+            },
+            "action": {
+              "type": "refund.issue",
+              "resource": "order:EU-1042",
+              "parameters": {
+                "amount": 4200
+              }
+            },
+            "context": {
+              "currency": "EUR"
+            },
+            "downstream_target": {
+              "system": "shop",
+              "environment": "production",
+              "operation": "refund.issue"
+            },
+            "mode": "ENFORCEMENT",
+            "intent_hash": "sha256:e5c7575fd2bea771b021a8c9fe34de432e9ea9c6c85c3ab390b9954cbb8303c1",
+            "escalation": {
+              "mode": "MANAGED"
+            }
+          },
+          "idempotency_key": "a0000000-0000-4000-8000-000000000002"
+        },
+        "answer": {
+          "status": 200,
+          "body": {
+            "decision_id": "10000000-0000-4000-8000-000000000002",
+            "status": "ALLOW",
+            "should_execute": true,
+            "reason_codes": [],
+            "mode": "ENFORCEMENT",
+            "execution_token": "eyJhbGciOiJFZERTQSIsImtpZCI6ImRlY2lvbmlzLWRlbGVnYXRpb24tdGVzdC12ZWN0b3ItMjAyNy0wMSIsInR5cCI6IkpXVCJ9.eyJvcmdfaWQiOiIwMDAwMDAwMC0wMDAwLTQwMDAtODAwMC0wMDAwMDAwMDAwMDUiLCJkb3NzaWVyX2lkIjoiMDAwMDAwMDAtMDAwMC00MDAwLTgwMDAtMDAwMDAwMDAwMDAyIiwiZGVjaXNpb25faWQiOiIxMDAwMDAwMC0wMDAwLTQwMDAtODAwMC0wMDAwMDAwMDAwMDIiLCJhY3Rpb24iOiJyZWZ1bmQuaXNzdWUiLCJkZWNpc2lvbiI6ImFsbG93Iiwic2NvcGUiOiJleGVjdXRlIiwic3RhdHVzIjp7InN0YXR1c19saXN0Ijp7ImlkeCI6MiwidXJpIjoiaHR0cHM6Ly9hcGkuZGVjaW9uaXMuY29tL3YxL2F1dGhvcml0eS9zdGF0dXNsaXN0cy84ZTlmYTBiMS1jMmQzLTRlNDUtYjZmNy1iOGM5ZDBlMWYyYTMifX0sImFjdCI6eyJzdWIiOiJhZ2VudDo0YTViNmM3ZC04ZTlmLTRhMDEtYjJjMy1kNGU1ZjZhN2I4YzkiLCJvcmdfaWQiOiIyZTNmNGE1Yi02YzdkLTRlOGYtOTA5MS1hMmIzYzRkNWU2ZjciLCJkZWxlZ2F0aW9uX2lkIjoiNmM3ZDhlOWYtYTBiMS00YzIzLTk0ZDUtZjZhN2I4YzlkMGUxIiwiYWN0Ijp7InN1YiI6ImFnZW50OjNmNGE1YjZjLTdkOGUtNGY5MC1hMWIyLWMzZDRlNWY2YTdiOCIsIm9yZ19pZCI6IjFkMmUzZjRhLTViNmMtNGQ3ZS04ZjgwLTkxYTJiM2M0ZDVlNiIsImRlbGVnYXRpb25faWQiOiI1YjZjN2Q4ZS05ZmEwLTRiMTItODNjNC1lNWY2YTdiOGM5ZDAifX0sImF1dGhvcml6YXRpb25fZGV0YWlscyI6W3sidHlwZSI6Imh0dHBzOi8vZGVjaW9uaXMuY29tL2F1dGhvcml6YXRpb24vZXhlY3V0aW9uLWRlbGVnYXRpb24iLCJpZGVudGlmaWVyIjoiNmM3ZDhlOWYtYTBiMS00YzIzLTk0ZDUtZjZhN2I4YzlkMGUxIiwiYWN0aW9ucyI6WyJyZWZ1bmQuaXNzdWUiXSwibG9jYXRpb25zIjpbIm9yZGVyOkVVLTEqIl0sImVudmlyb25tZW50cyI6WyJwcm9kdWN0aW9uIl0sImFsbG93YW5jZSI6eyJvcmdfaWQiOiIwMDAwMDAwMC0wMDAwLTQwMDAtODAwMC0wMDAwMDAwMDAwMDUiLCJrZXkiOiJ2ZW5kb3ItcmVmdW5kcyJ9LCJ2YWxpZF9mcm9tIjoiMjAyNy0wMS0wMlQwMDowMDowMC4wMDBaIiwidmFsaWRfdW50aWwiOiIyMDI3LTAxLTIwVDAwOjAwOjAwLjAwMFoiLCJ0aW1lX3dpbmRvdyI6eyJ0aW1lX3pvbmUiOiJFdXJvcGUvTG9uZG9uIiwiZGF5cyI6WyJUVUUiLCJXRUQiLCJUSFUiXSwic3RhcnQiOiIwOTowMCIsImVuZCI6IjE3OjAwIn0sInBhcmVudCI6IjViNmM3ZDhlLTlmYTAtNGIxMi04M2M0LWU1ZjZhN2I4YzlkMCJ9LHsidHlwZSI6Imh0dHBzOi8vZGVjaW9uaXMuY29tL2F1dGhvcml6YXRpb24vZXhlY3V0aW9uLWRlbGVnYXRpb24iLCJpZGVudGlmaWVyIjoiNWI2YzdkOGUtOWZhMC00YjEyLTgzYzQtZTVmNmE3YjhjOWQwIiwiYWN0aW9ucyI6WyJyZWZ1bmQuKiJdLCJsb2NhdGlvbnMiOlsib3JkZXI6RVUtKiJdLCJlbnZpcm9ubWVudHMiOlsicHJvZHVjdGlvbiJdLCJhbGxvd2FuY2UiOnsib3JnX2lkIjoiMDAwMDAwMDAtMDAwMC00MDAwLTgwMDAtMDAwMDAwMDAwMDA1Iiwia2V5IjoidmVuZG9yLXJlZnVuZHMifSwidmFsaWRfZnJvbSI6IjIwMjctMDEtMDFUMDA6MDA6MDAuMDAwWiIsInZhbGlkX3VudGlsIjoiMjAyNy0wMi0wMVQwMDowMDowMC4wMDBaIiwidGltZV93aW5kb3ciOnsidGltZV96b25lIjoiRXVyb3BlL0xvbmRvbiIsImRheXMiOlsiTU9OIiwiVFVFIiwiV0VEIiwiVEhVIiwiRlJJIl0sInN0YXJ0IjoiMDg6MDAiLCJlbmQiOiIxODowMCJ9LCJzdWJfZGVsZWdhdGlvbl9kZXB0aCI6MX1dLCJpc3MiOiJodHRwczovL2RlY2lvbmlzLmNvbSIsImp0aSI6IjIwMDAwMDAwLTAwMDAtNDAwMC04MDAwLTAwMDAwMDAwMDAwMiIsImlhdCI6MTc5OTE0MzIwMCwibmJmIjoxNzk5MTQzMjAwLCJleHAiOjE3OTkxNDM1MDAsInN1YiI6InN1cHBvcnQtYWdlbnQiLCJhdWQiOiJzaG9wOnJlZnVuZHMifQ.x8oDBr0LcQ-Ntiwvv1p9kaseps5xpJP7Xjpc9EaWBSWJNUO1xmDSoyBGiQtgQDlMo_ySk3zlppEkgEHuEWiLCQ",
+            "execution_token_jti": "20000000-0000-4000-8000-000000000002",
+            "execution_token_key_id": "decionis-delegation-test-vector-2027-01",
+            "execution_token_expires_at": "2027-01-05T10:05:00.000Z",
+            "dossier_id": "00000000-0000-4000-8000-000000000002"
+          }
+        }
+      },
+      "reply": {
+        "headers": {
+          "A2A-Extensions": "https://decionis.com/a2a/extensions/delegation/v1"
+        },
+        "body": {
+          "jsonrpc": "2.0",
+          "id": 2,
+          "result": {
+            "task": {
+              "id": "d0000000-0000-4000-8000-000000000002",
+              "contextId": "c0000000-0000-4000-8000-000000000002",
+              "status": {
+                "state": "TASK_STATE_COMPLETED",
+                "message": {
+                  "messageId": "d0000000-0000-4000-8000-000000000002:TASK_STATE_COMPLETED",
+                  "role": "ROLE_AGENT",
+                  "taskId": "d0000000-0000-4000-8000-000000000002",
+                  "contextId": "c0000000-0000-4000-8000-000000000002",
+                  "parts": [
+                    {
+                      "text": "The action may proceed. Claim its grant before running it; the grant works once."
+                    }
+                  ]
+                },
+                "timestamp": "2027-01-05T10:00:00.000Z"
+              },
+              "artifacts": [
+                {
+                  "artifactId": "decionis-decision",
+                  "name": "Decionis decision",
+                  "parts": [
+                    {
+                      "data": {
+                        "decision": {
+                          "decision_id": "10000000-0000-4000-8000-000000000002",
+                          "status": "ALLOW",
+                          "should_execute": true,
+                          "reason_codes": [],
+                          "mode": "ENFORCEMENT",
+                          "execution_token": "eyJhbGciOiJFZERTQSIsImtpZCI6ImRlY2lvbmlzLWRlbGVnYXRpb24tdGVzdC12ZWN0b3ItMjAyNy0wMSIsInR5cCI6IkpXVCJ9.eyJvcmdfaWQiOiIwMDAwMDAwMC0wMDAwLTQwMDAtODAwMC0wMDAwMDAwMDAwMDUiLCJkb3NzaWVyX2lkIjoiMDAwMDAwMDAtMDAwMC00MDAwLTgwMDAtMDAwMDAwMDAwMDAyIiwiZGVjaXNpb25faWQiOiIxMDAwMDAwMC0wMDAwLTQwMDAtODAwMC0wMDAwMDAwMDAwMDIiLCJhY3Rpb24iOiJyZWZ1bmQuaXNzdWUiLCJkZWNpc2lvbiI6ImFsbG93Iiwic2NvcGUiOiJleGVjdXRlIiwic3RhdHVzIjp7InN0YXR1c19saXN0Ijp7ImlkeCI6MiwidXJpIjoiaHR0cHM6Ly9hcGkuZGVjaW9uaXMuY29tL3YxL2F1dGhvcml0eS9zdGF0dXNsaXN0cy84ZTlmYTBiMS1jMmQzLTRlNDUtYjZmNy1iOGM5ZDBlMWYyYTMifX0sImFjdCI6eyJzdWIiOiJhZ2VudDo0YTViNmM3ZC04ZTlmLTRhMDEtYjJjMy1kNGU1ZjZhN2I4YzkiLCJvcmdfaWQiOiIyZTNmNGE1Yi02YzdkLTRlOGYtOTA5MS1hMmIzYzRkNWU2ZjciLCJkZWxlZ2F0aW9uX2lkIjoiNmM3ZDhlOWYtYTBiMS00YzIzLTk0ZDUtZjZhN2I4YzlkMGUxIiwiYWN0Ijp7InN1YiI6ImFnZW50OjNmNGE1YjZjLTdkOGUtNGY5MC1hMWIyLWMzZDRlNWY2YTdiOCIsIm9yZ19pZCI6IjFkMmUzZjRhLTViNmMtNGQ3ZS04ZjgwLTkxYTJiM2M0ZDVlNiIsImRlbGVnYXRpb25faWQiOiI1YjZjN2Q4ZS05ZmEwLTRiMTItODNjNC1lNWY2YTdiOGM5ZDAifX0sImF1dGhvcml6YXRpb25fZGV0YWlscyI6W3sidHlwZSI6Imh0dHBzOi8vZGVjaW9uaXMuY29tL2F1dGhvcml6YXRpb24vZXhlY3V0aW9uLWRlbGVnYXRpb24iLCJpZGVudGlmaWVyIjoiNmM3ZDhlOWYtYTBiMS00YzIzLTk0ZDUtZjZhN2I4YzlkMGUxIiwiYWN0aW9ucyI6WyJyZWZ1bmQuaXNzdWUiXSwibG9jYXRpb25zIjpbIm9yZGVyOkVVLTEqIl0sImVudmlyb25tZW50cyI6WyJwcm9kdWN0aW9uIl0sImFsbG93YW5jZSI6eyJvcmdfaWQiOiIwMDAwMDAwMC0wMDAwLTQwMDAtODAwMC0wMDAwMDAwMDAwMDUiLCJrZXkiOiJ2ZW5kb3ItcmVmdW5kcyJ9LCJ2YWxpZF9mcm9tIjoiMjAyNy0wMS0wMlQwMDowMDowMC4wMDBaIiwidmFsaWRfdW50aWwiOiIyMDI3LTAxLTIwVDAwOjAwOjAwLjAwMFoiLCJ0aW1lX3dpbmRvdyI6eyJ0aW1lX3pvbmUiOiJFdXJvcGUvTG9uZG9uIiwiZGF5cyI6WyJUVUUiLCJXRUQiLCJUSFUiXSwic3RhcnQiOiIwOTowMCIsImVuZCI6IjE3OjAwIn0sInBhcmVudCI6IjViNmM3ZDhlLTlmYTAtNGIxMi04M2M0LWU1ZjZhN2I4YzlkMCJ9LHsidHlwZSI6Imh0dHBzOi8vZGVjaW9uaXMuY29tL2F1dGhvcml6YXRpb24vZXhlY3V0aW9uLWRlbGVnYXRpb24iLCJpZGVudGlmaWVyIjoiNWI2YzdkOGUtOWZhMC00YjEyLTgzYzQtZTVmNmE3YjhjOWQwIiwiYWN0aW9ucyI6WyJyZWZ1bmQuKiJdLCJsb2NhdGlvbnMiOlsib3JkZXI6RVUtKiJdLCJlbnZpcm9ubWVudHMiOlsicHJvZHVjdGlvbiJdLCJhbGxvd2FuY2UiOnsib3JnX2lkIjoiMDAwMDAwMDAtMDAwMC00MDAwLTgwMDAtMDAwMDAwMDAwMDA1Iiwia2V5IjoidmVuZG9yLXJlZnVuZHMifSwidmFsaWRfZnJvbSI6IjIwMjctMDEtMDFUMDA6MDA6MDAuMDAwWiIsInZhbGlkX3VudGlsIjoiMjAyNy0wMi0wMVQwMDowMDowMC4wMDBaIiwidGltZV93aW5kb3ciOnsidGltZV96b25lIjoiRXVyb3BlL0xvbmRvbiIsImRheXMiOlsiTU9OIiwiVFVFIiwiV0VEIiwiVEhVIiwiRlJJIl0sInN0YXJ0IjoiMDg6MDAiLCJlbmQiOiIxODowMCJ9LCJzdWJfZGVsZWdhdGlvbl9kZXB0aCI6MX1dLCJpc3MiOiJodHRwczovL2RlY2lvbmlzLmNvbSIsImp0aSI6IjIwMDAwMDAwLTAwMDAtNDAwMC04MDAwLTAwMDAwMDAwMDAwMiIsImlhdCI6MTc5OTE0MzIwMCwibmJmIjoxNzk5MTQzMjAwLCJleHAiOjE3OTkxNDM1MDAsInN1YiI6InN1cHBvcnQtYWdlbnQiLCJhdWQiOiJzaG9wOnJlZnVuZHMifQ.x8oDBr0LcQ-Ntiwvv1p9kaseps5xpJP7Xjpc9EaWBSWJNUO1xmDSoyBGiQtgQDlMo_ySk3zlppEkgEHuEWiLCQ",
+                          "execution_token_jti": "20000000-0000-4000-8000-000000000002",
+                          "execution_token_key_id": "decionis-delegation-test-vector-2027-01",
+                          "execution_token_expires_at": "2027-01-05T10:05:00.000Z",
+                          "dossier_id": "00000000-0000-4000-8000-000000000002"
+                        }
+                      },
+                      "mediaType": "application/json"
+                    }
+                  ]
+                }
+              ],
+              "metadata": {
+                "https://decionis.com/a2a/extensions/delegation/v1": {
+                  "delegation_id": "6c7d8e9f-a0b1-4c23-94d5-f6a7b8c9d0e1"
+                }
+              }
+            }
+          }
+        }
+      },
+      "expect": {
+        "task_state": "TASK_STATE_COMPLETED",
+        "decision_status": "ALLOW"
+      }
+    },
+    "over_scope": {
+      "description": "The subcontractor's agent asks for an action the root allows but its own delegation does not.",
+      "now": "2027-01-05T10:00:00.000Z",
+      "delegations": [
+        {
+          "id": "5b6c7d8e-9fa0-4b12-83c4-e5f6a7b8c9d0",
+          "grantee_org_id": "1d2e3f4a-5b6c-4d7e-8f80-91a2b3c4d5e6",
+          "status": "ACTIVE"
+        },
+        {
+          "id": "6c7d8e9f-a0b1-4c23-94d5-f6a7b8c9d0e1",
+          "grantee_org_id": "2e3f4a5b-6c7d-4e8f-9091-a2b3c4d5e6f7",
+          "status": "ACTIVE"
+        }
+      ],
+      "send": {
+        "headers": {
+          "A2A-Version": "1.0",
+          "A2A-Extensions": "https://decionis.com/a2a/extensions/delegation/v1"
+        },
+        "body": {
+          "jsonrpc": "2.0",
+          "id": 3,
+          "method": "SendMessage",
+          "params": {
+            "message": {
+              "messageId": "b0000000-0000-4000-8000-000000000003",
+              "contextId": "c0000000-0000-4000-8000-000000000003",
+              "role": "ROLE_USER",
+              "parts": [
+                {
+                  "text": "Refund order:EU-1042"
+                },
+                {
+                  "data": {
+                    "protocol_version": "agent-safe.intent/1",
+                    "tenant_id": "00000000-0000-4000-8000-000000000005",
+                    "intent_id": "a0000000-0000-4000-8000-000000000003",
+                    "captured_at": "2027-01-05T10:00:00.000Z",
+                    "expires_at": "2027-01-05T10:05:00.000Z",
+                    "actor": {
+                      "id": "4a5b6c7d-8e9f-4a01-b2c3-d4e5f6a7b8c9",
+                      "type": "AI_AGENT"
+                    },
+                    "action": {
+                      "type": "refund.cancel",
+                      "resource": "order:EU-1042",
+                      "parameters": {
+                        "amount": 4200
+                      }
+                    },
+                    "context": {
+                      "currency": "EUR"
+                    },
+                    "downstream_target": {
+                      "system": "shop",
+                      "environment": "production",
+                      "operation": "refund.cancel"
+                    },
+                    "mode": "ENFORCEMENT",
+                    "intent_hash": "sha256:6c6168843961891673484fb0d30506960d09981017c562949af5e002335c6f81"
+                  },
+                  "mediaType": "application/json"
+                }
+              ],
+              "metadata": {
+                "https://decionis.com/a2a/extensions/delegation/v1": {
+                  "delegation_id": "6c7d8e9f-a0b1-4c23-94d5-f6a7b8c9d0e1"
+                }
+              }
+            }
+          }
+        }
+      },
+      "operation": {
+        "call": {
+          "method": "POST",
+          "url": "/v1/authority/delegations/6c7d8e9f-a0b1-4c23-94d5-f6a7b8c9d0e1/grants",
+          "payload": {
+            "protocol_version": "agent-safe.intent/1",
+            "tenant_id": "00000000-0000-4000-8000-000000000005",
+            "intent_id": "a0000000-0000-4000-8000-000000000003",
+            "captured_at": "2027-01-05T10:00:00.000Z",
+            "expires_at": "2027-01-05T10:05:00.000Z",
+            "actor": {
+              "id": "4a5b6c7d-8e9f-4a01-b2c3-d4e5f6a7b8c9",
+              "type": "AI_AGENT"
+            },
+            "action": {
+              "type": "refund.cancel",
+              "resource": "order:EU-1042",
+              "parameters": {
+                "amount": 4200
+              }
+            },
+            "context": {
+              "currency": "EUR"
+            },
+            "downstream_target": {
+              "system": "shop",
+              "environment": "production",
+              "operation": "refund.cancel"
+            },
+            "mode": "ENFORCEMENT",
+            "intent_hash": "sha256:6c6168843961891673484fb0d30506960d09981017c562949af5e002335c6f81",
+            "escalation": {
+              "mode": "MANAGED"
+            }
+          },
+          "idempotency_key": "a0000000-0000-4000-8000-000000000003"
+        },
+        "answer": {
+          "status": 403,
+          "body": {
+            "error": "DELEGATION_ACTION_OUT_OF_SCOPE"
+          }
+        }
+      },
+      "reply": {
+        "headers": {
+          "A2A-Extensions": "https://decionis.com/a2a/extensions/delegation/v1"
+        },
+        "body": {
+          "jsonrpc": "2.0",
+          "id": 3,
+          "result": {
+            "task": {
+              "id": "d0000000-0000-4000-8000-000000000003",
+              "contextId": "c0000000-0000-4000-8000-000000000003",
+              "status": {
+                "state": "TASK_STATE_REJECTED",
+                "message": {
+                  "messageId": "d0000000-0000-4000-8000-000000000003:TASK_STATE_REJECTED",
+                  "role": "ROLE_AGENT",
+                  "taskId": "d0000000-0000-4000-8000-000000000003",
+                  "contextId": "c0000000-0000-4000-8000-000000000003",
+                  "parts": [
+                    {
+                      "text": "Decionis did not evaluate this action: DELEGATION_ACTION_OUT_OF_SCOPE."
+                    }
+                  ]
+                },
+                "timestamp": "2027-01-05T10:00:00.000Z"
+              },
+              "artifacts": [
+                {
+                  "artifactId": "decionis-decision",
+                  "name": "Decionis decision",
+                  "parts": [
+                    {
+                      "data": {
+                        "refusal": {
+                          "error": "DELEGATION_ACTION_OUT_OF_SCOPE"
+                        }
+                      },
+                      "mediaType": "application/json"
+                    }
+                  ]
+                }
+              ],
+              "metadata": {
+                "https://decionis.com/a2a/extensions/delegation/v1": {
+                  "delegation_id": "6c7d8e9f-a0b1-4c23-94d5-f6a7b8c9d0e1"
+                }
+              }
+            }
+          }
+        }
+      },
+      "expect": {
+        "task_state": "TASK_STATE_REJECTED",
+        "refusal": {
+          "error": "DELEGATION_ACTION_OUT_OF_SCOPE"
+        }
+      }
+    },
+    "resource_out_of_scope": {
+      "description": "The subcontractor's agent asks about a resource the root allows but its own delegation does not.",
+      "now": "2027-01-05T10:00:00.000Z",
+      "delegations": [
+        {
+          "id": "5b6c7d8e-9fa0-4b12-83c4-e5f6a7b8c9d0",
+          "grantee_org_id": "1d2e3f4a-5b6c-4d7e-8f80-91a2b3c4d5e6",
+          "status": "ACTIVE"
+        },
+        {
+          "id": "6c7d8e9f-a0b1-4c23-94d5-f6a7b8c9d0e1",
+          "grantee_org_id": "2e3f4a5b-6c7d-4e8f-9091-a2b3c4d5e6f7",
+          "status": "ACTIVE"
+        }
+      ],
+      "send": {
+        "headers": {
+          "A2A-Version": "1.0",
+          "A2A-Extensions": "https://decionis.com/a2a/extensions/delegation/v1"
+        },
+        "body": {
+          "jsonrpc": "2.0",
+          "id": 4,
+          "method": "SendMessage",
+          "params": {
+            "message": {
+              "messageId": "b0000000-0000-4000-8000-000000000004",
+              "contextId": "c0000000-0000-4000-8000-000000000004",
+              "role": "ROLE_USER",
+              "parts": [
+                {
+                  "text": "Refund order:EU-2001"
+                },
+                {
+                  "data": {
+                    "protocol_version": "agent-safe.intent/1",
+                    "tenant_id": "00000000-0000-4000-8000-000000000005",
+                    "intent_id": "a0000000-0000-4000-8000-000000000004",
+                    "captured_at": "2027-01-05T10:00:00.000Z",
+                    "expires_at": "2027-01-05T10:05:00.000Z",
+                    "actor": {
+                      "id": "4a5b6c7d-8e9f-4a01-b2c3-d4e5f6a7b8c9",
+                      "type": "AI_AGENT"
+                    },
+                    "action": {
+                      "type": "refund.issue",
+                      "resource": "order:EU-2001",
+                      "parameters": {
+                        "amount": 4200
+                      }
+                    },
+                    "context": {
+                      "currency": "EUR"
+                    },
+                    "downstream_target": {
+                      "system": "shop",
+                      "environment": "production",
+                      "operation": "refund.issue"
+                    },
+                    "mode": "ENFORCEMENT",
+                    "intent_hash": "sha256:15c3bbc1709eb28244c08f39739ea8edc9c106aaf85526b2cc256bb7117c7135"
+                  },
+                  "mediaType": "application/json"
+                }
+              ],
+              "metadata": {
+                "https://decionis.com/a2a/extensions/delegation/v1": {
+                  "delegation_id": "6c7d8e9f-a0b1-4c23-94d5-f6a7b8c9d0e1"
+                }
+              }
+            }
+          }
+        }
+      },
+      "operation": {
+        "call": {
+          "method": "POST",
+          "url": "/v1/authority/delegations/6c7d8e9f-a0b1-4c23-94d5-f6a7b8c9d0e1/grants",
+          "payload": {
+            "protocol_version": "agent-safe.intent/1",
+            "tenant_id": "00000000-0000-4000-8000-000000000005",
+            "intent_id": "a0000000-0000-4000-8000-000000000004",
+            "captured_at": "2027-01-05T10:00:00.000Z",
+            "expires_at": "2027-01-05T10:05:00.000Z",
+            "actor": {
+              "id": "4a5b6c7d-8e9f-4a01-b2c3-d4e5f6a7b8c9",
+              "type": "AI_AGENT"
+            },
+            "action": {
+              "type": "refund.issue",
+              "resource": "order:EU-2001",
+              "parameters": {
+                "amount": 4200
+              }
+            },
+            "context": {
+              "currency": "EUR"
+            },
+            "downstream_target": {
+              "system": "shop",
+              "environment": "production",
+              "operation": "refund.issue"
+            },
+            "mode": "ENFORCEMENT",
+            "intent_hash": "sha256:15c3bbc1709eb28244c08f39739ea8edc9c106aaf85526b2cc256bb7117c7135",
+            "escalation": {
+              "mode": "MANAGED"
+            }
+          },
+          "idempotency_key": "a0000000-0000-4000-8000-000000000004"
+        },
+        "answer": {
+          "status": 403,
+          "body": {
+            "error": "DELEGATION_RESOURCE_OUT_OF_SCOPE"
+          }
+        }
+      },
+      "reply": {
+        "headers": {
+          "A2A-Extensions": "https://decionis.com/a2a/extensions/delegation/v1"
+        },
+        "body": {
+          "jsonrpc": "2.0",
+          "id": 4,
+          "result": {
+            "task": {
+              "id": "d0000000-0000-4000-8000-000000000004",
+              "contextId": "c0000000-0000-4000-8000-000000000004",
+              "status": {
+                "state": "TASK_STATE_REJECTED",
+                "message": {
+                  "messageId": "d0000000-0000-4000-8000-000000000004:TASK_STATE_REJECTED",
+                  "role": "ROLE_AGENT",
+                  "taskId": "d0000000-0000-4000-8000-000000000004",
+                  "contextId": "c0000000-0000-4000-8000-000000000004",
+                  "parts": [
+                    {
+                      "text": "Decionis did not evaluate this action: DELEGATION_RESOURCE_OUT_OF_SCOPE."
+                    }
+                  ]
+                },
+                "timestamp": "2027-01-05T10:00:00.000Z"
+              },
+              "artifacts": [
+                {
+                  "artifactId": "decionis-decision",
+                  "name": "Decionis decision",
+                  "parts": [
+                    {
+                      "data": {
+                        "refusal": {
+                          "error": "DELEGATION_RESOURCE_OUT_OF_SCOPE"
+                        }
+                      },
+                      "mediaType": "application/json"
+                    }
+                  ]
+                }
+              ],
+              "metadata": {
+                "https://decionis.com/a2a/extensions/delegation/v1": {
+                  "delegation_id": "6c7d8e9f-a0b1-4c23-94d5-f6a7b8c9d0e1"
+                }
+              }
+            }
+          }
+        }
+      },
+      "expect": {
+        "task_state": "TASK_STATE_REJECTED",
+        "refusal": {
+          "error": "DELEGATION_RESOURCE_OUT_OF_SCOPE"
+        }
+      }
+    },
+    "revoked_parent": {
+      "description": "The customer revoked the root delegation, and the revocation reached every delegation under it: the subcontractor's own reads revoked.",
+      "now": "2027-01-05T10:00:00.000Z",
+      "delegations": [
+        {
+          "id": "5b6c7d8e-9fa0-4b12-83c4-e5f6a7b8c9d0",
+          "grantee_org_id": "1d2e3f4a-5b6c-4d7e-8f80-91a2b3c4d5e6",
+          "status": "REVOKED"
+        },
+        {
+          "id": "6c7d8e9f-a0b1-4c23-94d5-f6a7b8c9d0e1",
+          "grantee_org_id": "2e3f4a5b-6c7d-4e8f-9091-a2b3c4d5e6f7",
+          "status": "REVOKED"
+        }
+      ],
+      "send": {
+        "headers": {
+          "A2A-Version": "1.0",
+          "A2A-Extensions": "https://decionis.com/a2a/extensions/delegation/v1"
+        },
+        "body": {
+          "jsonrpc": "2.0",
+          "id": 5,
+          "method": "SendMessage",
+          "params": {
+            "message": {
+              "messageId": "b0000000-0000-4000-8000-000000000005",
+              "contextId": "c0000000-0000-4000-8000-000000000005",
+              "role": "ROLE_USER",
+              "parts": [
+                {
+                  "text": "Refund order:EU-1042"
+                },
+                {
+                  "data": {
+                    "protocol_version": "agent-safe.intent/1",
+                    "tenant_id": "00000000-0000-4000-8000-000000000005",
+                    "intent_id": "a0000000-0000-4000-8000-000000000005",
+                    "captured_at": "2027-01-05T10:00:00.000Z",
+                    "expires_at": "2027-01-05T10:05:00.000Z",
+                    "actor": {
+                      "id": "4a5b6c7d-8e9f-4a01-b2c3-d4e5f6a7b8c9",
+                      "type": "AI_AGENT"
+                    },
+                    "action": {
+                      "type": "refund.issue",
+                      "resource": "order:EU-1042",
+                      "parameters": {
+                        "amount": 4200
+                      }
+                    },
+                    "context": {
+                      "currency": "EUR"
+                    },
+                    "downstream_target": {
+                      "system": "shop",
+                      "environment": "production",
+                      "operation": "refund.issue"
+                    },
+                    "mode": "ENFORCEMENT",
+                    "intent_hash": "sha256:8e75971408efb317327412bb3c2e5acb4f2ac2111d3717661fb59f1c9f1a339f"
+                  },
+                  "mediaType": "application/json"
+                }
+              ],
+              "metadata": {
+                "https://decionis.com/a2a/extensions/delegation/v1": {
+                  "delegation_id": "6c7d8e9f-a0b1-4c23-94d5-f6a7b8c9d0e1"
+                }
+              }
+            }
+          }
+        }
+      },
+      "operation": {
+        "call": {
+          "method": "POST",
+          "url": "/v1/authority/delegations/6c7d8e9f-a0b1-4c23-94d5-f6a7b8c9d0e1/grants",
+          "payload": {
+            "protocol_version": "agent-safe.intent/1",
+            "tenant_id": "00000000-0000-4000-8000-000000000005",
+            "intent_id": "a0000000-0000-4000-8000-000000000005",
+            "captured_at": "2027-01-05T10:00:00.000Z",
+            "expires_at": "2027-01-05T10:05:00.000Z",
+            "actor": {
+              "id": "4a5b6c7d-8e9f-4a01-b2c3-d4e5f6a7b8c9",
+              "type": "AI_AGENT"
+            },
+            "action": {
+              "type": "refund.issue",
+              "resource": "order:EU-1042",
+              "parameters": {
+                "amount": 4200
+              }
+            },
+            "context": {
+              "currency": "EUR"
+            },
+            "downstream_target": {
+              "system": "shop",
+              "environment": "production",
+              "operation": "refund.issue"
+            },
+            "mode": "ENFORCEMENT",
+            "intent_hash": "sha256:8e75971408efb317327412bb3c2e5acb4f2ac2111d3717661fb59f1c9f1a339f",
+            "escalation": {
+              "mode": "MANAGED"
+            }
+          },
+          "idempotency_key": "a0000000-0000-4000-8000-000000000005"
+        },
+        "answer": {
+          "status": 409,
+          "body": {
+            "error": "DELEGATION_NOT_ACTIVE",
+            "delegation_status": "REVOKED"
+          }
+        }
+      },
+      "reply": {
+        "headers": {
+          "A2A-Extensions": "https://decionis.com/a2a/extensions/delegation/v1"
+        },
+        "body": {
+          "jsonrpc": "2.0",
+          "id": 5,
+          "result": {
+            "task": {
+              "id": "d0000000-0000-4000-8000-000000000005",
+              "contextId": "c0000000-0000-4000-8000-000000000005",
+              "status": {
+                "state": "TASK_STATE_REJECTED",
+                "message": {
+                  "messageId": "d0000000-0000-4000-8000-000000000005:TASK_STATE_REJECTED",
+                  "role": "ROLE_AGENT",
+                  "taskId": "d0000000-0000-4000-8000-000000000005",
+                  "contextId": "c0000000-0000-4000-8000-000000000005",
+                  "parts": [
+                    {
+                      "text": "Decionis did not evaluate this action: DELEGATION_NOT_ACTIVE."
+                    }
+                  ]
+                },
+                "timestamp": "2027-01-05T10:00:00.000Z"
+              },
+              "artifacts": [
+                {
+                  "artifactId": "decionis-decision",
+                  "name": "Decionis decision",
+                  "parts": [
+                    {
+                      "data": {
+                        "refusal": {
+                          "error": "DELEGATION_NOT_ACTIVE",
+                          "delegation_status": "REVOKED"
+                        }
+                      },
+                      "mediaType": "application/json"
+                    }
+                  ]
+                }
+              ],
+              "metadata": {
+                "https://decionis.com/a2a/extensions/delegation/v1": {
+                  "delegation_id": "6c7d8e9f-a0b1-4c23-94d5-f6a7b8c9d0e1"
+                }
+              }
+            }
+          }
+        }
+      },
+      "expect": {
+        "task_state": "TASK_STATE_REJECTED",
+        "refusal": {
+          "error": "DELEGATION_NOT_ACTIVE",
+          "delegation_status": "REVOKED"
+        }
+      }
+    },
+    "revoked_parent_child_active": {
+      "description": "The customer revoked the root delegation before the revocation reached the subcontractor's: the answer names the root as the link that refused.",
+      "now": "2027-01-05T10:00:00.000Z",
+      "delegations": [
+        {
+          "id": "5b6c7d8e-9fa0-4b12-83c4-e5f6a7b8c9d0",
+          "grantee_org_id": "1d2e3f4a-5b6c-4d7e-8f80-91a2b3c4d5e6",
+          "status": "REVOKED"
+        },
+        {
+          "id": "6c7d8e9f-a0b1-4c23-94d5-f6a7b8c9d0e1",
+          "grantee_org_id": "2e3f4a5b-6c7d-4e8f-9091-a2b3c4d5e6f7",
+          "status": "ACTIVE"
+        }
+      ],
+      "send": {
+        "headers": {
+          "A2A-Version": "1.0",
+          "A2A-Extensions": "https://decionis.com/a2a/extensions/delegation/v1"
+        },
+        "body": {
+          "jsonrpc": "2.0",
+          "id": 6,
+          "method": "SendMessage",
+          "params": {
+            "message": {
+              "messageId": "b0000000-0000-4000-8000-000000000006",
+              "contextId": "c0000000-0000-4000-8000-000000000006",
+              "role": "ROLE_USER",
+              "parts": [
+                {
+                  "text": "Refund order:EU-1042"
+                },
+                {
+                  "data": {
+                    "protocol_version": "agent-safe.intent/1",
+                    "tenant_id": "00000000-0000-4000-8000-000000000005",
+                    "intent_id": "a0000000-0000-4000-8000-000000000006",
+                    "captured_at": "2027-01-05T10:00:00.000Z",
+                    "expires_at": "2027-01-05T10:05:00.000Z",
+                    "actor": {
+                      "id": "4a5b6c7d-8e9f-4a01-b2c3-d4e5f6a7b8c9",
+                      "type": "AI_AGENT"
+                    },
+                    "action": {
+                      "type": "refund.issue",
+                      "resource": "order:EU-1042",
+                      "parameters": {
+                        "amount": 4200
+                      }
+                    },
+                    "context": {
+                      "currency": "EUR"
+                    },
+                    "downstream_target": {
+                      "system": "shop",
+                      "environment": "production",
+                      "operation": "refund.issue"
+                    },
+                    "mode": "ENFORCEMENT",
+                    "intent_hash": "sha256:b0ad8b8ad1034e5f236b30c7d3853e6305fbf1bb3d66f63c800abd630a2c6c07"
+                  },
+                  "mediaType": "application/json"
+                }
+              ],
+              "metadata": {
+                "https://decionis.com/a2a/extensions/delegation/v1": {
+                  "delegation_id": "6c7d8e9f-a0b1-4c23-94d5-f6a7b8c9d0e1"
+                }
+              }
+            }
+          }
+        }
+      },
+      "operation": {
+        "call": {
+          "method": "POST",
+          "url": "/v1/authority/delegations/6c7d8e9f-a0b1-4c23-94d5-f6a7b8c9d0e1/grants",
+          "payload": {
+            "protocol_version": "agent-safe.intent/1",
+            "tenant_id": "00000000-0000-4000-8000-000000000005",
+            "intent_id": "a0000000-0000-4000-8000-000000000006",
+            "captured_at": "2027-01-05T10:00:00.000Z",
+            "expires_at": "2027-01-05T10:05:00.000Z",
+            "actor": {
+              "id": "4a5b6c7d-8e9f-4a01-b2c3-d4e5f6a7b8c9",
+              "type": "AI_AGENT"
+            },
+            "action": {
+              "type": "refund.issue",
+              "resource": "order:EU-1042",
+              "parameters": {
+                "amount": 4200
+              }
+            },
+            "context": {
+              "currency": "EUR"
+            },
+            "downstream_target": {
+              "system": "shop",
+              "environment": "production",
+              "operation": "refund.issue"
+            },
+            "mode": "ENFORCEMENT",
+            "intent_hash": "sha256:b0ad8b8ad1034e5f236b30c7d3853e6305fbf1bb3d66f63c800abd630a2c6c07",
+            "escalation": {
+              "mode": "MANAGED"
+            }
+          },
+          "idempotency_key": "a0000000-0000-4000-8000-000000000006"
+        },
+        "answer": {
+          "status": 409,
+          "body": {
+            "error": "DELEGATION_NOT_ACTIVE",
+            "delegation_status": "REVOKED",
+            "inactive_delegation_id": "5b6c7d8e-9fa0-4b12-83c4-e5f6a7b8c9d0"
+          }
+        }
+      },
+      "reply": {
+        "headers": {
+          "A2A-Extensions": "https://decionis.com/a2a/extensions/delegation/v1"
+        },
+        "body": {
+          "jsonrpc": "2.0",
+          "id": 6,
+          "result": {
+            "task": {
+              "id": "d0000000-0000-4000-8000-000000000006",
+              "contextId": "c0000000-0000-4000-8000-000000000006",
+              "status": {
+                "state": "TASK_STATE_REJECTED",
+                "message": {
+                  "messageId": "d0000000-0000-4000-8000-000000000006:TASK_STATE_REJECTED",
+                  "role": "ROLE_AGENT",
+                  "taskId": "d0000000-0000-4000-8000-000000000006",
+                  "contextId": "c0000000-0000-4000-8000-000000000006",
+                  "parts": [
+                    {
+                      "text": "Decionis did not evaluate this action: DELEGATION_NOT_ACTIVE."
+                    }
+                  ]
+                },
+                "timestamp": "2027-01-05T10:00:00.000Z"
+              },
+              "artifacts": [
+                {
+                  "artifactId": "decionis-decision",
+                  "name": "Decionis decision",
+                  "parts": [
+                    {
+                      "data": {
+                        "refusal": {
+                          "error": "DELEGATION_NOT_ACTIVE",
+                          "delegation_status": "REVOKED",
+                          "inactive_delegation_id": "5b6c7d8e-9fa0-4b12-83c4-e5f6a7b8c9d0"
+                        }
+                      },
+                      "mediaType": "application/json"
+                    }
+                  ]
+                }
+              ],
+              "metadata": {
+                "https://decionis.com/a2a/extensions/delegation/v1": {
+                  "delegation_id": "6c7d8e9f-a0b1-4c23-94d5-f6a7b8c9d0e1"
+                }
+              }
+            }
+          }
+        }
+      },
+      "expect": {
+        "task_state": "TASK_STATE_REJECTED",
+        "refusal": {
+          "error": "DELEGATION_NOT_ACTIVE",
+          "delegation_status": "REVOKED",
+          "inactive_delegation_id": "5b6c7d8e-9fa0-4b12-83c4-e5f6a7b8c9d0"
+        }
+      }
+    },
+    "expired_window": {
+      "description": "The subcontractor's agent asks after its delegation's validity window closed: the delegation reads expired.",
+      "now": "2027-01-21T10:00:00.000Z",
+      "delegations": [
+        {
+          "id": "5b6c7d8e-9fa0-4b12-83c4-e5f6a7b8c9d0",
+          "grantee_org_id": "1d2e3f4a-5b6c-4d7e-8f80-91a2b3c4d5e6",
+          "status": "ACTIVE"
+        },
+        {
+          "id": "6c7d8e9f-a0b1-4c23-94d5-f6a7b8c9d0e1",
+          "grantee_org_id": "2e3f4a5b-6c7d-4e8f-9091-a2b3c4d5e6f7",
+          "status": "ACTIVE"
+        }
+      ],
+      "send": {
+        "headers": {
+          "A2A-Version": "1.0",
+          "A2A-Extensions": "https://decionis.com/a2a/extensions/delegation/v1"
+        },
+        "body": {
+          "jsonrpc": "2.0",
+          "id": 7,
+          "method": "SendMessage",
+          "params": {
+            "message": {
+              "messageId": "b0000000-0000-4000-8000-000000000007",
+              "contextId": "c0000000-0000-4000-8000-000000000007",
+              "role": "ROLE_USER",
+              "parts": [
+                {
+                  "text": "Refund order:EU-1042"
+                },
+                {
+                  "data": {
+                    "protocol_version": "agent-safe.intent/1",
+                    "tenant_id": "00000000-0000-4000-8000-000000000005",
+                    "intent_id": "a0000000-0000-4000-8000-000000000007",
+                    "captured_at": "2027-01-21T10:00:00.000Z",
+                    "expires_at": "2027-01-21T10:05:00.000Z",
+                    "actor": {
+                      "id": "4a5b6c7d-8e9f-4a01-b2c3-d4e5f6a7b8c9",
+                      "type": "AI_AGENT"
+                    },
+                    "action": {
+                      "type": "refund.issue",
+                      "resource": "order:EU-1042",
+                      "parameters": {
+                        "amount": 4200
+                      }
+                    },
+                    "context": {
+                      "currency": "EUR"
+                    },
+                    "downstream_target": {
+                      "system": "shop",
+                      "environment": "production",
+                      "operation": "refund.issue"
+                    },
+                    "mode": "ENFORCEMENT",
+                    "intent_hash": "sha256:b8d1ef94c460d3e6a3c7fa8462bbd631142a6be97101456489cea605669fc054"
+                  },
+                  "mediaType": "application/json"
+                }
+              ],
+              "metadata": {
+                "https://decionis.com/a2a/extensions/delegation/v1": {
+                  "delegation_id": "6c7d8e9f-a0b1-4c23-94d5-f6a7b8c9d0e1"
+                }
+              }
+            }
+          }
+        }
+      },
+      "operation": {
+        "call": {
+          "method": "POST",
+          "url": "/v1/authority/delegations/6c7d8e9f-a0b1-4c23-94d5-f6a7b8c9d0e1/grants",
+          "payload": {
+            "protocol_version": "agent-safe.intent/1",
+            "tenant_id": "00000000-0000-4000-8000-000000000005",
+            "intent_id": "a0000000-0000-4000-8000-000000000007",
+            "captured_at": "2027-01-21T10:00:00.000Z",
+            "expires_at": "2027-01-21T10:05:00.000Z",
+            "actor": {
+              "id": "4a5b6c7d-8e9f-4a01-b2c3-d4e5f6a7b8c9",
+              "type": "AI_AGENT"
+            },
+            "action": {
+              "type": "refund.issue",
+              "resource": "order:EU-1042",
+              "parameters": {
+                "amount": 4200
+              }
+            },
+            "context": {
+              "currency": "EUR"
+            },
+            "downstream_target": {
+              "system": "shop",
+              "environment": "production",
+              "operation": "refund.issue"
+            },
+            "mode": "ENFORCEMENT",
+            "intent_hash": "sha256:b8d1ef94c460d3e6a3c7fa8462bbd631142a6be97101456489cea605669fc054",
+            "escalation": {
+              "mode": "MANAGED"
+            }
+          },
+          "idempotency_key": "a0000000-0000-4000-8000-000000000007"
+        },
+        "answer": {
+          "status": 409,
+          "body": {
+            "error": "DELEGATION_NOT_ACTIVE",
+            "delegation_status": "EXPIRED"
+          }
+        }
+      },
+      "reply": {
+        "headers": {
+          "A2A-Extensions": "https://decionis.com/a2a/extensions/delegation/v1"
+        },
+        "body": {
+          "jsonrpc": "2.0",
+          "id": 7,
+          "result": {
+            "task": {
+              "id": "d0000000-0000-4000-8000-000000000007",
+              "contextId": "c0000000-0000-4000-8000-000000000007",
+              "status": {
+                "state": "TASK_STATE_REJECTED",
+                "message": {
+                  "messageId": "d0000000-0000-4000-8000-000000000007:TASK_STATE_REJECTED",
+                  "role": "ROLE_AGENT",
+                  "taskId": "d0000000-0000-4000-8000-000000000007",
+                  "contextId": "c0000000-0000-4000-8000-000000000007",
+                  "parts": [
+                    {
+                      "text": "Decionis did not evaluate this action: DELEGATION_NOT_ACTIVE."
+                    }
+                  ]
+                },
+                "timestamp": "2027-01-21T10:00:00.000Z"
+              },
+              "artifacts": [
+                {
+                  "artifactId": "decionis-decision",
+                  "name": "Decionis decision",
+                  "parts": [
+                    {
+                      "data": {
+                        "refusal": {
+                          "error": "DELEGATION_NOT_ACTIVE",
+                          "delegation_status": "EXPIRED"
+                        }
+                      },
+                      "mediaType": "application/json"
+                    }
+                  ]
+                }
+              ],
+              "metadata": {
+                "https://decionis.com/a2a/extensions/delegation/v1": {
+                  "delegation_id": "6c7d8e9f-a0b1-4c23-94d5-f6a7b8c9d0e1"
+                }
+              }
+            }
+          }
+        }
+      },
+      "expect": {
+        "task_state": "TASK_STATE_REJECTED",
+        "refusal": {
+          "error": "DELEGATION_NOT_ACTIVE",
+          "delegation_status": "EXPIRED"
+        }
+      }
+    },
+    "outside_hours": {
+      "description": "The subcontractor's agent asks at 17:30 in London, inside the root's hours but after its own delegation's.",
+      "now": "2027-01-05T17:30:00.000Z",
+      "delegations": [
+        {
+          "id": "5b6c7d8e-9fa0-4b12-83c4-e5f6a7b8c9d0",
+          "grantee_org_id": "1d2e3f4a-5b6c-4d7e-8f80-91a2b3c4d5e6",
+          "status": "ACTIVE"
+        },
+        {
+          "id": "6c7d8e9f-a0b1-4c23-94d5-f6a7b8c9d0e1",
+          "grantee_org_id": "2e3f4a5b-6c7d-4e8f-9091-a2b3c4d5e6f7",
+          "status": "ACTIVE"
+        }
+      ],
+      "send": {
+        "headers": {
+          "A2A-Version": "1.0",
+          "A2A-Extensions": "https://decionis.com/a2a/extensions/delegation/v1"
+        },
+        "body": {
+          "jsonrpc": "2.0",
+          "id": 8,
+          "method": "SendMessage",
+          "params": {
+            "message": {
+              "messageId": "b0000000-0000-4000-8000-000000000008",
+              "contextId": "c0000000-0000-4000-8000-000000000008",
+              "role": "ROLE_USER",
+              "parts": [
+                {
+                  "text": "Refund order:EU-1042"
+                },
+                {
+                  "data": {
+                    "protocol_version": "agent-safe.intent/1",
+                    "tenant_id": "00000000-0000-4000-8000-000000000005",
+                    "intent_id": "a0000000-0000-4000-8000-000000000008",
+                    "captured_at": "2027-01-05T17:30:00.000Z",
+                    "expires_at": "2027-01-05T17:35:00.000Z",
+                    "actor": {
+                      "id": "4a5b6c7d-8e9f-4a01-b2c3-d4e5f6a7b8c9",
+                      "type": "AI_AGENT"
+                    },
+                    "action": {
+                      "type": "refund.issue",
+                      "resource": "order:EU-1042",
+                      "parameters": {
+                        "amount": 4200
+                      }
+                    },
+                    "context": {
+                      "currency": "EUR"
+                    },
+                    "downstream_target": {
+                      "system": "shop",
+                      "environment": "production",
+                      "operation": "refund.issue"
+                    },
+                    "mode": "ENFORCEMENT",
+                    "intent_hash": "sha256:b836727289c90b70070474c1da536698fd5b158b86b1dfff4f7a8c7f1b9de561"
+                  },
+                  "mediaType": "application/json"
+                }
+              ],
+              "metadata": {
+                "https://decionis.com/a2a/extensions/delegation/v1": {
+                  "delegation_id": "6c7d8e9f-a0b1-4c23-94d5-f6a7b8c9d0e1"
+                }
+              }
+            }
+          }
+        }
+      },
+      "operation": {
+        "call": {
+          "method": "POST",
+          "url": "/v1/authority/delegations/6c7d8e9f-a0b1-4c23-94d5-f6a7b8c9d0e1/grants",
+          "payload": {
+            "protocol_version": "agent-safe.intent/1",
+            "tenant_id": "00000000-0000-4000-8000-000000000005",
+            "intent_id": "a0000000-0000-4000-8000-000000000008",
+            "captured_at": "2027-01-05T17:30:00.000Z",
+            "expires_at": "2027-01-05T17:35:00.000Z",
+            "actor": {
+              "id": "4a5b6c7d-8e9f-4a01-b2c3-d4e5f6a7b8c9",
+              "type": "AI_AGENT"
+            },
+            "action": {
+              "type": "refund.issue",
+              "resource": "order:EU-1042",
+              "parameters": {
+                "amount": 4200
+              }
+            },
+            "context": {
+              "currency": "EUR"
+            },
+            "downstream_target": {
+              "system": "shop",
+              "environment": "production",
+              "operation": "refund.issue"
+            },
+            "mode": "ENFORCEMENT",
+            "intent_hash": "sha256:b836727289c90b70070474c1da536698fd5b158b86b1dfff4f7a8c7f1b9de561",
+            "escalation": {
+              "mode": "MANAGED"
+            }
+          },
+          "idempotency_key": "a0000000-0000-4000-8000-000000000008"
+        },
+        "answer": {
+          "status": 403,
+          "body": {
+            "error": "DELEGATION_OUTSIDE_HOURS"
+          }
+        }
+      },
+      "reply": {
+        "headers": {
+          "A2A-Extensions": "https://decionis.com/a2a/extensions/delegation/v1"
+        },
+        "body": {
+          "jsonrpc": "2.0",
+          "id": 8,
+          "result": {
+            "task": {
+              "id": "d0000000-0000-4000-8000-000000000008",
+              "contextId": "c0000000-0000-4000-8000-000000000008",
+              "status": {
+                "state": "TASK_STATE_REJECTED",
+                "message": {
+                  "messageId": "d0000000-0000-4000-8000-000000000008:TASK_STATE_REJECTED",
+                  "role": "ROLE_AGENT",
+                  "taskId": "d0000000-0000-4000-8000-000000000008",
+                  "contextId": "c0000000-0000-4000-8000-000000000008",
+                  "parts": [
+                    {
+                      "text": "Decionis did not evaluate this action: DELEGATION_OUTSIDE_HOURS."
+                    }
+                  ]
+                },
+                "timestamp": "2027-01-05T17:30:00.000Z"
+              },
+              "artifacts": [
+                {
+                  "artifactId": "decionis-decision",
+                  "name": "Decionis decision",
+                  "parts": [
+                    {
+                      "data": {
+                        "refusal": {
+                          "error": "DELEGATION_OUTSIDE_HOURS"
+                        }
+                      },
+                      "mediaType": "application/json"
+                    }
+                  ]
+                }
+              ],
+              "metadata": {
+                "https://decionis.com/a2a/extensions/delegation/v1": {
+                  "delegation_id": "6c7d8e9f-a0b1-4c23-94d5-f6a7b8c9d0e1"
+                }
+              }
+            }
+          }
+        }
+      },
+      "expect": {
+        "task_state": "TASK_STATE_REJECTED",
+        "refusal": {
+          "error": "DELEGATION_OUTSIDE_HOURS"
+        }
+      }
+    }
+  }
+}

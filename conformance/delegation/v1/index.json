@@ -1,0 +1,46 @@
+{
+  "format": "decionis.delegation_spec_vectors/1",
+  "spec": "https://docs.decionis.com/delegation-spec",
+  "files": [
+    {
+      "file": "chain.json",
+      "sha256": "sha256:96fa2e4aafecad4fddde76548d3c818abe5d68f3b246ea9d83a09289b9703eb5",
+      "bytes": 31176
+    },
+    {
+      "file": "a2a.json",
+      "sha256": "sha256:44ccaeda87bdd55abca4a254a7a4930d2059ec5b856c216d8f3b48dbb6b9fc6b",
+      "bytes": 61921
+    },
+    {
+      "file": "grant-status.json",
+      "sha256": "sha256:d3aa7fd6a5533cf2845bfebceaa378d1425a3d7b2afaeb319e4a2c4a27d3326d",
+      "bytes": 5479
+    },
+    {
+      "file": "receipts/party.json",
+      "sha256": "sha256:330854436377cae85694e3b8ef5da020027ee45705dcf6a745db34775534b9c7",
+      "bytes": 10614
+    },
+    {
+      "file": "receipts/public.json",
+      "sha256": "sha256:cbb062ecbc0e4f1ea7d5c4fda85656b193b71684cba8e53540c3d373eb181dfb",
+      "bytes": 8573
+    },
+    {
+      "file": "receipts/service-jwks.json",
+      "sha256": "sha256:825b4b8883dc8cc8f40e652988f04320b6d2ba44489110ecc0c0338e119a8fea",
+      "bytes": 260
+    },
+    {
+      "file": "receipts/issuer-jwks.json",
+      "sha256": "sha256:3e70c1a7801c7fcd3d95c32d694653b5a1cfa0b955e690e56b9d9ce790cf41a8",
+      "bytes": 210
+    },
+    {
+      "file": "receipts/meta.json",
+      "sha256": "sha256:29793dbeac63a3d792b1e2cca168bdfad5f66d2273af6b6b6c3cd51c768c92d2",
+      "bytes": 319
+    }
+  ]
+}

@@ -15,6 +15,60 @@
       "containsCustomerData": false
     },
     {
+      "path": "conformance/delegation/v1/a2a.json",
+      "family": "Delegation Spec vector",
+      "source": "synthetic",
+      "containsCustomerData": false
+    },
+    {
+      "path": "conformance/delegation/v1/chain.json",
+      "family": "Delegation Spec vector",
+      "source": "synthetic",
+      "containsCustomerData": false
+    },
+    {
+      "path": "conformance/delegation/v1/grant-status.json",
+      "family": "Delegation Spec vector",
+      "source": "synthetic",
+      "containsCustomerData": false
+    },
+    {
+      "path": "conformance/delegation/v1/index.json",
+      "family": "Delegation Spec vector",
+      "source": "synthetic",
+      "containsCustomerData": false
+    },
+    {
+      "path": "conformance/delegation/v1/receipts/issuer-jwks.json",
+      "family": "Delegation Spec vector",
+      "source": "synthetic",
+      "containsCustomerData": false
+    },
+    {
+      "path": "conformance/delegation/v1/receipts/meta.json",
+      "family": "Delegation Spec vector",
+      "source": "synthetic",
+      "containsCustomerData": false
+    },
+    {
+      "path": "conformance/delegation/v1/receipts/party.json",
+      "family": "Delegation Spec vector",
+      "source": "synthetic",
+      "containsCustomerData": false
+    },
+    {
+      "path": "conformance/delegation/v1/receipts/public.json",
+      "family": "Delegation Spec vector",
+      "source": "synthetic",
+      "containsCustomerData": false
+    },
+    {
+      "path": "conformance/delegation/v1/receipts/service-jwks.json",
+      "family": "Delegation Spec vector",
+      "source": "synthetic",
+      "containsCustomerData": false
+    },
+    {
       "path": "conformance/edge/usage-report-v1.json",
       "family": "Edge usage report vector",
       "source": "synthetic",

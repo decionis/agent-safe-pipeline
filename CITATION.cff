@@ -57,7 +57,10 @@ abstract: >-
   issued invalidate it; and it holds the whole of it to a cross-runtime
   conformance suite in which the same intent, policy and signals decide
   identically on a host, in a container, in a pod and through the hosted
-  runtime.
+  runtime. The release also archives the test vectors of the Decionis
+  Delegation Spec v1, by which one company gives another company's agent
+  limited, revocable authority: delegation chains, A2A messages, a token
+  status list and transparency receipts.
 keywords:
   - execution authority
   - agentic AI
@@ -81,4 +84,5 @@ keywords:
   - enforcement boundary
   - workload provenance
   - Model Context Protocol
+  - delegated authority
   - OCI

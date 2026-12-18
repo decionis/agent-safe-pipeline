@@ -3,6 +3,16 @@
 Releases of `@decionis/agent-safe-pipeline` (the library) and `@decionis/agentsafe` (the runtime).
 Each entry names what an adopter can rely on and what they must do, if anything.
 
+## Unreleased
+
+### Conformance: the Delegation Spec v1 vectors are archived with each release
+
+`conformance/delegation/v1/` holds the test vectors of the Decionis Delegation Spec v1
+(docs.decionis.com/delegation-spec), byte for byte as docs.decionis.com publishes them: delegation
+chains, A2A messages, a token status list and the receipts of one delegation. A test holds each
+file to the published `index.json`. The fixture check now accepts the two `decionis.com` URIs the
+vectors use as names, exactly. Each release archives them under its DOI. Nothing to do.
+
 ## Library 0.7.2, runtime 0.11.1 — 2026-12-16
 
 AgentSafe 0.11.1 changes how the MCP Registry describes `agentsafe mcp`, and adds a workflow that publishes the registry entry for an existing release. The runtime behaves as in 0.11.0. The signed distribution uses the library release tag `v0.7.2`.

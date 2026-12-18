@@ -1,0 +1,12 @@
+{
+  "keys": [
+    {
+      "crv": "Ed25519",
+      "x": "f4b6x0Rcm51hU41N0yeNLPgWZJ6hwQr7Z5sNtqlrd7E",
+      "kty": "OKP",
+      "kid": "dossier-scitt-test",
+      "alg": "EdDSA",
+      "use": "sig"
+    }
+  ]
+}
