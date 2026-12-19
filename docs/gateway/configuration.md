@@ -37,6 +37,8 @@ from `package.json` when a script names one.
 An `interception.routes` entry may pin a published Decionis bundle with `policyId` (an immutable
 UUID), `policyVersion` (an exact version), or both. These operator settings become top-level action
 parameters before hashing; body fields cannot override them. See [policy selection](./routes.md#selecting-a-policy).
+An entry with `xml:` shows policy the fields of an XML or SOAP body, keyed by the namespace
+prefixes it names; see [XML bodies](./xml.md).
 The hosted tenant registry uses the same route schema.
 
 ## The authority

@@ -3067,6 +3067,24 @@
       "family": "Unit-test fixture",
       "source": "synthetic",
       "containsCustomerData": false
+    },
+    {
+      "path": "conformance/xml/v1/projection.json",
+      "family": "XML projection conformance vector",
+      "source": "synthetic",
+      "containsCustomerData": false
+    },
+    {
+      "path": "packages/agentsafe/test/xml/XmlProjection.test.ts",
+      "family": "Unit-test fixture",
+      "source": "synthetic",
+      "containsCustomerData": false
+    },
+    {
+      "path": "packages/agentsafe/test/gateway/XmlRoutes.test.ts",
+      "family": "Unit-test fixture",
+      "source": "synthetic",
+      "containsCustomerData": false
     }
   ]
 }

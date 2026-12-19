@@ -107,6 +107,22 @@ A route that releases money always fails closed when the authority cannot be ask
 gateway's `failurePolicy` says. Any other route may set its own `failurePolicy`
 ([per route](./failure-policy.md#per-route)).
 
+## Reading XML bodies
+
+Policy sees a JSON body's fields on any route. A route that also says `xml:` shows policy the
+fields of an XML or SOAP body, projected to JSON under namespace prefixes the operator names, so a
+service that speaks XML is governed without changing it. See [XML bodies](./xml.md).
+
+```yaml
+- path: /erp/v1/work-orders/allocate
+  action: parts.allocate
+  methods: [POST]
+  xml:
+    namespaces:
+      soap: http://schemas.xmlsoap.org/soap/envelope/
+      mro: urn:example:mro
+```
+
 ## By an API profile
 
 A platform's API can be governed by its API intent profile

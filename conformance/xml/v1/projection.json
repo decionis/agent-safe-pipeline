@@ -1,0 +1,518 @@
+{
+  "contract": "agent-safe.xml-projection/1",
+  "description": "Conformance vectors for the projection of an XML request body into the JSON value policy reads (spec/xml/v1). Each case is the body (xml as UTF-8 text, or base64 bytes), the request's Content-Type and the route's namespace names; the expected result is the projected body or the refusal code. All data is synthetic.",
+  "cases": [
+    {
+      "id": "leaf",
+      "content_type": "application/xml",
+      "namespaces": {},
+      "xml": "<qty>2</qty>",
+      "body": {
+        "qty": "2"
+      }
+    },
+    {
+      "id": "nested",
+      "content_type": "application/xml",
+      "namespaces": {},
+      "xml": "<order><part>TRB-9042</part><qty>2</qty></order>",
+      "body": {
+        "order": {
+          "part": "TRB-9042",
+          "qty": "2"
+        }
+      }
+    },
+    {
+      "id": "repeated-children",
+      "content_type": "application/xml",
+      "namespaces": {},
+      "xml": "<order><line>a</line><part>p</part><line>b</line></order>",
+      "body": {
+        "order": {
+          "line": ["a", "b"],
+          "part": "p"
+        }
+      },
+      "note": "a repeated key is an array in document order"
+    },
+    {
+      "id": "attributes-and-text",
+      "content_type": "application/xml",
+      "namespaces": {},
+      "xml": "<qty unit=\"ea\">2</qty>",
+      "body": {
+        "qty": {
+          "@unit": "ea",
+          "#text": "2"
+        }
+      }
+    },
+    {
+      "id": "empty-elements",
+      "content_type": "application/xml",
+      "namespaces": {},
+      "xml": "<o><a/><b></b><c x=\"1\"/></o>",
+      "body": {
+        "o": {
+          "a": "",
+          "b": "",
+          "c": {
+            "@x": "1"
+          }
+        }
+      }
+    },
+    {
+      "id": "whitespace-between-children",
+      "content_type": "application/xml",
+      "namespaces": {},
+      "xml": "<o>\n  <a>1</a>\n</o>",
+      "body": {
+        "o": {
+          "a": "1"
+        }
+      }
+    },
+    {
+      "id": "leaf-text-kept-exactly",
+      "content_type": "application/xml",
+      "namespaces": {},
+      "xml": "<a>  4 </a>",
+      "body": {
+        "a": "  4 "
+      },
+      "note": "text is never trimmed or typed"
+    },
+    {
+      "id": "predefined-entities-and-references",
+      "content_type": "application/xml",
+      "namespaces": {},
+      "xml": "<a>&lt;&gt;&amp;&apos;&quot;&#65;&#x42;</a>",
+      "body": {
+        "a": "<>&'\"AB"
+      }
+    },
+    {
+      "id": "cdata",
+      "content_type": "application/xml",
+      "namespaces": {},
+      "xml": "<a><![CDATA[<b>&x</b>]]></a>",
+      "body": {
+        "a": "<b>&x</b>"
+      }
+    },
+    {
+      "id": "comment-ignored",
+      "content_type": "application/xml",
+      "namespaces": {},
+      "xml": "<a><!-- note -->1</a>",
+      "body": {
+        "a": "1"
+      }
+    },
+    {
+      "id": "declaration-utf8",
+      "content_type": "application/xml",
+      "namespaces": {},
+      "xml": "<?xml version=\"1.0\" encoding=\"UTF-8\"?><a>é</a>",
+      "body": {
+        "a": "é"
+      }
+    },
+    {
+      "id": "declaration-latin1",
+      "content_type": "application/xml",
+      "namespaces": {},
+      "base64": "PD94bWwgdmVyc2lvbj0iMS4wIiBlbmNvZGluZz0iSVNPLTg4NTktMSI/PjxhPuk8L2E+",
+      "body": {
+        "a": "é"
+      }
+    },
+    {
+      "id": "header-latin1",
+      "content_type": "text/xml; charset=iso-8859-1",
+      "namespaces": {},
+      "base64": "PGE+6TwvYT4=",
+      "body": {
+        "a": "é"
+      }
+    },
+    {
+      "id": "utf8-bom",
+      "content_type": "application/xml",
+      "namespaces": {},
+      "base64": "77u/PGE+eDwvYT4=",
+      "body": {
+        "a": "x"
+      }
+    },
+    {
+      "id": "line-ends-normalized",
+      "content_type": "application/xml",
+      "namespaces": {},
+      "xml": "<a>x\r\ny\rz</a>",
+      "body": {
+        "a": "x\ny\nz"
+      }
+    },
+    {
+      "id": "attribute-whitespace-normalized",
+      "content_type": "application/xml",
+      "namespaces": {},
+      "xml": "<a v=\"x\ty\nz\" w=\"x&#9;y\"/>",
+      "body": {
+        "a": {
+          "@v": "x y z",
+          "@w": "x\ty"
+        }
+      },
+      "note": "literal tab and line feed become spaces; a character reference stays"
+    },
+    {
+      "id": "soap-named-namespaces",
+      "content_type": "text/xml; charset=utf-8",
+      "namespaces": {
+        "soap": "http://schemas.xmlsoap.org/soap/envelope/",
+        "mro": "urn:synthetic:mro"
+      },
+      "xml": "<s:Envelope xmlns:s=\"http://schemas.xmlsoap.org/soap/envelope/\"><s:Body><m:Allocate xmlns:m=\"urn:synthetic:mro\"><m:qty>4</m:qty></m:Allocate></s:Body></s:Envelope>",
+      "body": {
+        "soap:Envelope": {
+          "soap:Body": {
+            "mro:Allocate": {
+              "mro:qty": "4"
+            }
+          }
+        }
+      }
+    },
+    {
+      "id": "sender-prefixes-irrelevant",
+      "content_type": "application/xml",
+      "namespaces": {
+        "soap": "http://schemas.xmlsoap.org/soap/envelope/",
+        "mro": "urn:synthetic:mro"
+      },
+      "xml": "<Envelope xmlns=\"http://schemas.xmlsoap.org/soap/envelope/\"><Body><q:Allocate xmlns:q=\"urn:synthetic:mro\"><q:qty>4</q:qty></q:Allocate></Body></Envelope>",
+      "body": {
+        "soap:Envelope": {
+          "soap:Body": {
+            "mro:Allocate": {
+              "mro:qty": "4"
+            }
+          }
+        }
+      },
+      "note": "the same document under other prefixes projects the same"
+    },
+    {
+      "id": "soap12-media-type",
+      "content_type": "application/soap+xml; charset=utf-8",
+      "namespaces": {
+        "soap": "http://schemas.xmlsoap.org/soap/envelope/"
+      },
+      "xml": "<s:Envelope xmlns:s=\"http://schemas.xmlsoap.org/soap/envelope/\"/>",
+      "body": {
+        "soap:Envelope": ""
+      }
+    },
+    {
+      "id": "xml-lang",
+      "content_type": "application/xml",
+      "namespaces": {},
+      "xml": "<a xml:lang=\"sv\">x</a>",
+      "body": {
+        "a": {
+          "@xml:lang": "sv",
+          "#text": "x"
+        }
+      }
+    },
+    {
+      "id": "unprefixed-attribute-has-no-namespace",
+      "content_type": "application/xml",
+      "namespaces": {
+        "mro": "urn:synthetic:mro"
+      },
+      "xml": "<a xmlns=\"urn:synthetic:mro\" v=\"1\"/>",
+      "body": {
+        "mro:a": {
+          "@v": "1"
+        }
+      }
+    },
+    {
+      "id": "prefixed-attribute",
+      "content_type": "application/xml",
+      "namespaces": {
+        "mro": "urn:synthetic:mro"
+      },
+      "xml": "<a xmlns:m=\"urn:synthetic:mro\" m:v=\"1\"/>",
+      "body": {
+        "a": {
+          "@mro:v": "1"
+        }
+      }
+    },
+    {
+      "id": "default-namespace-undeclared",
+      "content_type": "application/xml",
+      "namespaces": {
+        "mro": "urn:synthetic:mro"
+      },
+      "xml": "<m xmlns=\"urn:synthetic:mro\"><n xmlns=\"\"/></m>",
+      "body": {
+        "mro:m": {
+          "n": ""
+        }
+      }
+    },
+    {
+      "id": "namespace-unnamed",
+      "content_type": "application/xml",
+      "namespaces": {},
+      "xml": "<a xmlns=\"urn:synthetic:other\"/>",
+      "refusal": "XML_NAMESPACE_UNNAMED"
+    },
+    {
+      "id": "namespace-smuggled-sibling",
+      "content_type": "application/xml",
+      "namespaces": {
+        "mro": "urn:synthetic:mro"
+      },
+      "xml": "<m:Allocate xmlns:m=\"urn:synthetic:mro\" xmlns:e=\"urn:synthetic:evil\"><m:qty>2</m:qty><e:qty>999</e:qty></m:Allocate>",
+      "refusal": "XML_NAMESPACE_UNNAMED",
+      "note": "an element in a namespace the route does not name is never dropped silently"
+    },
+    {
+      "id": "doctype",
+      "content_type": "application/xml",
+      "namespaces": {},
+      "xml": "<!DOCTYPE a [<!ENTITY x \"y\">]><a>&x;</a>",
+      "refusal": "XML_DOCTYPE_REFUSED"
+    },
+    {
+      "id": "external-entity",
+      "content_type": "application/xml",
+      "namespaces": {},
+      "xml": "<?xml version=\"1.0\"?><!DOCTYPE a [<!ENTITY x SYSTEM \"file:///etc/passwd\">]><a>&x;</a>",
+      "refusal": "XML_DOCTYPE_REFUSED"
+    },
+    {
+      "id": "entity-expansion",
+      "content_type": "application/xml",
+      "namespaces": {},
+      "xml": "<!DOCTYPE l [<!ENTITY a \"aaaa\"><!ENTITY b \"&a;&a;&a;&a;\">]><l>&b;</l>",
+      "refusal": "XML_DOCTYPE_REFUSED"
+    },
+    {
+      "id": "undeclared-entity",
+      "content_type": "application/xml",
+      "namespaces": {},
+      "xml": "<a>&nbsp;</a>",
+      "refusal": "XML_ENTITY_REFUSED"
+    },
+    {
+      "id": "bare-ampersand",
+      "content_type": "application/xml",
+      "namespaces": {},
+      "xml": "<a>a & b</a>",
+      "refusal": "XML_ENTITY_REFUSED"
+    },
+    {
+      "id": "processing-instruction-before-root",
+      "content_type": "application/xml",
+      "namespaces": {},
+      "xml": "<?xml-stylesheet href=\"s\"?><a/>",
+      "refusal": "XML_PROCESSING_INSTRUCTION_REFUSED"
+    },
+    {
+      "id": "processing-instruction-in-element",
+      "content_type": "application/xml",
+      "namespaces": {},
+      "xml": "<a><?php x?></a>",
+      "refusal": "XML_PROCESSING_INSTRUCTION_REFUSED"
+    },
+    {
+      "id": "declaration-not-first",
+      "content_type": "application/xml",
+      "namespaces": {},
+      "xml": " <?xml version=\"1.0\"?><a/>",
+      "refusal": "XML_MALFORMED"
+    },
+    {
+      "id": "xml-1-1",
+      "content_type": "application/xml",
+      "namespaces": {},
+      "xml": "<?xml version=\"1.1\"?><a/>",
+      "refusal": "XML_MALFORMED"
+    },
+    {
+      "id": "mixed-content",
+      "content_type": "application/xml",
+      "namespaces": {},
+      "xml": "<a>text<b/></a>",
+      "refusal": "XML_MIXED_CONTENT"
+    },
+    {
+      "id": "prototype-name",
+      "content_type": "application/xml",
+      "namespaces": {},
+      "xml": "<a><__proto__>1</__proto__></a>",
+      "refusal": "XML_NAME_FORBIDDEN"
+    },
+    {
+      "id": "constructor-root",
+      "content_type": "application/xml",
+      "namespaces": {},
+      "xml": "<constructor/>",
+      "refusal": "XML_NAME_FORBIDDEN"
+    },
+    {
+      "id": "duplicate-attribute",
+      "content_type": "application/xml",
+      "namespaces": {},
+      "xml": "<a v=\"1\" v=\"2\"/>",
+      "refusal": "XML_ATTRIBUTE_DUPLICATE"
+    },
+    {
+      "id": "duplicate-expanded-attribute",
+      "content_type": "application/xml",
+      "namespaces": {
+        "mro": "urn:synthetic:mro"
+      },
+      "xml": "<a xmlns:p=\"urn:synthetic:mro\" xmlns:q=\"urn:synthetic:mro\" p:v=\"1\" q:v=\"2\"/>",
+      "refusal": "XML_ATTRIBUTE_DUPLICATE"
+    },
+    {
+      "id": "prefix-undeclared",
+      "content_type": "application/xml",
+      "namespaces": {},
+      "xml": "<p:a/>",
+      "refusal": "XML_PREFIX_UNDECLARED"
+    },
+    {
+      "id": "xmlns-namespace-declared",
+      "content_type": "application/xml",
+      "namespaces": {},
+      "xml": "<a xmlns:x=\"http://www.w3.org/2000/xmlns/\"/>",
+      "refusal": "XML_NAMESPACE_DECLARATION_INVALID"
+    },
+    {
+      "id": "empty-prefixed-declaration",
+      "content_type": "application/xml",
+      "namespaces": {},
+      "xml": "<a xmlns:p=\"\"/>",
+      "refusal": "XML_NAMESPACE_DECLARATION_INVALID"
+    },
+    {
+      "id": "mismatched-end-tag",
+      "content_type": "application/xml",
+      "namespaces": {},
+      "xml": "<a></b>",
+      "refusal": "XML_MALFORMED"
+    },
+    {
+      "id": "unclosed",
+      "content_type": "application/xml",
+      "namespaces": {},
+      "xml": "<a>",
+      "refusal": "XML_MALFORMED"
+    },
+    {
+      "id": "two-roots",
+      "content_type": "application/xml",
+      "namespaces": {},
+      "xml": "<a/><b/>",
+      "refusal": "XML_MALFORMED"
+    },
+    {
+      "id": "text-after-root",
+      "content_type": "application/xml",
+      "namespaces": {},
+      "xml": "<a/>x",
+      "refusal": "XML_MALFORMED"
+    },
+    {
+      "id": "control-character",
+      "content_type": "application/xml",
+      "namespaces": {},
+      "xml": "<a>\u0001</a>",
+      "refusal": "XML_CHARACTER_INVALID"
+    },
+    {
+      "id": "null-reference",
+      "content_type": "application/xml",
+      "namespaces": {},
+      "xml": "<a>&#0;</a>",
+      "refusal": "XML_CHARACTER_INVALID"
+    },
+    {
+      "id": "charset-conflict",
+      "content_type": "application/xml; charset=utf-8",
+      "namespaces": {},
+      "xml": "<?xml version=\"1.0\" encoding=\"ISO-8859-1\"?><a/>",
+      "refusal": "XML_CHARSET_CONFLICT",
+      "note": "the header and the declaration disagree, so the upstream may read either"
+    },
+    {
+      "id": "charset-conflict-declaration-padded",
+      "content_type": "text/xml; charset=utf-8",
+      "namespaces": {},
+      "xml": "<?xml version=\"1.0\"                                                                                                                                                                                                                                                                                                            encoding=\"iso-8859-1\"?><a/>",
+      "refusal": "XML_CHARSET_CONFLICT",
+      "note": "The whole declaration is read, however far into the body its encoding sits."
+    },
+    {
+      "id": "charset-unsupported",
+      "content_type": "text/xml; charset=shift_jis",
+      "namespaces": {},
+      "xml": "<a/>",
+      "refusal": "XML_CHARSET_UNSUPPORTED"
+    },
+    {
+      "id": "utf16",
+      "content_type": "application/xml",
+      "namespaces": {},
+      "base64": "//48AGEALwA+AA==",
+      "refusal": "XML_CHARSET_UNSUPPORTED"
+    },
+    {
+      "id": "invalid-utf8",
+      "content_type": "application/xml",
+      "namespaces": {},
+      "base64": "PGE+/zwvYT4=",
+      "refusal": "XML_ENCODING_INVALID"
+    },
+    {
+      "id": "non-ascii-under-ascii",
+      "content_type": "application/xml; charset=us-ascii",
+      "namespaces": {},
+      "base64": "PGE+6TwvYT4=",
+      "refusal": "XML_ENCODING_INVALID"
+    },
+    {
+      "id": "double-hyphen-in-comment",
+      "content_type": "application/xml",
+      "namespaces": {},
+      "xml": "<a><!-- a -- b --></a>",
+      "refusal": "XML_MALFORMED"
+    },
+    {
+      "id": "cdata-end-in-text",
+      "content_type": "application/xml",
+      "namespaces": {},
+      "xml": "<a>]]></a>",
+      "refusal": "XML_MALFORMED"
+    },
+    {
+      "id": "too-deep",
+      "content_type": "application/xml",
+      "namespaces": {},
+      "xml": "<a><a><a><a><a><a><a><a><a><a><a><a><a><a><a><a><a><a><a><a><a><a><a><a><a><a><a><a><a><a><a><a><a></a></a></a></a></a></a></a></a></a></a></a></a></a></a></a></a></a></a></a></a></a></a></a></a></a></a></a></a></a></a></a></a></a>",
+      "refusal": "XML_DEPTH_EXCEEDED",
+      "note": "33 nested elements; 32 is the bound"
+    }
+  ]
+}
