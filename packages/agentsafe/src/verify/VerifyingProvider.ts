@@ -356,6 +356,7 @@ const textsOf = (value: unknown, required: boolean): readonly string[] | null =>
  * issues. `act` nests one level per link, the agent acting under the
  * narrowest first; `authorization_details` lists the same links in the same
  * order, each naming the one above it as its `parent`, the last naming none.
+ * `dlg_id`, when present, is the identifier of the first link.
  */
 function chainOf(claims: Record<string, unknown>): {
   readonly delegation: AttestedDelegation;
@@ -393,6 +394,9 @@ function chainOf(claims: Record<string, unknown>): {
   }
   // One actor for each link, and no more; and at least one link.
   if (actor !== undefined || leaf === null) return null;
+  // `dlg_id`, when present, names the link acted under: the first.
+  const dlgId = claims["dlg_id"];
+  if (dlgId !== undefined && dlgId !== (links[0] as ChainLink).id) return null;
   return {
     delegation: {
       action,
@@ -450,7 +454,8 @@ function delegationRefusal(
   if (
     claims["act"] === undefined &&
     claims["authorization_details"] === undefined &&
-    claims["action"] === undefined
+    claims["action"] === undefined &&
+    claims["dlg_id"] === undefined
   ) {
     return { code: null, delegation: undefined };
   }

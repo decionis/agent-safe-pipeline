@@ -875,6 +875,30 @@ vector(
       withoutAction,
     );
   }
+  // `dlg_id`, the delegation identifier of draft-jejelowo-oauth-delegated-grant-chains -02:
+  // optional, and when present the link acted under, the first.
+  vector(
+    "delegation-dlg-id-accepts",
+    "VP-2",
+    "The attestation carries `dlg_id`, the delegation acted under: it equals the actor's `delegation_id`, and the provider accepts.",
+    [request(await under({ ...twoLinks, dlg_id: SUB }), accept, { targetResource: RESOURCE })],
+    production,
+  );
+  await invalid(
+    "delegation-dlg-id-names-the-root",
+    "`dlg_id` names the delegation the customer granted, not the sub-delegation acted under.",
+    { ...twoLinks, dlg_id: ROOT },
+  );
+  await invalid(
+    "delegation-dlg-id-not-text",
+    "`dlg_id` is not text: a null one is present, and names no delegation.",
+    { ...oneLink, dlg_id: null },
+  );
+  await invalid(
+    "delegation-dlg-id-without-chain",
+    "`dlg_id` alone, without the chain it would name a link of: the step applies, and there is no chain.",
+    { dlg_id: ROOT },
+  );
 }
 
 const only = process.argv.slice(2);

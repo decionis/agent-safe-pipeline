@@ -198,6 +198,10 @@ executor's wire format or the profile changes, never to make a failing implement
 | `delegation-wildcard-does-not-cover-its-namespace`       | VP-2  | `DELEGATION_OUT_OF_SCOPE`                       |
 | `delegation-null-claim-is-present`                       | VP-2  | `DELEGATION_INVALID`                            |
 | `delegation-root-parent-null`                            | VP-2  | `DELEGATION_INVALID`                            |
+| `delegation-dlg-id-accepts`                              | VP-2  | accept                                          |
+| `delegation-dlg-id-names-the-root`                       | VP-2  | `DELEGATION_INVALID`                            |
+| `delegation-dlg-id-not-text`                             | VP-2  | `DELEGATION_INVALID`                            |
+| `delegation-dlg-id-without-chain`                        | VP-2  | `DELEGATION_INVALID`                            |
 
 `payload-changed-after-claim` is the case the profile exists for: the amount raised after the
 claim, the executor's signature valid over the changed body, the authority's attestation valid
@@ -207,7 +211,8 @@ ones decided, but someone else wrote to the record between the grant and the com
 provider reads another version and effects nothing.
 The `delegation-*` vectors pin step 7a: a vendor's agent acting for the customer under a chain of
 one or two links, and every way the chain can be out of scope at this provider or not one the
-authority issues.
+authority issues. The `delegation-dlg-id-*` vectors pin the optional `dlg_id`: when present it
+names the link acted under, the first.
 
 The receipt vectors:
 

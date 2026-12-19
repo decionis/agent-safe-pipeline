@@ -113,7 +113,8 @@ public final class VerifyingProvider {
     }
     // Step 7a, before the presentation is recorded: a delegation this provider will not effect
     // leaves the grant unspent here.
-    if (claims.has("act") || claims.has("authorization_details") || claims.has("action")) {
+    if (claims.has("act") || claims.has("authorization_details") || claims.has("action")
+        || claims.has("dlg_id")) {
       if (options.delegation() == ProviderOptions.Delegation.REFUSE) {
         return Verdict.refuse(Verdict.DELEGATION_NOT_ACCEPTED);
       }
@@ -366,7 +367,7 @@ public final class VerifyingProvider {
    * that acted, or null when it is not one the authority issues. {@code act} nests one level per
    * link, the agent acting under the narrowest first; {@code authorization_details} lists the same
    * links in the same order, each naming the one above it as its {@code parent}, the last naming
-   * none.
+   * none. {@code dlg_id}, when present, is the identifier of the first link.
    */
   private static Chain chainOf(JsonNode claims) {
     JsonNode action = claims.get("action");
@@ -424,6 +425,11 @@ public final class VerifyingProvider {
     }
     // One actor for each link, and no more; and at least one link.
     if (actor != null || links.isEmpty()) {
+      return null;
+    }
+    // dlg_id, when present, names the link acted under: the first.
+    JsonNode dlgId = claims.get("dlg_id");
+    if (dlgId != null && (!dlgId.isTextual() || !links.get(0).id().equals(dlgId.textValue()))) {
       return null;
     }
     return new Chain(
