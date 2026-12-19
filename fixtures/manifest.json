@@ -1047,6 +1047,12 @@
       "containsCustomerData": false
     },
     {
+      "path": "examples/legacy/src/Index.ts",
+      "family": "Runnable example",
+      "source": "synthetic",
+      "containsCustomerData": false
+    },
+    {
       "path": "examples/python/src/Index.ts",
       "family": "Runnable example",
       "source": "synthetic",

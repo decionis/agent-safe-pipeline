@@ -120,6 +120,7 @@ The repository is canonical at https://github.com/decionis/agent-safe-pipeline; 
 - Example: examples/mcp-tool-gate
 - Example: examples/govern-tool-demo
 - Example: examples/python
+- Example: examples/legacy
 - Example: examples/presence-live-approval
 - Example: examples/presence-managed-approval
 
