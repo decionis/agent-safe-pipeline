@@ -16,8 +16,10 @@ Set `PYTHON` if your interpreter is not `python3` on the `PATH`.
 - [`src/agent.py`](./src/agent.py): the agent's tools, standard library only. `refund_order` and
   `get_order` are plain functions that LangGraph, the OpenAI Agents SDK and CrewAI accept as tools
   unchanged; `governed_result` turns each answer into what a model reads: the state, whether the
-  action ran, the dossier, and whether trying again could ever help. A session of the calls a
-  model would make is scripted, so the run is the same every time.
+  action ran, the dossier, and whether trying again could ever help. To register them as tools in
+  LangGraph, the OpenAI Agents SDK or CrewAI, see [Registering the tools in a
+  framework](../../docs/frameworks/python.md#registering-the-tools-in-a-framework). A session of
+  the calls a model would make is scripted, so the run is the same every time.
 - The real `agentsafe` binary, `proxy --authority local`, as a child process the way a developer
   runs it, deciding with the synthetic demo policy: above 100.00 escalates, above 1,000.00 blocks.
 - A recording target on loopback. Every count below is what reached it.

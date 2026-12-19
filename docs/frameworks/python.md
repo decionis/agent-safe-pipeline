@@ -26,19 +26,24 @@ tools = make_tools(Gateway("http://127.0.0.1:8080"))  # the gateway, not the API
 refund_order, get_order = tools["refund_order"], tools["get_order"]
 ```
 
-Hand those functions to the framework as they are. The three snippets below were written against
-each framework's public documentation; they are not run in CI, so check them against the version
-you use.
+### Registering the tools in a framework
 
-**LangGraph** (`langgraph.prebuilt`; LangChain 1.x also has `langchain.agents.create_agent`):
+Hand those functions to the framework as they are. The snippets below were written against the
+framework versions named with each and follow each framework's public documentation; they are not
+run in CI, so check them against the version you use.
+
+Each snippet registers `refund_order` and `get_order` unchanged. The tool's return value, the dict
+from `governed_result`, is what the model reads, so return it as it is.
+
+**LangChain** 1.7.0 (`langchain.agents`):
 
 ```python
-from langgraph.prebuilt import create_react_agent
+from langchain.agents import create_agent
 
-agent = create_react_agent(model, tools=[refund_order, get_order])
+agent = create_agent(model, tools=[refund_order, get_order])
 ```
 
-**OpenAI Agents SDK for Python:**
+**OpenAI Agents SDK for Python** 0.28.0 (`openai-agents`):
 
 ```python
 from agents import Agent, Runner, function_tool
@@ -51,7 +56,7 @@ agent = Agent(
 result = Runner.run_sync(agent, "Refund 50.00 on order A-1001.")
 ```
 
-**CrewAI:**
+**CrewAI** 1.15.54 (`crewai`):
 
 ```python
 from crewai import Agent
