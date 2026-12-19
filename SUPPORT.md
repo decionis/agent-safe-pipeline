@@ -13,8 +13,8 @@ outside this repository.
 
 ## Before you open an issue
 
-- Check that you run a supported release ([MAINTENANCE.md](./MAINTENANCE.md)): until `1.0.0`
-  the latest published `0.x` release, and from `1.0.0` the latest `1.x` minor release. A report
+- Check that you run a supported release, the latest `1.x` minor release
+  ([MAINTENANCE.md](./MAINTENANCE.md)). A report
   about an older one may be answered with a request to reproduce it on the latest.
 - Say which distribution and version you run (the output of `agentsafe version`, and whether it is
   the Homebrew formula, a `.deb` or `.rpm`, a container image tag, the Helm chart or an npm

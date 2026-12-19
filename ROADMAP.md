@@ -103,6 +103,12 @@ intercept`, the redirect as the `<version>-init` image, a Kubernetes Component a
   authorization; confirmation and batches in the executor contract; the policy kernel as the
   default edge engine; and Govern's change record for a GitHub Actions job attempt
   ([tag v0.7.0](https://github.com/decionis/agent-safe-pipeline/releases/tag/v0.7.0)).
+- `v1.0.0` (library 1.0.0, runtime 1.0.0) is the first stable release, under the
+  [1.0 compatibility promise](./COMPATIBILITY.md#the-10-compatibility-promise): what every `1.x`
+  release keeps, and how anything is deprecated before it changes. It adds XML and SOAP bodies a
+  route can show policy ([XML bodies](./docs/gateway/xml.md)) and the
+  [legacy system example](./examples/legacy)
+  ([tag v1.0.0](https://github.com/decionis/agent-safe-pipeline/releases/tag/v1.0.0)).
 
 See [GitHub Releases](https://github.com/decionis/agent-safe-pipeline/releases) and the
 [release-verification guide](./CONTRIBUTING.md#releases) for immutable artifacts and verification
@@ -190,7 +196,6 @@ validation before maintainers accept an implementation plan.
 - Additional provider adapters and deployment reference architectures, under the
   [adoption gate](#adoption-gate).
 - Decision-chain visualization and offline audit tooling beyond the current dossier verifier.
-- A future stable `1.0` compatibility contract after real integration feedback.
 
 ## Updating this roadmap
 

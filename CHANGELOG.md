@@ -3,7 +3,14 @@
 Releases of `@decionis/agent-safe-pipeline` (the library) and `@decionis/agentsafe` (the runtime).
 Each entry names what an adopter can rely on and what they must do, if anything.
 
-## Unreleased
+## Library 1.0.0, runtime 1.0.0 — 2026-12-20
+
+The first stable release. From here every `1.x` release of both packages keeps the
+[1.0 compatibility promise](./COMPATIBILITY.md#the-10-compatibility-promise): the exports, the
+CLI, `agentsafe.yaml` `version: 1`, the gateway's HTTP surface, the machine-readable output, the
+versioned contracts and the verdict names. Upgrading from library 0.8.0 and runtime 0.11.2 needs
+no change: everything below adds, and nothing was removed or renamed. The `0.x` line is end of
+life ([MAINTENANCE.md](./MAINTENANCE.md)).
 
 ### A release announces itself, here and on github.com/decionis
 
@@ -56,7 +63,7 @@ release of the library and the runtime keeps: the exports, the CLI and its exit 
 `/_agentsafe/v1/` endpoints, the JSON output and metrics, every versioned contract, and the
 verdict names. A covered surface is deprecated in a minor release and removed only in the next
 major, at least six months later. [MAINTENANCE.md](./MAINTENANCE.md) gains the `1.x` support
-lines. It takes effect when 1.0.0 is published; until then nothing changes.
+lines. It is in force from this release.
 
 ### Discussions and issues open with a form
 
