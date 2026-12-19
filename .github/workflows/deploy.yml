@@ -2195,6 +2195,87 @@ jobs:
     with:
       version: ${{ needs.release.outputs.release_version }}
 
+  # What the release tells people: every announcement file added since the
+  # previous release (announcements/<yyyymmdd>/<slug>.md, reviewed with the
+  # feature), or, when there is none, a short post listing the release's
+  # CHANGELOG headings. Each is posted once to this repository's Announcements
+  # discussions and sent to the organization's hub, decionis/.github, which
+  # shows it on github.com/decionis and has Decionis Accounts email the users
+  # who opted in when the announcement asks for it. The hub needs the App the
+  # variable names installed on decionis/.github with Contents: write; without
+  # it, the discussion is still posted and the step says what is missing.
+  announce:
+    name: Announcements
+    needs: [release]
+    if: needs.release.outputs.created == 'true' && needs.release.outputs.prerelease != 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      discussions: write
+    steps:
+      - name: Harden runner
+        uses: step-security/harden-runner@05e31511f85b41b11d1cf0ef85d0992719546e2c # v2.21.0
+        with:
+          egress-policy: audit
+      - name: Check out repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Set up Node.js
+        uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        with:
+          node-version: 22.20.0
+      - name: Collect this release's announcements
+        env:
+          RELEASE_TAG: ${{ needs.release.outputs.release_tag }}
+          RELEASE_VERSION: ${{ needs.release.outputs.release_version }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          git fetch --quiet --tags origin
+          previous=""
+          while read -r tag; do
+            if [[ "$tag" != "$RELEASE_TAG" ]] && git merge-base --is-ancestor "$tag" HEAD; then
+              previous="$tag"
+              break
+            fi
+          done < <(git tag --list 'v*' --sort=-v:refname)
+          files=()
+          if [[ -n "$previous" ]]; then
+            while read -r path; do
+              [[ "$path" =~ ^announcements/[0-9]{8}/[a-z0-9]+\.md$ ]] && files+=("$path")
+            done < <(git diff --name-only --diff-filter=A "$previous" HEAD -- announcements/)
+          fi
+          echo "Since ${previous:-the first release}: ${#files[@]} announcement file(s)."
+          node scripts/Announcements.mjs release --tag "$RELEASE_TAG" --version "$RELEASE_VERSION" \
+            --date "$(date -u +%Y%m%d)" "${files[@]}" > "$RUNNER_TEMP/announcements.json"
+          # shellcheck disable=SC2016 # a JavaScript template string, not a shell expansion
+          node -e 'for (const p of JSON.parse(require("node:fs").readFileSync(process.argv[1], "utf8"))) console.log(`${p.id}: ${p.title} (email: ${p.email})`)' "$RUNNER_TEMP/announcements.json"
+      - name: Post to this repository's Announcements
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: node scripts/Announcements.mjs discuss "$RUNNER_TEMP/announcements.json"
+      - name: Create the hub token
+        id: hub
+        if: vars.ANNOUNCE_APP_CLIENT_ID != ''
+        uses: actions/create-github-app-token@bcd2ba49218906704ab6c1aa796996da409d3eb1 # v3.2.0
+        with:
+          client-id: ${{ vars.ANNOUNCE_APP_CLIENT_ID }}
+          private-key: ${{ secrets.ANNOUNCE_APP_PRIVATE_KEY }}
+          owner: decionis
+          repositories: .github
+          permission-contents: write
+      - name: Send to the organization's hub
+        if: steps.hub.outputs.token != ''
+        env:
+          HUB_TOKEN: ${{ steps.hub.outputs.token }}
+        run: node scripts/Announcements.mjs dispatch "$RUNNER_TEMP/announcements.json"
+      - name: Say what the hub needs
+        if: steps.hub.outputs.token == ''
+        run: echo "::warning::ANNOUNCE_APP_CLIENT_ID is not set, so github.com/decionis was not told about this release. Set it and ANNOUNCE_APP_PRIVATE_KEY to the App installed on decionis/.github."
+
   # The MCP Registry lists `agentsafe mcp` as com.decionis/agentsafe once the
   # runtime this release published is on npm. The variable is the switch; the
   # secret is the key decionis.com serves for the com.decionis namespace.

@@ -5,6 +5,16 @@ Each entry names what an adopter can rely on and what they must do, if anything.
 
 ## Unreleased
 
+### A release announces itself, here and on github.com/decionis
+
+A feature's pull request can add `announcements/<yyyymmdd>/<slug>.md`: a title, a summary, a link
+and whether Decionis users who opted in should get it by email, reviewed with the code
+(`announcements/README.md`; `pnpm announcements:check` runs in the pre-commit gate). The run that
+creates a release posts every announcement added since the previous release to this
+repository's Announcements discussions, once, and sends it to the organization's hub,
+`decionis/.github`, which shows it under "What's new" on github.com/decionis. A release with none
+gets a short post listing its CHANGELOG headings, never emailed. Nothing to do as an adopter.
+
 ### A release publishes the verifiers and finishes its own follow-up
 
 The run that creates a release now does what was done by hand after it. It publishes each

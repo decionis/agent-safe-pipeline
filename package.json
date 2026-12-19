@@ -48,6 +48,7 @@
   },
   "scripts": {
     "build": "pnpm -r build",
+    "announcements:check": "node scripts/Announcements.mjs check",
     "dependabot:check": "node scripts/CheckDependabotCoverage.mjs",
     "discovery": "node scripts/CheckDiscovery.mjs",
     "dossiers:check": "node scripts/GenerateDossierCorpus.mjs --check && node scripts/GenerateDossierVectors.mjs --check",
@@ -65,7 +66,7 @@
     "lint:markdown": "node scripts/LintMarkdown.mjs",
     "performance": "pnpm --filter @decionis/agent-safe-pipeline test:performance",
     "mutation": "pnpm --filter @decionis/agent-safe-pipeline test:mutation && pnpm --filter @decionis/agentsafe test:mutation",
-    "precommit": "node scripts/PreCommit.mjs && pnpm metadata:check && pnpm fixture:check && pnpm dossiers:check && pnpm license:check && pnpm lint && pnpm security && pnpm performance",
+    "precommit": "node scripts/PreCommit.mjs && pnpm announcements:check && pnpm metadata:check && pnpm fixture:check && pnpm dossiers:check && pnpm license:check && pnpm lint && pnpm security && pnpm performance",
     "prepare": "simple-git-hooks",
     "reproducible:compare": "node scripts/ComparePackageBuilds.mjs",
     "spec:schema": "node scripts/GenerateIntentSchema.mjs && node scripts/GenerateExecutorSchema.mjs && node scripts/GenerateApiProfiles.mjs && node scripts/GenerateProfileSchema.mjs",
@@ -77,7 +78,7 @@
     "test:automation": "node --test test/automation/*.test.mjs",
     "test:contract": "pnpm --filter @decionis/agent-safe-contract-tests test",
     "typecheck": "pnpm --filter @decionis/agent-safe-pipeline build && pnpm --filter @decionis/agentsafe build && pnpm -r typecheck",
-    "verify": "pnpm format && pnpm lint && pnpm metadata:check && pnpm fixture:check && pnpm dossiers:check && pnpm license:check && pnpm security && pnpm dependabot:check && pnpm discovery && pnpm performance && pnpm typecheck && pnpm spec:check && pnpm test:automation && pnpm test && pnpm build",
+    "verify": "pnpm format && pnpm lint && pnpm announcements:check && pnpm metadata:check && pnpm fixture:check && pnpm dossiers:check && pnpm license:check && pnpm security && pnpm dependabot:check && pnpm discovery && pnpm performance && pnpm typecheck && pnpm spec:check && pnpm test:automation && pnpm test && pnpm build",
     "executable": "node scripts/BuildExecutable.mjs",
     "executable:smoke": "packaging/smoke/Smoke.sh packaging/sea/out/agentsafe \"$(node -p \"require('./packages/agentsafe/package.json').version\")\"",
     "examples:prove": "pnpm --filter @decionis/agent-safe-example-golden-adversarial demo && pnpm --filter @decionis/agent-safe-example-whisper-boundary demo && pnpm --filter @decionis/agent-safe-example-crm-outreach demo && pnpm --filter @decionis/agent-safe-example-infra-scale demo && pnpm --filter @decionis/agent-safe-example-govern-tool demo && pnpm --filter @decionis/agent-safe-example-python demo && pnpm --filter @decionis/agent-safe-example-legacy demo && pnpm --filter @decionis/agent-safe-example-changed-conditions demo && pnpm --filter @decionis/agent-safe-example-staged-change demo && pnpm --filter @decionis/agent-safe-example-trusted-executor demo && pnpm --filter @decionis/agent-safe-example-acceptance demo && pnpm --filter @decionis/agent-safe-example-mcp-tool-gate interop"
