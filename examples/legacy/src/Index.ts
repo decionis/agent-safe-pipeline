@@ -276,6 +276,7 @@ interface Answer {
   readonly status: number;
   readonly state: string;
   readonly execution: string;
+  readonly dossier: string;
   readonly body: string;
 }
 
@@ -298,6 +299,7 @@ async function send(
     status: response.status,
     state: response.headers.get("agentsafe-state") ?? "-",
     execution: response.headers.get("agentsafe-execution") ?? "-",
+    dossier: response.headers.get("agentsafe-dossier-id") ?? "-",
     body: await response.text(),
   };
 }
@@ -310,7 +312,7 @@ function expect(claim: string, holds: boolean): void {
 
 function step(title: string, answer: Answer): void {
   process.stdout.write(
-    `\n  ${title}\n      -> ${[String(answer.status), answer.state, answer.execution].filter((part) => part !== "-").join(" ")}\n`,
+    `\n  ${title}\n      -> ${[String(answer.status), answer.state, answer.execution, answer.dossier === "-" ? "-" : `dossier ${answer.dossier}`].filter((part) => part !== "-").join(" ")}\n`,
   );
 }
 
