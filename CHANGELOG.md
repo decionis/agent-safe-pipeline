@@ -3,6 +3,25 @@
 Releases of `@decionis/agent-safe-pipeline` (the library) and `@decionis/agentsafe` (the runtime).
 Each entry names what an adopter can rely on and what they must do, if anything.
 
+## Unreleased
+
+### Verifying Provider Profile 0.6: step 7a checks `dlg_id` when the attestation carries it
+
+Revision -02 of draft-jejelowo-oauth-delegated-grant-chains adds `dlg_id`, a top-level claim
+naming the delegation the grant was issued under, and Decionis now emits it on delegated grants
+(`@decionis/verify` 0.16.0 checks it). Step 7a treats it as a fourth, optional claim: when
+present it MUST be text equal to the first `authorization_details` element's `identifier`, the
+actor's `delegation_id`, else `DELEGATION_INVALID`, and a `dlg_id` without the chain is
+`DELEGATION_INVALID` too. An attestation without it is checked as before. `verifyProviderRequest`
+and the Go, Java, Rust and .NET verifiers implement it from four new `delegation-dlg-id-*`
+vectors. Nothing to do.
+
+### Conformance: the Delegation Spec v1 vectors carry `dlg_id`
+
+`conformance/delegation/v1/` is refreshed to the bytes docs.decionis.com now publishes: the
+delegated grants in `chain.json` and `a2a.json` carry `dlg_id`, `chain.json` adds the
+`dlg_id_mismatch` vector, and `index.json` lists the new digests. Nothing to do.
+
 ## Library 0.8.0, runtime 0.11.2 — 2026-12-18
 
 ### Conformance: the Delegation Spec v1 vectors are archived with each release

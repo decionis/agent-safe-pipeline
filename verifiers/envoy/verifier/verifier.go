@@ -524,12 +524,13 @@ type link struct {
 // provider's: that it effects delegated work at all, that the chain is one
 // the authority issues, and that the action, this resource and this
 // environment are inside every link. No code, and no delegation, when the
-// attestation carries none of the three claims.
+// attestation carries none of the three claims, nor dlg_id.
 func delegated(payload map[string]any, options Options, target *Target) (*Delegation, string) {
 	_, hasAct := payload["act"]
 	_, hasDetails := payload["authorization_details"]
 	_, hasAction := payload["action"]
-	if !hasAct && !hasDetails && !hasAction {
+	_, hasDlgID := payload["dlg_id"]
+	if !hasAct && !hasDetails && !hasAction && !hasDlgID {
 		return nil, ""
 	}
 	if options.RefuseDelegations {
@@ -558,6 +559,7 @@ func delegated(payload map[string]any, options Options, target *Target) (*Delega
 // issues. act nests one level per link, the agent acting under the
 // narrowest first; authorization_details lists the same links in the same
 // order, each naming the one above it as its parent, the last naming none.
+// dlg_id, when present, is the identifier of the first link.
 func chainOf(payload map[string]any) (*Delegation, []link, bool) {
 	action, ok := nonEmpty(payload["action"])
 	details, isList := payload["authorization_details"].([]any)
@@ -604,6 +606,12 @@ func chainOf(payload map[string]any) (*Delegation, []link, bool) {
 	// One actor for each link, and no more.
 	if hasActor {
 		return nil, nil, false
+	}
+	// dlg_id, when present, names the link acted under: the first.
+	if dlgID, hasDlgID := payload["dlg_id"]; hasDlgID {
+		if text, ok := dlgID.(string); !ok || text != links[0].id {
+			return nil, nil, false
+		}
 	}
 	chain := make([]string, 0, len(links))
 	for _, link := range links {

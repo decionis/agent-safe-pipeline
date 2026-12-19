@@ -639,7 +639,7 @@ fn delegation_of(
     options: &Options,
     resource: Option<&str>,
 ) -> Result<Option<AttestedDelegation>, Refusal> {
-    if ["act", "authorization_details", "action"]
+    if ["act", "authorization_details", "action", "dlg_id"]
         .iter()
         .all(|name| claims.get(name).is_none())
     {
@@ -699,6 +699,7 @@ fn texts_of(value: Option<&Value>, required: bool) -> Option<Vec<&str>> {
 /// issues. `act` nests one level per link, the agent acting under the
 /// narrowest first; `authorization_details` lists the same links in the same
 /// order, each naming the one above it as its `parent`, the last naming none.
+/// `dlg_id`, when present, is the identifier of the first link.
 fn chain_of(claims: &Value) -> Option<(AttestedDelegation, Vec<ChainLink<'_>>)> {
     let action = non_empty_text(claims.get("action"))?;
     let details = claims.get("authorization_details")?.as_array()?;
@@ -739,6 +740,12 @@ fn chain_of(claims: &Value) -> Option<(AttestedDelegation, Vec<ChainLink<'_>>)> 
         return None;
     }
     let (agent, agent_org_id) = leaf?;
+    // `dlg_id`, when present, names the link acted under: the first.
+    if let Some(dlg_id) = claims.get("dlg_id") {
+        if dlg_id.as_str() != chain.first().map(String::as_str) {
+            return None;
+        }
+    }
     Some((
         AttestedDelegation {
             action: action.to_owned(),

@@ -1,6 +1,6 @@
 # Verifying Provider Profile
 
-`agent-safe.verifying-provider/1`, version 0.5, status **draft**. Section 7, the effect receipt, is
+`agent-safe.verifying-provider/1`, version 0.6, status **draft**. Section 7, the effect receipt, is
 normative as of version 0.2: the Decionis OpenAPI document carries it, the executor forwards it,
 and five implementations build one from the same vectors. Step 9, the target's state version, is
 new in 0.3: the attestation carries the version of the target the grant was decided against, and
@@ -8,7 +8,8 @@ the same five implementations hold the write to it from the same vectors. Versio
 "the path" is: as the request line carries it, percent-encoding intact. Step 7a, the delegation,
 is new in 0.5: when a vendor's agent acted for the customer under a delegation, the attestation
 carries the chain, and the same five implementations refuse a request outside it from the same
-vectors. A provider that never sees a delegated grant is unaffected.
+vectors. A provider that never sees a delegated grant is unaffected. Version 0.6 adds the
+optional `dlg_id` to step 7a: when the attestation carries it, it names the link acted under.
 
 A system of record is the only party that can _refuse_ an instruction rather than merely fail to
 receive it. [Bypass resistance](../bypass-resistance.md) ranks the three chokepoints an execution
@@ -223,8 +224,14 @@ carries three more claims, all three or none:
   next object) on every object but the last. Other members (the allowance, the validity window,
   the hours) are the authority's.
 
+It may also carry `dlg_id`, the identifier of the delegation acted under, as the delegated grant
+carries it (draft-jejelowo-oauth-delegated-grant-chains, from revision -02). It adds nothing the
+chain does not already say: it equals the actor's `delegation_id` and the first object's
+`identifier`, and a provider may index or revoke by it. An attestation without it is complete.
+
 A claim is present when its name is in the claims, whatever its value, `null` included. When none
-of the three is present, this step does not apply. Otherwise, in this order:
+of the three is present, and `dlg_id` is not either, this step does not apply. Otherwise, in this
+order:
 
 1. A provider configured to effect only what the customer's own agents do refuses with
    `DELEGATION_NOT_ACCEPTED`. Providers accept delegated grants unless configured otherwise.
@@ -240,7 +247,9 @@ of the three is present, this step does not apply. Otherwise, in this order:
      text `identifier`; `actions`, a non-empty array of text; and `locations` and `environments`
      each either absent or an array of text, possibly empty;
    - every element but the last has `parent` equal to the next element's `identifier`, and the
-     last has no `parent` member at all.
+     last has no `parent` member at all;
+   - `dlg_id`, when present, is equal to the first element's `identifier`. A `dlg_id` without the
+     three claims fails the first condition: it names a delegation the attestation does not carry.
 3. For every element, else `DELEGATION_OUT_OF_SCOPE`:
    - `action` is in `actions`: equal to an entry, or, for an entry ending `.*`, beginning with the
      entry less its `*`. So `payments.wire.*` covers `payments.wire.send` but not
