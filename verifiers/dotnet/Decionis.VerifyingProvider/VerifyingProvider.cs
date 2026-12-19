@@ -388,7 +388,8 @@ public sealed class VerifyingProvider
         delegation = null;
         if (!claims.TryGetProperty("act", out _)
             && !claims.TryGetProperty("authorization_details", out _)
-            && !claims.TryGetProperty("action", out _))
+            && !claims.TryGetProperty("action", out _)
+            && !claims.TryGetProperty("dlg_id", out _))
         {
             return null;
         }
@@ -423,6 +424,7 @@ public sealed class VerifyingProvider
     // issues. `act` nests one level per link, the agent acting under the
     // narrowest first; `authorization_details` lists the same links in the same
     // order, each naming the one above it as its `parent`, the last naming none.
+    // `dlg_id`, when present, is the identifier of the first link.
     private static List<ChainLink>? ChainOf(JsonElement claims, out AttestedDelegation? delegation)
     {
         delegation = null;
@@ -486,6 +488,12 @@ public sealed class VerifyingProvider
         }
         // One actor for each link, and no more; and at least one link.
         if (actor is not null || agent is null || agentOrgId is null)
+        {
+            return null;
+        }
+        // `dlg_id`, when present, names the link acted under: the first.
+        if (claims.TryGetProperty("dlg_id", out var dlgId)
+            && (dlgId.ValueKind != JsonValueKind.String || dlgId.GetString() != links[0].Id))
         {
             return null;
         }

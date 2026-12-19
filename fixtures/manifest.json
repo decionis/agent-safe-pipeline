@@ -273,6 +273,30 @@
       "containsCustomerData": false
     },
     {
+      "path": "conformance/provider/vectors/delegation-dlg-id-accepts.json",
+      "family": "Verifying provider conformance vector",
+      "source": "synthetic",
+      "containsCustomerData": false
+    },
+    {
+      "path": "conformance/provider/vectors/delegation-dlg-id-names-the-root.json",
+      "family": "Verifying provider conformance vector",
+      "source": "synthetic",
+      "containsCustomerData": false
+    },
+    {
+      "path": "conformance/provider/vectors/delegation-dlg-id-not-text.json",
+      "family": "Verifying provider conformance vector",
+      "source": "synthetic",
+      "containsCustomerData": false
+    },
+    {
+      "path": "conformance/provider/vectors/delegation-dlg-id-without-chain.json",
+      "family": "Verifying provider conformance vector",
+      "source": "synthetic",
+      "containsCustomerData": false
+    },
+    {
       "path": "conformance/provider/vectors/delegation-chain-without-actor.json",
       "family": "Verifying provider conformance vector",
       "source": "synthetic",

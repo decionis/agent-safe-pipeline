@@ -4,13 +4,13 @@
   "files": [
     {
       "file": "chain.json",
-      "sha256": "sha256:96fa2e4aafecad4fddde76548d3c818abe5d68f3b246ea9d83a09289b9703eb5",
-      "bytes": 31176
+      "sha256": "sha256:910f3b92615ab20748cc70b3a23a47af542e9e1474d227b0133fa8c84b4a0e4b",
+      "bytes": 35056
     },
     {
       "file": "a2a.json",
-      "sha256": "sha256:44ccaeda87bdd55abca4a254a7a4930d2059ec5b856c216d8f3b48dbb6b9fc6b",
-      "bytes": 61921
+      "sha256": "sha256:d3cb65149366a0f260474885c60e28d9aff0cabf4b18b3b80aa0b41518c15a9b",
+      "bytes": 62177
     },
     {
       "file": "grant-status.json",
