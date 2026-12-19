@@ -1,0 +1,48 @@
+name: Bug report
+description: AgentSafe did something its documentation says it does not, or failed to do what it says it does.
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thank you for reporting it. A question about whether or how AgentSafe fits belongs in [Discussions Q&A](https://github.com/decionis/agent-safe-pipeline/discussions/categories/q-a); a suspected vulnerability belongs in the private [advisory form](https://github.com/decionis/agent-safe-pipeline/security/advisories/new), never here.
+  - type: textarea
+    id: happened
+    attributes:
+      label: What happened
+      description: Include the gateway's answer (status, `AgentSafe-State`, reason codes) or the error.
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: What you expected, and where the docs say so
+    validations:
+      required: true
+  - type: textarea
+    id: reproduce
+    attributes:
+      label: How to reproduce it
+      description: The smallest configuration and request that show it. Replace keys, hosts and payloads with synthetic ones.
+      render: text
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Version and distribution
+      description: The output of `agentsafe version`, and whether it is Homebrew, a `.deb` or `.rpm`, a container image tag, the Helm chart or an npm package.
+    validations:
+      required: true
+  - type: input
+    id: platform
+    attributes:
+      label: Platform
+      description: For example macOS on Apple silicon, Ubuntu 24.04 on arm64, or Kubernetes 1.30.
+  - type: checkboxes
+    id: secrets
+    attributes:
+      label: Before you submit
+      options:
+        - label: This contains no API keys, grants, tokens or customer data.
+          required: true
