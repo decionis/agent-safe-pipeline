@@ -5,6 +5,16 @@ Each entry names what an adopter can rely on and what they must do, if anything.
 
 ## Unreleased
 
+### A proxy overhead benchmark, a flow diagram and a recorded demo
+
+`scripts/benchmark/Overhead.mjs` measures what `agentsafe proxy` adds to a pass-through read and
+to a governed write, against calling the upstream directly: an open loop at a constant rate, each
+latency from the moment its request was due, every sample checked to have taken its path. The
+Proxy overhead benchmark workflow runs it weekly and on demand
+([docs/benchmarks/overhead.md](./docs/benchmarks/overhead.md)). The README gains a light and a
+dark flow diagram, and `examples/legacy` a recording of its run; both are rendered by scripts in
+`scripts/docs`, with no dependency. Nothing to do.
+
 ### Runtime: a route can show policy the fields of an XML or SOAP body
 
 A route with `xml:` embeds an XML body for policy as its `agent-safe.xml-projection/1` projection

@@ -28,6 +28,11 @@ open-source runtime for Decionis Control, decides nothing itself: Decionis decid
 organization's policy, and AgentSafe enforces the decision where the action runs and leaves
 chained evidence of every outcome.
 
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="./docs/images/flow/dark.svg">
+  <img alt="An agent sends its request to agentsafe proxy, which asks Decionis. Allowed: forwarded once on a single-use grant. Escalated: held until a verified person approves, then forwarded once. Blocked: nothing reaches the API. Every outcome leaves a signed Decision Dossier." src="./docs/images/flow/light.svg">
+</picture>
+
 It binds authority to the exact action, not to the identity that proposed it. The realistic
 adversary is not a forged credential but a valid one: a real agent with a current credential
 sending a request nobody authorized. The [Compromised Principal Test](./docs/compromised-principal-test.md)
@@ -389,6 +394,8 @@ The rest of this page is about governing your own agents' writes. The repository
 - **Commerce**: released-source indexes for the Commerce Gate MCP client and its Claude Desktop
   wrapper under [`packages/mcp`](./packages/mcp), and a gateway that
   [holds the Fincra key](./docs/gateway/drupal-commerce.md) for a Drupal Commerce store.
+- **[Proxy overhead](./docs/benchmarks/overhead.md)**: what `agentsafe proxy` adds to a request,
+  measured at a constant rate by a checked-in benchmark that runs weekly in CI.
 - **[Production invariants](./docs/production-invariants.md)**: the protocol the runtime keeps,
   step by step, with the provider-side [verifiers](./verifiers) for Envoy, Kong, Spring and Apigee,
   Rust and ASP.NET Core.

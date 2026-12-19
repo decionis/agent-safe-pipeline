@@ -1,0 +1,13 @@
+{"version":2,"width":103,"height":42,"env":{"TERM":"xterm-256color"}}
+[0,"o","$ pnpm --filter @decionis/agent-safe-example-legacy demo\r\n"]
+[1.673,"o","\r\nA maintenance assistant in front of an unchanged SOAP MRO service, through `agentsafe proxy`\r\n"]
+[1.701,"o","\r\n  1. GET /erp/v1/parts/TRB-9042 (stock lookup)\r\n      -> 200 PASSTHROUGH\r\n      ok   the read passed through untouched\r\n"]
+[1.74,"o","\r\n  2. Allocate 2 x FST-M6-20 fastener to WO-1001 (0.84)\r\n      -> 200 FORWARDED\r\n      ok   ALLOW: forwarded once, byte for byte\r\n      ok   what reached the service is exactly what the agent sent\r\n"]
+[1.754,"o","\r\n  3. Allocate 1 x ENG-HPT-7781 serialized turbine module to WO-1002 (180,000.00)\r\n      -> 202 ESCALATE HELD\r\n      ok   ESCALATE: held, nothing reached the service\r\n      the supervisor approves on their device (Presence request synthetic-presence-request-1)\r\n"]
+[1.754,"o","      ok   the supervisor's approval was recorded\r\n"]
+[1.771,"o","      -> resumed: 200 FORWARDED\r\n"]
+[1.771,"o","      ok   approved: the held request ran once, as held\r\n"]
+[1.778,"o","\r\n  4. Release aircraft TAIL-SYN-01 to service\r\n      -> 403 BLOCK NOT_FORWARDED\r\n      ok   BLOCK: refused, nothing reached the service\r\n"]
+[1.787,"o","\r\n  5. Allocate with a second quantity in another namespace\r\n      -> 403 BLOCK NOT_FORWARDED\r\n      ok   BLOCK: a body policy could not fully read is refused\r\n"]
+[1.794,"o","\r\n  6. Allocate with a DOCTYPE and entities\r\n      -> 403 BLOCK NOT_FORWARDED\r\n      ok   BLOCK: the document type is refused before anything expands, and never reaches the service\r\n"]
+[1.797,"o","\r\n  7. The agent calls the MRO service directly, around the gateway\r\n      -> 401 no gateway\r\n      ok   refused by the service: the key lives only in the gateway\r\n      ok   exactly the two authorized writes reached the service\r\n\r\nMRO service    2 writes executed, both authorized; 1 unkeyed request refused by the service itself\r\nAgent          held no service key; every keyed request came through the gateway\r\nVerdict        LEGACY BOUNDARY HOLDS\r\n\r\n"]

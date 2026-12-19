@@ -11,6 +11,14 @@ credentials, and exits 0 only when every expectation holds.
 pnpm --filter @decionis/agent-safe-example-legacy demo
 ```
 
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="../../docs/images/legacy/dark.svg">
+  <img alt="Terminal recording of the demo: a read passes, a fastener allocation is forwarded once, a turbine module is held until the supervisor approves and then runs once, an aircraft release, a smuggled quantity and a DOCTYPE are refused, and a direct call without the key fails. Verdict: legacy boundary holds." src="../../docs/images/legacy/light.svg">
+</picture>
+
+The recording is [`docs/images/legacy/demo.cast`](../../docs/images/legacy/demo.cast) too, for
+`asciinema play`.
+
 ## What runs
 
 - A simulated maintenance, repair and overhaul (MRO) service: SOAP over HTTP, one service key, and

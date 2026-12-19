@@ -1,0 +1,46 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="839" height="808" viewBox="0 0 839 808" role="img" aria-labelledby="title">
+  <title id="title">Terminal recording: pnpm --filter @decionis/agent-safe-example-legacy demo</title>
+  <style>
+    text { font-family: ui-monospace, SFMono-Regular, "SF Mono", Menlo, Consolas, monospace; font-size: 13px; }
+    .line text { opacity: 0; animation: appear 0.01s linear forwards; }
+    @keyframes appear { to { opacity: 1; } }
+    @media (prefers-reduced-motion: reduce) { .line text { animation: none; opacity: 1; } }
+  </style>
+  <rect x="0.5" y="0.5" width="838" height="807" rx="8" fill="#ffffff" stroke="#d0d7de"/>
+  <path d="M0.5,28 V8.5 a8,8 0 0 1 8,-8 H830.5 a8,8 0 0 1 8,8 V28 Z" fill="#f6f8fa"/>
+  <circle cx="18" cy="14" r="5" fill="#ff5f57"/><circle cx="34" cy="14" r="5" fill="#febc2e"/><circle cx="50" cy="14" r="5" fill="#28c840"/>
+  <text x="16" y="62" fill="#0969da" xml:space="preserve">$ pnpm --filter @decionis/agent-safe-example-legacy demo</text>
+  <g class="line">
+  <text x="16" y="98" fill="#1f2328" style="animation-delay:1.67s" xml:space="preserve">A maintenance assistant in front of an unchanged SOAP MRO service, through `agentsafe proxy`</text>
+  <text x="16" y="134" fill="#1f2328" style="animation-delay:1.82s" xml:space="preserve">  1. GET /erp/v1/parts/TRB-9042 (stock lookup)</text>
+  <text x="16" y="152" fill="#59636e" style="animation-delay:1.94s" xml:space="preserve">      -&gt; 200 PASSTHROUGH</text>
+  <text x="16" y="170" fill="#1a7f37" style="animation-delay:2.06s" xml:space="preserve">      ok   the read passed through untouched</text>
+  <text x="16" y="206" fill="#1f2328" style="animation-delay:2.18s" xml:space="preserve">  2. Allocate 2 x FST-M6-20 fastener to WO-1001 (0.84)</text>
+  <text x="16" y="224" fill="#59636e" style="animation-delay:2.30s" xml:space="preserve">      -&gt; 200 FORWARDED</text>
+  <text x="16" y="242" fill="#1a7f37" style="animation-delay:2.42s" xml:space="preserve">      ok   ALLOW: forwarded once, byte for byte</text>
+  <text x="16" y="260" fill="#1a7f37" style="animation-delay:2.54s" xml:space="preserve">      ok   what reached the service is exactly what the agent sent</text>
+  <text x="16" y="296" fill="#1f2328" style="animation-delay:2.66s" xml:space="preserve">  3. Allocate 1 x ENG-HPT-7781 serialized turbine module to WO-1002 (180,000.00)</text>
+  <text x="16" y="314" fill="#59636e" style="animation-delay:2.78s" xml:space="preserve">      -&gt; 202 ESCALATE HELD</text>
+  <text x="16" y="332" fill="#1a7f37" style="animation-delay:2.90s" xml:space="preserve">      ok   ESCALATE: held, nothing reached the service</text>
+  <text x="16" y="350" fill="#1f2328" style="animation-delay:3.02s" xml:space="preserve">      the supervisor approves on their device (Presence request synthetic-presence-request-1)</text>
+  <text x="16" y="368" fill="#1a7f37" style="animation-delay:3.14s" xml:space="preserve">      ok   the supervisor's approval was recorded</text>
+  <text x="16" y="386" fill="#59636e" style="animation-delay:3.26s" xml:space="preserve">      -&gt; resumed: 200 FORWARDED</text>
+  <text x="16" y="404" fill="#1a7f37" style="animation-delay:3.38s" xml:space="preserve">      ok   approved: the held request ran once, as held</text>
+  <text x="16" y="440" fill="#1f2328" style="animation-delay:3.50s" xml:space="preserve">  4. Release aircraft TAIL-SYN-01 to service</text>
+  <text x="16" y="458" fill="#59636e" style="animation-delay:3.62s" xml:space="preserve">      -&gt; 403 BLOCK NOT_FORWARDED</text>
+  <text x="16" y="476" fill="#1a7f37" style="animation-delay:3.74s" xml:space="preserve">      ok   BLOCK: refused, nothing reached the service</text>
+  <text x="16" y="512" fill="#1f2328" style="animation-delay:3.86s" xml:space="preserve">  5. Allocate with a second quantity in another namespace</text>
+  <text x="16" y="530" fill="#59636e" style="animation-delay:3.98s" xml:space="preserve">      -&gt; 403 BLOCK NOT_FORWARDED</text>
+  <text x="16" y="548" fill="#1a7f37" style="animation-delay:4.10s" xml:space="preserve">      ok   BLOCK: a body policy could not fully read is refused</text>
+  <text x="16" y="584" fill="#1f2328" style="animation-delay:4.22s" xml:space="preserve">  6. Allocate with a DOCTYPE and entities</text>
+  <text x="16" y="602" fill="#59636e" style="animation-delay:4.34s" xml:space="preserve">      -&gt; 403 BLOCK NOT_FORWARDED</text>
+  <text x="16" y="620" fill="#1a7f37" style="animation-delay:4.46s" xml:space="preserve">      ok   BLOCK: the document type is refused before anything expands, and never reaches the service</text>
+  <text x="16" y="656" fill="#1f2328" style="animation-delay:4.58s" xml:space="preserve">  7. The agent calls the MRO service directly, around the gateway</text>
+  <text x="16" y="674" fill="#59636e" style="animation-delay:4.70s" xml:space="preserve">      -&gt; 401 no gateway</text>
+  <text x="16" y="692" fill="#1a7f37" style="animation-delay:4.82s" xml:space="preserve">      ok   refused by the service: the key lives only in the gateway</text>
+  <text x="16" y="710" fill="#1a7f37" style="animation-delay:4.94s" xml:space="preserve">      ok   exactly the two authorized writes reached the service</text>
+  <text x="16" y="746" fill="#1f2328" style="animation-delay:5.06s" xml:space="preserve">MRO service    2 writes executed, both authorized; 1 unkeyed request refused by the service itself</text>
+  <text x="16" y="764" fill="#1f2328" style="animation-delay:5.18s" xml:space="preserve">Agent          held no service key; every keyed request came through the gateway</text>
+  <text x="16" y="782" fill="#1a7f37" font-weight="700" style="animation-delay:5.30s" xml:space="preserve">Verdict        LEGACY BOUNDARY HOLDS</text>
+  </g>
+</svg>
