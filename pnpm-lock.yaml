@@ -162,6 +162,15 @@ importers:
         specifier: ^4.6.7
         version: 4.6.7
 
+  examples/legacy:
+    dependencies:
+      '@decionis/agent-safe-pipeline':
+        specifier: workspace:*
+        version: link:../../packages/pipeline
+      '@decionis/agentsafe':
+        specifier: workspace:*
+        version: link:../../packages/agentsafe
+
   examples/local-escalation:
     dependencies:
       '@decionis/agent-safe-pipeline':
