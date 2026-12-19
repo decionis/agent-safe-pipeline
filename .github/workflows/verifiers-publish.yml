@@ -1,24 +1,57 @@
-# Publishes the Java and .NET implementations of the Verifying Provider
-# Profile: com.decionis:verifying-provider to Maven Central and
-# Decionis.VerifyingProvider to NuGet. Run by hand from master, in the
-# package-publish environment. "verify" tests the verifier against the
-# profile's vectors and builds exactly what would be published, unsigned,
-# as a workflow artifact; "publish" also signs and uploads it. A version
-# already on the registry is never pushed again: raise the version in the
-# POM or the project file first.
+# Publishes the implementations of the Verifying Provider Profile in other
+# languages: com.decionis:verifying-provider to Maven Central,
+# Decionis.VerifyingProvider to NuGet and decionis-verifying-provider to
+# crates.io. The release in deploy.yml calls it after every release it creates,
+# in publish mode for every verifier; a maintainer can also run it by hand from
+# master. "verify" tests a verifier against the profile's vectors and builds
+# exactly what would be published, unsigned, as a workflow artifact; "publish"
+# also signs and uploads it. Each verifier carries its own version, in the POM,
+# the project file or Cargo.toml, and a version already on the registry is
+# never pushed again: a release publishes a verifier only when its version was
+# raised since that verifier last went out.
+#
+# The credentials live in the package-publish environment, which every job
+# here runs in; a secret there is used over one the caller passes.
 name: Publish the verifiers
 
 on:
+  workflow_call:
+    inputs:
+      verifier:
+        description: Which verifier to verify or publish (all, spring, dotnet or rust)
+        required: false
+        default: all
+        type: string
+      mode:
+        description: Verify only, or publish to the registry
+        required: false
+        default: publish
+        type: string
+    secrets:
+      MAVEN_USERNAME:
+        required: false
+      MAVEN_PASSWORD:
+        required: false
+      MAVEN_GPG_PRIVATE_KEY:
+        required: false
+      MAVEN_GPG_PASSPHRASE:
+        required: false
+      NUGET_API_KEY:
+        required: false
+      CARGO_REGISTRY_TOKEN:
+        required: false
   workflow_dispatch:
     inputs:
       verifier:
         description: Which verifier to verify or publish
         required: true
-        default: spring
+        default: all
         type: choice
         options:
+          - all
           - spring
           - dotnet
+          - rust
       mode:
         description: Verify only, or publish to the registry
         required: true
@@ -37,7 +70,7 @@ concurrency:
 
 jobs:
   spring:
-    if: ${{ inputs.verifier == 'spring' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch) }}
+    if: ${{ (inputs.verifier == 'all' || inputs.verifier == 'spring') && github.ref == format('refs/heads/{0}', github.event.repository.default_branch) }}
     name: ${{ inputs.mode }} com.decionis:verifying-provider
     runs-on: ubuntu-latest
     timeout-minutes: 30
@@ -121,11 +154,16 @@ jobs:
         run: echo "::notice::com.decionis:verifying-provider ${VERSION} is already on Maven Central; nothing was published."
 
   dotnet:
-    if: ${{ inputs.verifier == 'dotnet' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch) }}
+    if: ${{ (inputs.verifier == 'all' || inputs.verifier == 'dotnet') && github.ref == format('refs/heads/{0}', github.event.repository.default_branch) }}
     name: ${{ inputs.mode }} Decionis.VerifyingProvider
     runs-on: ubuntu-latest
     timeout-minutes: 20
     environment: package-publish
+    permissions:
+      contents: read
+      # NuGet's trusted publishing exchanges the job's OIDC token for a
+      # short-lived API key.
+      id-token: write
     steps:
       - name: Harden runner
         uses: step-security/harden-runner@05e31511f85b41b11d1cf0ef85d0992719546e2c # v2.21.0
@@ -157,6 +195,8 @@ jobs:
       - name: Check NuGet for this version
         id: registry
         working-directory: verifiers/dotnet
+        env:
+          NUGET_API_KEY: ${{ secrets.NUGET_API_KEY }}
         run: |
           set -euo pipefail
           version="$(sed -n -E 's/.*<Version>([^<]+)<\/Version>.*/\1/p' Decionis.VerifyingProvider/Decionis.VerifyingProvider.csproj | head -n 1)"
@@ -168,16 +208,31 @@ jobs:
           else
             echo "exists=false" >> "${GITHUB_OUTPUT}"
           fi
+          if [ -n "${NUGET_API_KEY:-}" ]; then
+            echo "key=true" >> "${GITHUB_OUTPUT}"
+          else
+            echo "key=false" >> "${GITHUB_OUTPUT}"
+          fi
+      # Without a NUGET_API_KEY secret the push goes through trusted
+      # publishing: the policy on nuget.org names this repository and this
+      # workflow file, and the NUGET_USER variable is the nuget.org account
+      # that owns the policy.
+      - name: Exchange the job's identity for a short-lived NuGet key
+        id: nuget
+        if: ${{ inputs.mode == 'publish' && steps.registry.outputs.exists != 'true' && steps.registry.outputs.key != 'true' }}
+        uses: NuGet/login@8d196754b4036150537f80ac539e15c2f1028841 # v1.2.0
+        with:
+          user: ${{ vars.NUGET_USER }}
       - name: Publish to NuGet
         if: ${{ inputs.mode == 'publish' && steps.registry.outputs.exists != 'true' }}
         working-directory: verifiers/dotnet
         env:
-          NUGET_API_KEY: ${{ secrets.NUGET_API_KEY }}
+          NUGET_API_KEY: ${{ secrets.NUGET_API_KEY || steps.nuget.outputs.NUGET_API_KEY }}
           VERSION: ${{ steps.registry.outputs.version }}
         run: |
           set -euo pipefail
           if [ -z "${NUGET_API_KEY:-}" ]; then
-            echo "::error::The package-publish environment lacks NUGET_API_KEY"
+            echo "::error::Neither a NUGET_API_KEY secret nor a trusted publishing key is available"
             exit 1
           fi
           # The symbols package beside it is pushed with it.
@@ -189,3 +244,90 @@ jobs:
         env:
           VERSION: ${{ steps.registry.outputs.version }}
         run: echo "::notice::Decionis.VerifyingProvider ${VERSION} is already on NuGet; nothing was published."
+
+  rust:
+    if: ${{ (inputs.verifier == 'all' || inputs.verifier == 'rust') && github.ref == format('refs/heads/{0}', github.event.repository.default_branch) }}
+    name: ${{ inputs.mode }} decionis-verifying-provider
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    environment: package-publish
+    permissions:
+      contents: read
+      # crates.io's trusted publishing exchanges the job's OIDC token for a
+      # short-lived publish token.
+      id-token: write
+    steps:
+      - name: Harden runner
+        uses: step-security/harden-runner@05e31511f85b41b11d1cf0ef85d0992719546e2c # v2.21.0
+        with:
+          egress-policy: audit
+      - name: Check out repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Set up Rust
+        uses: dtolnay/rust-toolchain@02cb101ec7c40f2c49e1d9714d64511d8e1b74de # stable, 2026-09-12
+        with:
+          toolchain: stable
+          components: clippy, rustfmt
+      - name: Test against the profile's vectors and package the crate
+        working-directory: verifiers/rust
+        run: |
+          cargo fmt --check
+          cargo clippy --all-features --all-targets -- -D warnings
+          cargo test --all-features
+          cargo package
+      - name: Keep the package
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: verifying-provider-rust
+          path: verifiers/rust/target/package/decionis-verifying-provider-*.crate
+          if-no-files-found: error
+      - name: Check crates.io for this version
+        id: registry
+        working-directory: verifiers/rust
+        env:
+          CARGO_REGISTRY_TOKEN: ${{ secrets.CARGO_REGISTRY_TOKEN }}
+        run: |
+          set -euo pipefail
+          version="$(sed -n -E 's/^version = "([^"]+)"$/\1/p' Cargo.toml | head -n 1)"
+          # crates.io refuses a request whose user agent does not name its client.
+          status="$(curl -sS -L -o /dev/null -w '%{http_code}' \
+            --user-agent "agent-safe-pipeline verifiers-publish (https://github.com/decionis/agent-safe-pipeline)" \
+            "https://crates.io/api/v1/crates/decionis-verifying-provider/${version}" || true)"
+          echo "version=${version}" >> "${GITHUB_OUTPUT}"
+          if [ "${status}" = "200" ]; then
+            echo "exists=true" >> "${GITHUB_OUTPUT}"
+          else
+            echo "exists=false" >> "${GITHUB_OUTPUT}"
+          fi
+          if [ -n "${CARGO_REGISTRY_TOKEN:-}" ]; then
+            echo "token=true" >> "${GITHUB_OUTPUT}"
+          else
+            echo "token=false" >> "${GITHUB_OUTPUT}"
+          fi
+      # crates.io attaches a trusted publisher only to a crate that already
+      # exists, so the first publication takes a CARGO_REGISTRY_TOKEN secret;
+      # once the trusted publisher is configured and the secret deleted, every
+      # later one goes through the job's identity.
+      - name: Exchange the job's identity for a short-lived crates.io token
+        id: crates
+        if: ${{ inputs.mode == 'publish' && steps.registry.outputs.exists != 'true' && steps.registry.outputs.token != 'true' }}
+        uses: rust-lang/crates-io-auth-action@3268eb413133e2960fa4ae0e963ca76380c54cd9 # v1.0.6
+      - name: Publish to crates.io
+        if: ${{ inputs.mode == 'publish' && steps.registry.outputs.exists != 'true' }}
+        working-directory: verifiers/rust
+        env:
+          CARGO_REGISTRY_TOKEN: ${{ secrets.CARGO_REGISTRY_TOKEN || steps.crates.outputs.token }}
+        run: |
+          set -euo pipefail
+          if [ -z "${CARGO_REGISTRY_TOKEN:-}" ]; then
+            echo "::error::Neither a CARGO_REGISTRY_TOKEN secret nor a trusted publishing token is available"
+            exit 1
+          fi
+          cargo publish
+      - name: Version already on crates.io
+        if: ${{ inputs.mode == 'publish' && steps.registry.outputs.exists == 'true' }}
+        env:
+          VERSION: ${{ steps.registry.outputs.version }}
+        run: echo "::notice::decionis-verifying-provider ${VERSION} is already on crates.io; nothing was published."

@@ -58,6 +58,14 @@ release that ships the same govern version leaves the existing tag alone. The co
 verify it with `tag=govern/vX.Y.Z`. A `go install` of a version whose tag does not verify
 against this policy is a build of someone else's commit.
 
+## The Go verifier's module tag
+
+The Go implementation of the Verifying Provider Profile, `verifiers/envoy`, is a module of its
+own, versioned in `verifiers/envoy/VERSION`. Its tag, `verifiers/envoy/v<version>`, is made the
+same way as govern's: by the release that first ships that version, with the same identity and
+issuer, on the same commit, and left alone by every later release. Verify it with
+`tag=verifiers/envoy/vX.Y.Z`.
+
 ## Maintainer signing and rotation
 
 Release tags are created only by `.github/workflows/deploy.yml` on a push to

@@ -5,6 +5,18 @@ Each entry names what an adopter can rely on and what they must do, if anything.
 
 ## Unreleased
 
+### A release publishes the verifiers and finishes its own follow-up
+
+The run that creates a release now does what was done by hand after it. It publishes each
+verifier in another language whose version is not yet on its registry:
+`com.decionis:verifying-provider` to Maven Central, `Decionis.VerifyingProvider` to NuGet and
+`decionis-verifying-provider` to crates.io. It also signs and pushes the Go verifier's module tag,
+`verifiers/envoy/v<version>`, versioned in `verifiers/envoy/VERSION`. It opens the Homebrew and
+govern formula pull requests under the pull request bot's identity, so their checks run, and it
+checks the Zenodo record. Each verifier keeps its own version, so a release publishes one only
+when its version was raised. Nothing to do as an adopter; a maintainer sets the registry
+credentials named in `.github/workflows/verifiers-publish.yml`.
+
 ### A proxy overhead benchmark, a flow diagram and a recorded demo
 
 `scripts/benchmark/Overhead.mjs` measures what `agentsafe proxy` adds to a pass-through read and

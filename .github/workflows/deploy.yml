@@ -1178,8 +1178,13 @@ jobs:
       id-token: write
       packages: write
     outputs:
+      # True only for the run that created the release: what follows it
+      # publishes once, from the commit the release was tagged at.
+      created: ${{ steps.release.outputs.exists != 'true' && github.event_name == 'push' }}
       image_published: ${{ steps.image.outputs.published }}
+      prerelease: ${{ contains(steps.release.outputs.version, '-') }}
       release_tag: ${{ steps.release.outputs.tag }}
+      release_version: ${{ steps.release.outputs.version }}
       runtime_published: ${{ steps.release.outputs.exists != 'true' && github.event_name == 'push' && vars.NPM_PUBLISH_RUNTIME_ENABLED == 'true' }}
       runtime_version: ${{ steps.runtime.outputs.version }}
     steps:
@@ -1244,6 +1249,22 @@ jobs:
             govern_tag_exists=false
           fi
 
+          # The Go verifier is a module of its own as well, versioned in
+          # verifiers/envoy/VERSION: its tag is what `go get
+          # .../verifiers/envoy@v<version>` resolves, pushed once, by the first
+          # release that ships that version.
+          verifier_go_version="$(tr -d '[:space:]' < verifiers/envoy/VERSION)"
+          if [[ ! "$verifier_go_version" =~ $semver ]]; then
+            echo "verifiers/envoy/VERSION is not valid semantic versioning: $verifier_go_version" >&2
+            exit 1
+          fi
+          verifier_go_tag="verifiers/envoy/v${verifier_go_version}"
+          if gh api "repos/$GH_REPO/git/ref/tags/$verifier_go_tag" >/dev/null 2>&1; then
+            verifier_go_tag_exists=true
+          else
+            verifier_go_tag_exists=false
+          fi
+
           {
             echo "exists=false"
             echo "package=$package_name"
@@ -1254,6 +1275,9 @@ jobs:
             echo "govern_version=$govern_version"
             echo "govern_tag=$govern_tag"
             echo "govern_tag_exists=$govern_tag_exists"
+            echo "verifier_go_version=$verifier_go_version"
+            echo "verifier_go_tag=$verifier_go_tag"
+            echo "verifier_go_tag_exists=$verifier_go_tag_exists"
           } >> "$GITHUB_OUTPUT"
       - name: Install pnpm
         if: steps.release.outputs.exists != 'true'
@@ -1346,6 +1370,30 @@ jobs:
             --certificate-identity "$EXPECTED_IDENTITY" \
             --certificate-oidc-issuer "$EXPECTED_ISSUER" \
             "$GOVERN_TAG"
+      # The Go verifier's module tag, signed the same way and by the same
+      # identity, when this release is the first to ship its version.
+      - name: Create and verify the signed Go verifier module tag
+        if: steps.release.outputs.exists != 'true' && github.event_name == 'push' && steps.release.outputs.verifier_go_tag_exists != 'true'
+        env:
+          GITSIGN_TOKEN_PROVIDER: github-actions
+          VERIFIER_TAG: ${{ steps.release.outputs.verifier_go_tag }}
+          VERIFIER_VERSION: ${{ steps.release.outputs.verifier_go_version }}
+          TARGET_SHA: ${{ github.sha }}
+          EXPECTED_IDENTITY: https://github.com/decionis/agent-safe-pipeline/.github/workflows/deploy.yml@refs/heads/master
+          EXPECTED_ISSUER: https://token.actions.githubusercontent.com
+        shell: bash
+        run: |
+          set -euo pipefail
+          git tag --sign "$VERIFIER_TAG" "$TARGET_SHA" --message "Go verifying provider $VERIFIER_VERSION"
+          tag_target="$(git rev-list -n 1 "$VERIFIER_TAG")"
+          if [[ "$tag_target" != "$TARGET_SHA" ]]; then
+            echo "Signed tag target $tag_target does not match release target $TARGET_SHA." >&2
+            exit 1
+          fi
+          gitsign verify-tag \
+            --certificate-identity "$EXPECTED_IDENTITY" \
+            --certificate-oidc-issuer "$EXPECTED_ISSUER" \
+            "$VERIFIER_TAG"
       - name: Install dependencies without lifecycle scripts
         if: steps.release.outputs.exists != 'true'
         run: pnpm install --frozen-lockfile --ignore-scripts
@@ -1880,6 +1928,8 @@ jobs:
           GOVERN_VERSION: ${{ steps.release.outputs.govern_version }}
           GOVERN_TAG: ${{ steps.release.outputs.govern_tag }}
           GOVERN_TAG_EXISTS: ${{ steps.release.outputs.govern_tag_exists }}
+          VERIFIER_GO_TAG: ${{ steps.release.outputs.verifier_go_tag }}
+          VERIFIER_GO_TAG_EXISTS: ${{ steps.release.outputs.verifier_go_tag_exists }}
         shell: bash
         run: |
           set -euo pipefail
@@ -1887,6 +1937,9 @@ jobs:
           git push origin "refs/tags/$RELEASE_TAG:refs/tags/$RELEASE_TAG"
           if [[ "$GOVERN_TAG_EXISTS" != "true" ]]; then
             git push origin "refs/tags/$GOVERN_TAG:refs/tags/$GOVERN_TAG"
+          fi
+          if [[ "$VERIFIER_GO_TAG_EXISTS" != "true" ]]; then
+            git push origin "refs/tags/$VERIFIER_GO_TAG:refs/tags/$VERIFIER_GO_TAG"
           fi
 
           npm_url="https://www.npmjs.com/package/$NPM_PACKAGE/v/$RELEASE_VERSION"
@@ -1924,6 +1977,10 @@ jobs:
             echo
             echo "Govern $GOVERN_VERSION, the workflow gate, is attached as the \`govern-<version>-<os>-<arch>.tar.gz\` archives for macOS and Linux and \`govern-<version>-windows-x64.zip\` for Windows, one static binary each, listed in \`SHA256SUMS\` and attested by this workflow; \`govern-<version>.cdx.json\` is its CycloneDX SBOM, read from the shipped executables' own build information and attested beside them; \`govern-install.sh\` is the installer at this tag (macOS and Linux; on Windows, download the zip, check it against \`SHA256SUMS\`, and put \`govern.exe\` on the path). Its Go module tag, \`$GOVERN_TAG\`, is signed the same way as the release tag and points at this commit. The Homebrew formula and the manifest the action pins these archives by are opened as one pull request from the \`dist/govern-<version>\` branch."
             echo
+            echo "## Verifiers in other languages"
+            echo
+            echo "The Verifying Provider Profile's implementations in other languages carry versions of their own. This release's run publishes each one whose version is not yet on its registry: \`com.decionis:verifying-provider\` to Maven Central, \`Decionis.VerifyingProvider\` to NuGet and \`decionis-verifying-provider\` to crates.io, and the Go verifier's module tag, \`$VERIFIER_GO_TAG\`, signed like the release tag, for \`go get github.com/$GH_REPO/verifiers/envoy@v${VERIFIER_GO_TAG##*/v}\`."
+            echo
             echo "## Verifiable artifacts"
             echo
             echo "$npm_note"
@@ -1955,31 +2012,80 @@ jobs:
             release_args+=(--prerelease)
           fi
           gh release create "${release_args[@]}"
+      # The Go module proxy fetches a module version the first time anyone
+      # asks for it; asking now lists the verifier on pkg.go.dev and checks
+      # the tag resolves. A proxy that is slow to answer fails nothing.
+      - name: Ask the Go module proxy for the verifier's new version
+        if: steps.release.outputs.exists != 'true' && github.event_name == 'push' && steps.release.outputs.verifier_go_tag_exists != 'true'
+        env:
+          MODULE: github.com/${{ github.repository }}/verifiers/envoy
+          VERSION: ${{ steps.release.outputs.verifier_go_version }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          for _ in {1..12}; do
+            if curl -fsS "https://proxy.golang.org/$MODULE/@v/v$VERSION.info"; then
+              echo
+              exit 0
+            fi
+            sleep 10
+          done
+          echo "::warning::proxy.golang.org has not served $MODULE@v$VERSION yet; the tag is pushed and it will on the first request."
       # The tap is this repository: the rendered formula goes to a branch of
-      # its own, and the pull request bot opens the change for review the way
-      # it opens every other branch. Nothing is pushed to master by a workflow.
+      # its own and is opened for review as a pull request. Nothing is pushed
+      # to master by a workflow. The pull request bot opens only branches its
+      # owner pushed, so the release opens these two itself, under the bot's
+      # identity rather than the Actions token's: a pull request the Actions
+      # token opens starts no checks, and these need them to merge.
+      - name: Create the pull request bot's token
+        id: pr_bot
+        if: steps.release.outputs.exists != 'true' && github.event_name == 'push' && vars.PR_BOT_ENABLED == 'true'
+        uses: actions/create-github-app-token@bcd2ba49218906704ab6c1aa796996da409d3eb1 # v3.2.0
+        with:
+          client-id: ${{ vars.PR_BOT_CLIENT_ID }}
+          private-key: ${{ secrets.PR_BOT_PRIVATE_KEY }}
+          permission-contents: read
+          permission-pull-requests: write
       - name: Open the Homebrew formula for review
         if: steps.release.outputs.exists != 'true' && github.event_name == 'push'
         env:
           GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          PR_BOT_TOKEN: ${{ steps.pr_bot.outputs.token }}
           RUNTIME_VERSION: ${{ steps.runtime.outputs.version }}
           RELEASE_TAG: ${{ steps.release.outputs.tag }}
         shell: bash
         run: |
           set -euo pipefail
           branch="homebrew/agentsafe-$RUNTIME_VERSION"
+          title="dist(homebrew): pin the agentsafe formula to $RELEASE_TAG"
           if git ls-remote --exit-code --heads origin "$branch" >/dev/null 2>&1; then
-            echo "$branch exists; nothing to open."
-            exit 0
+            echo "$branch exists; nothing to push."
+          else
+            git config user.name "github-actions[bot]"
+            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+            git checkout -b "$branch" "$GITHUB_SHA"
+            cp release/agentsafe.rb Formula/agentsafe.rb
+            git add Formula/agentsafe.rb
+            git commit -s -m "$title" \
+              -m "Rendered by the release workflow from the release's SHA256SUMS."
+            git push origin "$branch"
+            git checkout --detach "$GITHUB_SHA"
           fi
-          git config user.name "github-actions[bot]"
-          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git checkout -b "$branch" "$GITHUB_SHA"
-          cp release/agentsafe.rb Formula/agentsafe.rb
-          git add Formula/agentsafe.rb
-          git commit -s -m "dist(homebrew): pin the agentsafe formula to $RELEASE_TAG" \
-            -m "Rendered by the release workflow from the release's SHA256SUMS."
-          git push origin "$branch"
+          # A pull request only for a branch that would change master and has
+          # none open: a branch already merged, as govern's is when its version
+          # did not change, is left alone.
+          git fetch --quiet --no-tags origin "+refs/heads/master:refs/remotes/origin/master" "+refs/heads/$branch:refs/remotes/origin/$branch"
+          if git diff --quiet origin/master "origin/$branch" -- Formula/agentsafe.rb; then
+            echo "$branch changes nothing on master; nothing to open."
+          elif [[ -z "$PR_BOT_TOKEN" ]]; then
+            echo "::warning::The pull request bot is not enabled; open $branch for review by hand."
+          elif [[ "$(GH_TOKEN="$PR_BOT_TOKEN" gh pr list --head "$branch" --state open --json number --jq length)" != "0" ]]; then
+            echo "$branch already has an open pull request."
+          else
+            GH_TOKEN="$PR_BOT_TOKEN" gh pr create --base master --head "$branch" --title "$title" \
+              --body "The Homebrew formula for $RELEASE_TAG, rendered by the release workflow from the release's SHA256SUMS. After it merges, \`brew install agentsafe\` installs this release's archives."
+          fi
       # Govern's formula and the manifest its action pins the archives by, one
       # branch and one pull request per govern version: after it merges, the
       # tap installs this release's archives and the action downloads them
@@ -1988,25 +2094,43 @@ jobs:
         if: steps.release.outputs.exists != 'true' && github.event_name == 'push'
         env:
           GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          PR_BOT_TOKEN: ${{ steps.pr_bot.outputs.token }}
           GOVERN_VERSION: ${{ steps.release.outputs.govern_version }}
           RELEASE_TAG: ${{ steps.release.outputs.tag }}
         shell: bash
         run: |
           set -euo pipefail
           branch="dist/govern-$GOVERN_VERSION"
+          title="dist(govern): pin the formula and the action to $RELEASE_TAG"
           if git ls-remote --exit-code --heads origin "$branch" >/dev/null 2>&1; then
-            echo "$branch exists; nothing to open."
-            exit 0
+            echo "$branch exists; nothing to push."
+          else
+            git config user.name "github-actions[bot]"
+            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+            git checkout -b "$branch" "$GITHUB_SHA"
+            cp release/govern.rb Formula/govern.rb
+            cp release/govern-release.json govern/release.json
+            git add Formula/govern.rb govern/release.json
+            git commit -s -m "$title" \
+              -m "Rendered by the release workflow from the release's SHA256SUMS: Formula/govern.rb for the tap, govern/release.json for the action, which downloads the archive these checksums name instead of building from source."
+            git push origin "$branch"
+            git checkout --detach "$GITHUB_SHA"
           fi
-          git config user.name "github-actions[bot]"
-          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git checkout -b "$branch" "$GITHUB_SHA"
-          cp release/govern.rb Formula/govern.rb
-          cp release/govern-release.json govern/release.json
-          git add Formula/govern.rb govern/release.json
-          git commit -s -m "dist(govern): pin the formula and the action to $RELEASE_TAG" \
-            -m "Rendered by the release workflow from the release's SHA256SUMS: Formula/govern.rb for the tap, govern/release.json for the action, which downloads the archive these checksums name instead of building from source."
-          git push origin "$branch"
+          # A pull request only for a branch that would change master and has
+          # none open: a branch already merged, as govern's is when its version
+          # did not change, is left alone.
+          git fetch --quiet --no-tags origin "+refs/heads/master:refs/remotes/origin/master" "+refs/heads/$branch:refs/remotes/origin/$branch"
+          if git diff --quiet origin/master "origin/$branch" -- Formula/govern.rb govern/release.json; then
+            echo "$branch changes nothing on master; nothing to open."
+          elif [[ -z "$PR_BOT_TOKEN" ]]; then
+            echo "::warning::The pull request bot is not enabled; open $branch for review by hand."
+          elif [[ "$(GH_TOKEN="$PR_BOT_TOKEN" gh pr list --head "$branch" --state open --json number --jq length)" != "0" ]]; then
+            echo "$branch already has an open pull request."
+          else
+            GH_TOKEN="$PR_BOT_TOKEN" gh pr create --base master --head "$branch" --title "$title" \
+              --body "Govern $GOVERN_VERSION's Homebrew formula and the manifest its action pins the archives by, rendered by the release workflow from $RELEASE_TAG's SHA256SUMS. After it merges, the tap installs these archives and the action downloads them instead of building from source."
+          fi
       - name: Upload verified dry-run assets
         if: steps.release.outputs.exists != 'true' && github.event_name == 'workflow_dispatch'
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
@@ -2034,6 +2158,42 @@ jobs:
     secrets:
       DOCKERHUB_USERNAME: ${{ secrets.DOCKERHUB_USERNAME }}
       DOCKERHUB_TOKEN: ${{ secrets.DOCKERHUB_TOKEN }}
+
+  # The verifiers in other languages carry their own versions; after every
+  # release this run created, each one whose version is not yet on its
+  # registry is published there. The credentials are the package-publish
+  # environment's, which the called jobs run in.
+  verifiers-publish:
+    name: Verifiers in other languages
+    needs: [release]
+    if: needs.release.outputs.created == 'true'
+    permissions:
+      contents: read
+      id-token: write
+    uses: ./.github/workflows/verifiers-publish.yml
+    with:
+      verifier: all
+      mode: publish
+    secrets:
+      MAVEN_USERNAME: ${{ secrets.MAVEN_USERNAME }}
+      MAVEN_PASSWORD: ${{ secrets.MAVEN_PASSWORD }}
+      MAVEN_GPG_PRIVATE_KEY: ${{ secrets.MAVEN_GPG_PRIVATE_KEY }}
+      MAVEN_GPG_PASSPHRASE: ${{ secrets.MAVEN_GPG_PASSPHRASE }}
+      NUGET_API_KEY: ${{ secrets.NUGET_API_KEY }}
+      CARGO_REGISTRY_TOKEN: ${{ secrets.CARGO_REGISTRY_TOKEN }}
+
+  # Zenodo archives a published release on its own, through its GitHub hook;
+  # this checks the record it made. A release the Actions token published
+  # fires no `release` workflow, so this run starts the check itself.
+  zenodo:
+    name: Zenodo record
+    needs: [release]
+    if: needs.release.outputs.created == 'true' && needs.release.outputs.prerelease != 'true'
+    permissions:
+      contents: read
+    uses: ./.github/workflows/zenodo-release.yml
+    with:
+      version: ${{ needs.release.outputs.release_version }}
 
   # The MCP Registry lists `agentsafe mcp` as com.decionis/agentsafe once the
   # runtime this release published is on npm. The variable is the switch; the

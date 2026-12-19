@@ -134,7 +134,10 @@ the lock file records fails the build rather than being taken from the feed. A r
 ## Releases
 
 A release is `Decionis.VerifyingProvider` on NuGet, at the version in the project file, with this
-README and a symbols package. A maintainer publishes it with the
-[Publish the verifiers](../../.github/workflows/verifiers-publish.yml) workflow from `master`:
-`verify` restores locked, format-checks, runs the vectors and packs, and `publish` also pushes the
-package. A version already on NuGet is never pushed again, so a release raises the version first.
+README and a symbols package. Every AgentSafe release runs the
+[Publish the verifiers](../../.github/workflows/verifiers-publish.yml) workflow, which restores
+locked, format-checks, runs the vectors, packs, and pushes the package when the version in the
+project file is not yet on NuGet; a version already there is never pushed again, so shipping a
+change means raising the version. The push goes through NuGet's trusted publishing unless a
+`NUGET_API_KEY` secret is set. A maintainer can also run the workflow by hand from `master`:
+`verify` stops after packing, and `publish` also pushes.

@@ -147,3 +147,13 @@ runs every vector in [`conformance/provider`](../../conformance/provider/README.
 library and, with the `tower` feature, through the layer, and the crate's own cases for what the
 vectors cannot express: the RFC 8785 examples, the pipeline's own canonicalization notes, and the
 bodies another parser would read differently.
+
+## Releases
+
+A release is `decionis-verifying-provider` on crates.io, at the version in `Cargo.toml`. Every
+AgentSafe release runs the [Publish the verifiers](../../.github/workflows/verifiers-publish.yml)
+workflow, which formats, lints, runs the vectors, packages the crate and publishes it when that
+version is not yet on crates.io; a version already there is never published again, so shipping a
+change means raising the version. The first publication takes a `CARGO_REGISTRY_TOKEN` secret,
+since crates.io attaches a trusted publisher only to a crate that exists; every later one goes
+through trusted publishing. A maintainer can also run the workflow by hand from `master`.

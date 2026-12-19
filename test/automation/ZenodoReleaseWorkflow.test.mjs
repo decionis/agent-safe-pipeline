@@ -9,14 +9,15 @@ const workflow = await readFile(
 );
 
 describe("Zenodo release workflow", () => {
-  it("runs after stable releases and supports an explicit bounded retry", () => {
+  it("runs after stable releases, from the release run, and supports an explicit bounded retry", () => {
     assert.match(workflow, /release:\n\s+types: \[published\]/);
+    assert.match(workflow, /workflow_call:/);
     assert.match(workflow, /workflow_dispatch:/);
     assert.match(workflow, /github\.event\.release\.prerelease == false/);
-    assert.match(workflow, /--attempts 20/);
+    assert.match(workflow, /--attempts 45/);
     assert.match(workflow, /--delay-ms 10000/);
     assert.match(workflow, /--request-timeout-ms 5000/);
-    assert.match(workflow, /timeout-minutes: 10/);
+    assert.match(workflow, /timeout-minutes: 15/);
   });
 
   it("has read-only repository permissions and never publishes or edits metadata", () => {

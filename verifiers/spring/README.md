@@ -138,8 +138,9 @@ compiles against is the container's, in `provided` scope.
 ## Releases
 
 A release is `com.decionis:verifying-provider` on Maven Central, at the version in `pom.xml`, with
-its sources, javadoc and a signature for each. A maintainer publishes it with the
-[Publish the verifiers](../../.github/workflows/verifiers-publish.yml) workflow from `master`:
-`verify` runs the vectors and builds those artifacts unsigned for inspection, and `publish` signs and
-uploads them. A version already on Maven Central is never published again, so a release raises the
-version first. `mvn -B -Pcentral-release -Dgpg.skip verify` builds the same artifacts locally.
+its sources, javadoc and a signature for each. Every AgentSafe release runs the
+[Publish the verifiers](../../.github/workflows/verifiers-publish.yml) workflow, which runs the
+vectors and signs and uploads the artifacts when the version in `pom.xml` is not yet on Maven
+Central; a version already there is never published again, so shipping a change means raising
+the version. A maintainer can also run the workflow by hand from `master`: `verify` builds the
+artifacts unsigned for inspection, and `publish` signs and uploads them. `mvn -B -Pcentral-release -Dgpg.skip verify` builds the same artifacts locally.

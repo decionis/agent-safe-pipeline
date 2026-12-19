@@ -165,3 +165,17 @@ go test ./...
 runs every vector in [`conformance/provider`](../../conformance/provider/README.md), request and
 receipt, through the package and the handler, and the package's own cases for what the vectors
 cannot express.
+
+## Releases
+
+The module is versioned in [`VERSION`](./VERSION). The AgentSafe release that first ships a
+version signs and pushes the module tag `verifiers/envoy/v<version>`, so
+
+```bash
+go get github.com/decionis/agent-safe-pipeline/verifiers/envoy@v0.1.0
+```
+
+pins the verifier package, and `go install
+github.com/decionis/agent-safe-pipeline/verifiers/envoy/cmd/extauthz@v0.1.0` builds the server.
+Shipping a change means raising the version; [release tag signing](../../docs/release-tag-signing.md)
+says how to verify the tag.

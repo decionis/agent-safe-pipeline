@@ -1,8 +1,18 @@
 name: Verify Zenodo release
 
+# A release published by hand starts this through the `release: published`
+# event. A release the deploy workflow publishes fires no workflow, since
+# GitHub starts none for events an Actions token created, so deploy.yml calls
+# this one itself once the release exists.
 on:
   release:
     types: [published]
+  workflow_call:
+    inputs:
+      version:
+        description: Released semantic version to verify (without the v prefix)
+        required: true
+        type: string
   workflow_dispatch:
     inputs:
       version:
@@ -19,9 +29,9 @@ concurrency:
 
 jobs:
   verify:
-    if: github.event_name == 'workflow_dispatch' || github.event.release.prerelease == false
+    if: github.event_name != 'release' || github.event.release.prerelease == false
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 15
     steps:
       - name: Harden runner
         uses: step-security/harden-runner@05e31511f85b41b11d1cf0ef85d0992719546e2c # v2.21.0
@@ -56,7 +66,7 @@ jobs:
           release_version="${RELEASE_VERSION#v}"
           node scripts/VerifyZenodoRelease.mjs \
             --version "$release_version" \
-            --attempts 20 \
+            --attempts 45 \
             --delay-ms 10000 \
             --request-timeout-ms 5000 \
             --output zenodo-release-evidence.json
