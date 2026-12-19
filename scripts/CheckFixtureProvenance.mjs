@@ -113,6 +113,11 @@ const identifierUris = new Set([
   "https://decionis.com/a2a/extensions/delegation/v1",
   // The specification the published delegation vectors belong to.
   "https://docs.decionis.com/delegation-spec",
+  // XML's own two namespaces (Namespaces in XML 1.0 §3) and SOAP 1.1's envelope namespace: names
+  // an XML document compares as strings, which the XML projection vectors must carry exactly.
+  "http://www.w3.org/XML/1998/namespace",
+  "http://www.w3.org/2000/xmlns/",
+  "http://schemas.xmlsoap.org/soap/envelope/",
 ]);
 const failures = [];
 
@@ -138,7 +143,7 @@ for (const path of fixtureFiles) {
   if (path.startsWith("examples/") && /20\d\d-\d\d-\d\dT/.test(text)) {
     failures.push(`${path}: executable demos must derive timestamps at read time`);
   }
-  for (const match of text.matchAll(/https?:\/\/[^"'\s]+/g)) {
+  for (const match of text.matchAll(/https?:\/\/[^"'\s\\<>]+/g)) {
     if (identifierUris.has(match[0])) continue;
     const hostname = new URL(match[0]).hostname;
     if (

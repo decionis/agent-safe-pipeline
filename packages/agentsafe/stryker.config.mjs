@@ -129,6 +129,8 @@ export default {
     "src/adapters/cards/CardPurchase.ts",
     "src/adapters/cards/CardAuthorizationMatcher.ts",
     "src/gateway/UpstreamProof.ts",
+    "src/xml/XmlReader.ts",
+    "src/xml/XmlProjection.ts",
     "src/gateway/TargetReader.ts",
     "src/gateway/TargetEffect.ts",
     "src/gateway/GatewayManifest.ts",

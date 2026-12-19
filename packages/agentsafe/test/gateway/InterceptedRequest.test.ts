@@ -210,3 +210,93 @@ describe("request normalization", () => {
     );
   });
 });
+
+describe("an XML body on a route that reads XML", () => {
+  const soap =
+    '<s:Envelope xmlns:s="urn:synthetic:soap"><s:Body><m:Allocate xmlns:m="urn:synthetic:mro">' +
+    "<m:part>TRB-9042</m:part><m:qty>4</m:qty></m:Allocate></s:Body></s:Envelope>";
+  const xmlRequest = (body: string, type = "text/xml; charset=utf-8") =>
+    request({ headers: { "content-type": type }, body: Buffer.from(body, "utf8") });
+  const plain = { maxEmbeddedBodyBytes: 4096, principalHeader: null };
+  const xmlOptions = {
+    ...plain,
+    xmlNamespaces: { soap: "urn:synthetic:soap", mro: "urn:synthetic:mro" },
+  };
+
+  it("embeds the projection and says the body was XML, binding the raw bytes as always", () => {
+    const held = xmlRequest(soap);
+    const normalized = normalizeRequest(held, "parts.allocate", xmlOptions);
+    expect(normalized.proposal.parameters).toEqual({
+      method: "POST",
+      path: "/payments",
+      query: {},
+      body: {
+        "soap:Envelope": {
+          "soap:Body": { "mro:Allocate": { "mro:part": "TRB-9042", "mro:qty": "4" } },
+        },
+      },
+    });
+    expect(normalized.context).toEqual({
+      request_sha256: requestDigest(held),
+      body_sha256: bodyDigest(held.body),
+      body_bytes: held.body.length,
+      content_type: "text/xml; charset=utf-8",
+      body_embedded: true,
+      body_format: "xml",
+    });
+  });
+
+  it("names why a body could not be read, and embeds nothing", () => {
+    const held = xmlRequest('<!DOCTYPE a [<!ENTITY x "y">]><a>&x;</a>');
+    const normalized = normalizeRequest(held, "parts.allocate", xmlOptions);
+    expect(normalized.proposal.parameters).not.toHaveProperty("body");
+    expect(normalized.context).toMatchObject({
+      body_embedded: false,
+      body_refusal: "XML_DOCTYPE_REFUSED",
+    });
+    expect(normalized.context).not.toHaveProperty("body_format");
+  });
+
+  it("leaves XML bound by digest only on a route that does not read it, or past the embedding limit", () => {
+    for (const normalized of [
+      normalizeRequest(xmlRequest(soap), "parts.allocate", plain),
+      normalizeRequest(xmlRequest(soap), "parts.allocate", {
+        ...xmlOptions,
+        maxEmbeddedBodyBytes: 16,
+      }),
+      normalizeRequest(xmlRequest(soap, "text/plain"), "parts.allocate", xmlOptions),
+      normalizeRequest(xmlRequest(""), "parts.allocate", xmlOptions),
+    ]) {
+      expect(normalized.proposal.parameters).not.toHaveProperty("body");
+      expect(normalized.context).not.toHaveProperty("body_format");
+      expect(normalized.context).not.toHaveProperty("body_refusal");
+      expect(normalized.context.body_embedded).toBe(false);
+    }
+  });
+
+  it("reads a JSON body on an XML route exactly as before, with nothing about XML added", () => {
+    const json = normalizeRequest(request(), "payment.create", { ...xmlOptions });
+    expect(json.proposal.parameters).toMatchObject({ body: { amount: 5, to: "acct-1" } });
+    expect(Object.keys(json.context).sort()).toEqual([
+      "body_bytes",
+      "body_embedded",
+      "body_sha256",
+      "content_type",
+      "request_sha256",
+    ]);
+  });
+
+  it("hashes into the canonical intent like any JSON body", () => {
+    const normalized = normalizeRequest(xmlRequest(soap), "parts.allocate", xmlOptions);
+    const capture = new IntentCapture();
+    expect(() =>
+      capture.capture(normalized.proposal, {
+        tenantId: "00000000-0000-4000-8000-000000000001",
+        actor: { id: "synthetic-gateway", type: "GATEWAY" },
+        downstreamTarget: { system: "synthetic-mro", operation: "parts.allocate" },
+        idempotencyKey: "synthetic-allocation-1",
+        context: normalized.context,
+      }),
+    ).not.toThrow();
+  });
+});

@@ -5,6 +5,17 @@ Each entry names what an adopter can rely on and what they must do, if anything.
 
 ## Unreleased
 
+### Runtime: a route can show policy the fields of an XML or SOAP body
+
+A route with `xml:` embeds an XML body for policy as its `agent-safe.xml-projection/1` projection
+(`spec/xml/v1`, 56 vectors in `conformance/xml/v1/projection.json`): keys under namespace prefixes
+the operator names, never the sender's; text kept as text. The intent's context says
+`body_format: "xml"`, or `body_refusal` with a code when the body could not be read. Document type
+declarations, entities other than the five predefined ones and processing instructions are
+refused by name, so no entity ever expands. The forwarded request is still the held bytes. A route
+without `xml:` is unchanged, so no existing intent changes shape or hash; `xml` on a route that
+releases money is refused. See `docs/gateway/xml.md` and ADR 0014. Nothing to do.
+
 ### Verifying Provider Profile 0.6: step 7a checks `dlg_id` when the attestation carries it
 
 Revision -02 of draft-jejelowo-oauth-delegated-grant-chains adds `dlg_id`, a top-level claim

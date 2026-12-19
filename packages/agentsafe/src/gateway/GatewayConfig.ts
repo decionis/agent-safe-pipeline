@@ -24,6 +24,7 @@ import { EdgeConfigLoader, type EdgeConfig } from "../config/EdgeConfigLoader.js
 import type { SecretName } from "../secrets/SecretStore.js";
 import { HOSTED_DEFAULT_RATE_LIMIT, type RateLimit } from "./RateLimit.js";
 import { PolicyIdSchema, PolicyVersionSchema } from "./PolicySelector.js";
+import { namespaceNamesProblem } from "../xml/XmlProjection.js";
 
 export type GatewayMode = "SHADOW" | "ENFORCEMENT";
 export type FailurePolicy = "FAIL_CLOSED" | "FAIL_OPEN";
@@ -218,6 +219,13 @@ export interface RouteConfig {
    * `FAIL_OPEN` on one.
    */
   readonly failurePolicy?: FailurePolicy;
+  /**
+   * The route reads XML bodies (docs/gateway/xml.md): an XML body is
+   * embedded for policy as its `agent-safe.xml-projection/1` projection, with
+   * these prefixes, the operator's, naming the namespaces policy may see.
+   * Absent, an XML body is bound by digest only, as before.
+   */
+  readonly xml?: { readonly namespaces: Readonly<Record<string, string>> };
 }
 
 /**
@@ -513,6 +521,14 @@ const RouteSchema = z.strictObject({
   policyVersion: z.string().trim().pipe(PolicyVersionSchema).optional(),
   exposure: RouteExposureSchema.optional(),
   failurePolicy: lowerEnum(["failclosed", "failopen"]).optional(),
+  xml: z
+    .strictObject({
+      namespaces: z
+        .record(z.string().trim().min(1).max(64), z.string().trim().min(1).max(500))
+        .refine((names) => Object.keys(names).length <= 32, "at most 32 namespaces")
+        .optional(),
+    })
+    .optional(),
 });
 
 const AuthoritySchema = z.strictObject({
@@ -1282,6 +1298,24 @@ export class GatewayConfigLoader {
           "a route that releases money (exposure) always fails closed",
         );
       }
+      const namespaces = route.xml?.namespaces ?? {};
+      const namespaceProblem = namespaceNamesProblem(namespaces);
+      if (route.xml !== undefined && namespaceProblem !== null) {
+        throw new GatewayConfigError(
+          "CONFIG_INVALID",
+          `interception.routes[${index}].xml.namespaces`,
+          namespaceProblem,
+        );
+      }
+      // The exposure reader takes amounts from JSON bodies only; a route that
+      // releases money and is written in XML would be refused on every call.
+      if (route.xml !== undefined && route.exposure !== undefined) {
+        throw new GatewayConfigError(
+          "CONFIG_INVALID",
+          `interception.routes[${index}].xml`,
+          "a route that releases money (exposure) reads JSON bodies only",
+        );
+      }
       return {
         path: route.path,
         action: route.action,
@@ -1290,6 +1324,7 @@ export class GatewayConfigLoader {
         ...(route.policyVersion === undefined ? {} : { policyVersion: route.policyVersion }),
         ...(route.exposure === undefined ? {} : { exposure: exposureDeclaration(route.exposure) }),
         ...(routeFailure === undefined ? {} : { failurePolicy: routeFailure }),
+        ...(route.xml === undefined ? {} : { xml: { namespaces } }),
       };
     });
     sources["interception.routes"] = file?.interception?.routes === undefined ? "default" : "file";

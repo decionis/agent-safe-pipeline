@@ -1,5 +1,6 @@
 import { createHash, createHmac } from "node:crypto";
 import type { AgentProposal, JsonObject, JsonValue } from "@decionis/agent-safe-pipeline";
+import { isXmlContentType, projectXml } from "../xml/XmlProjection.js";
 import type { ConsequentialMethod } from "./GatewayConfig.js";
 
 /** One request as the listener hands it over: read in full, bounded, and not yet interpreted. */
@@ -43,6 +44,10 @@ export interface HttpActionContext extends JsonObject {
   readonly body_bytes: number;
   readonly content_type: string | null;
   readonly body_embedded: boolean;
+  /** `xml` when the embedded body is an XML body's projection (`agent-safe.xml-projection/1`). */
+  readonly body_format?: "xml";
+  /** Why a route that reads XML could not project this body; the body is then not embedded. */
+  readonly body_refusal?: string;
 }
 
 export interface NormalizedAction {
@@ -159,7 +164,8 @@ function header(
  * Turns an intercepted request into the agent's part of an intent. The
  * proposal is method, path, query and, when the body is JSON within the
  * embedding limit, the body itself, so policy can see the fields it decides
- * on. The context binds the raw bytes by digest whether or not they were
+ * on. On a route that reads XML, an XML body within the limit is embedded as
+ * its projection, or the context names why it could not be. The context binds the raw bytes by digest whether or not they were
  * embedded, which is what the forwarding handler checks before dispatch.
  * Raw request headers never reach the authority. Their digest binds their
  * meaning along with the exact query and bytes for the final dispatch check.
@@ -175,6 +181,12 @@ export function normalizeRequest(
     readonly principalHeader: string | null;
     readonly policyId?: string;
     readonly policyVersion?: string;
+    /**
+     * Set when the matched route reads XML bodies: the operator's prefixes
+     * for the namespaces it names. Absent, an XML body is bound by digest
+     * only, as every non-JSON body is.
+     */
+    readonly xmlNamespaces?: Readonly<Record<string, string>>;
   },
 ): NormalizedAction {
   const method = request.method.toUpperCase() as ConsequentialMethod;
@@ -184,14 +196,22 @@ export function normalizeRequest(
   const embeddable =
     request.body.length > 0 &&
     request.body.length <= options.maxEmbeddedBodyBytes &&
-    contentType !== null &&
-    JSON_TYPES.test(contentType);
+    contentType !== null;
   let body: JsonValue | undefined;
-  if (embeddable) {
+  let xml: { readonly body_format: "xml" } | { readonly body_refusal: string } | null = null;
+  if (embeddable && JSON_TYPES.test(contentType)) {
     try {
       body = JSON.parse(request.body.toString("utf8")) as JsonValue;
     } catch {
       body = undefined;
+    }
+  } else if (embeddable && options.xmlNamespaces !== undefined && isXmlContentType(contentType)) {
+    const projection = projectXml(request.body, contentType, options.xmlNamespaces);
+    if (projection.ok) {
+      body = projection.body;
+      xml = { body_format: "xml" };
+    } else {
+      xml = { body_refusal: projection.code };
     }
   }
   const parameters: HttpActionParameters = {
@@ -210,6 +230,7 @@ export function normalizeRequest(
       body_bytes: request.body.length,
       content_type: contentType,
       body_embedded: body !== undefined,
+      ...xml,
     },
     idempotencyKey: header(request.headers, "idempotency-key", MAX_IDEMPOTENCY_KEY_LENGTH),
     correlationId:

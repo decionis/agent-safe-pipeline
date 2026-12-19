@@ -156,6 +156,7 @@ Reference pages:
 
 - [HTTP interception](./docs/gateway/http-interception.md): what is bound and forwarded, and what each outcome finalizes as.
 - [Failure policy](./docs/gateway/failure-policy.md): what happens when the authority cannot be reached. A route that releases money always fails closed.
+- [XML bodies](./docs/gateway/xml.md): a route can show policy the fields of a SOAP or XML request, so a service that predates JSON is governed without changing it.
 - [Edge authority](./docs/gateway/edge-authority.md): deciding inside your own deployment.
 - [Configuration](./docs/gateway/configuration.md): one schema for every distribution. A route's `policyId` or `policyVersion` [selects a published policy](./docs/gateway/routes.md#selecting-a-policy); selectors come from operator configuration, never the caller's body.
 - [Transparent interception](./docs/gateway/transparent-interception.md): `agentsafe intercept` redirects a pod's or container's outbound 80 and 443 into AgentSafe without reconfiguring the workload.
@@ -361,6 +362,7 @@ Apache-2.0) reproduces the canonical bytes and hash of every vector; Decionis fo
 
 - [Agent-Safe Intent v1](./spec/intent/v1/README.md) (`agent-safe.intent/1`): the binding, its canonical form and hash, a generated JSON Schema, and [framework coverage](./spec/intent/v1/frameworks.md) for OpenAI, the Vercel AI SDK and LangChain.
 - [The Compromised Principal Test v1](./spec/compromised-principal/v1/README.md) (`compromised-principal-test/1`): a valid principal with a valid credential to a permitted API proposes what nobody authorized; eight cases any boundary can run, read at the target, and what a result must state. Vendor-neutral; AgentSafe is one implementation that passes it.
+- [XML projection v1](./spec/xml/v1/README.md) (`agent-safe.xml-projection/1`): how an XML or SOAP request body becomes the JSON value policy reads, under namespace prefixes the operator names, with what is refused by name; vectors in [`conformance/xml/v1/`](./conformance/xml/v1/projection.json).
 - [Decision Dossier v1](./spec/dossier/v1): the signed dossier format, written so anyone can build their own checker, with vectors in [`conformance/dossier/`](./conformance/dossier/).
 - Jejelowo, Festus. "The Execution Verifiability Gap: Why Model Governance Cannot Authorize Consequential Actions." Decionis Research, version 1.0, 21 August 2026. [Article](https://decionis.com/research/execution-verifiability-gap) · [PDF](https://decionis.com/research/execution-verifiability-gap-v1.0.pdf).
 

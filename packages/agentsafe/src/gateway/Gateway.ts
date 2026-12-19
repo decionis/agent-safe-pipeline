@@ -2420,6 +2420,7 @@ export class Gateway {
       principalHeader: this.config.interception.principalHeader,
       ...(route?.policyId === undefined ? {} : { policyId: route.policyId }),
       ...(route?.policyVersion === undefined ? {} : { policyVersion: route.policyVersion }),
+      ...(route?.xml === undefined ? {} : { xmlNamespaces: route.xml.namespaces }),
     });
     const trusted: TrustedIntentContext = {
       tenantId: this.config.authority.tenantId,
