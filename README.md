@@ -450,8 +450,13 @@ contracts.
 
 [`CONTRIBUTING.md`](./CONTRIBUTING.md) is how a change lands: `pnpm verify` before a pull request,
 the coding, security and discovery rules, and signed-off commits. Questions go to
-[Discussions](https://github.com/decionis/agent-safe-pipeline/discussions) and bug reports to
-[issues](https://github.com/decionis/agent-safe-pipeline/issues). Report suspected
+[Discussions Q&A](https://github.com/decionis/agent-safe-pipeline/discussions/categories/q-a),
+proposals to [Ideas](https://github.com/decionis/agent-safe-pipeline/discussions/categories/ideas),
+what you built to
+[Show and tell](https://github.com/decionis/agent-safe-pipeline/discussions/categories/show-and-tell),
+and bug reports to [issues](https://github.com/decionis/agent-safe-pipeline/issues). From 1.0.0,
+what a release may change is the
+[compatibility promise](./COMPATIBILITY.md#the-10-compatibility-promise). Report suspected
 vulnerabilities through [GitHub's private advisory form](https://github.com/decionis/agent-safe-pipeline/security/advisories/new),
 not a public issue. [docs/reference/telemetry.md](./docs/reference/telemetry.md) says exactly what
 the runtime records and what it never sends.

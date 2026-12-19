@@ -6,14 +6,21 @@ Decionis hosted service.
 
 ## Supported release lines
 
-| Release line                   | Status          | Support                                                                  |
-| ------------------------------ | --------------- | ------------------------------------------------------------------------ |
-| Latest published `0.x` release | Supported       | Security fixes and corrections for trust-boundary defects                |
-| Older `0.x` releases           | End of life     | No routine fixes; upgrade to the latest release                          |
-| Prereleases such as `-rc.N`    | Evaluation only | May be replaced without a backport; not supported for production use     |
-| Unreleased `master`            | Development     | Receives changes through reviewed pull requests; not a supported release |
+| Release line                    | Status          | Support                                                                  |
+| ------------------------------- | --------------- | ------------------------------------------------------------------------ |
+| Latest `1.x` minor release      | Supported       | Security fixes, trust-boundary corrections and bug fixes                 |
+| Last `1.x` minor, after `2.0.0` | Security only   | Security fixes for six months after `2.0.0` is published                 |
+| Older `1.x` minor releases      | End of life     | No routine fixes; upgrade within `1.x`, which the promise keeps safe     |
+| Latest published `0.x` release  | Until `1.0.0`   | Security fixes and corrections for trust-boundary defects                |
+| Prereleases such as `-rc.N`     | Evaluation only | May be replaced without a backport; not supported for production use     |
+| Unreleased `master`             | Development     | Receives changes through reviewed pull requests; not a supported release |
 
-Until `1.0.0`, only the latest published `0.x` release is supported. A security fix normally ships
+From `1.0.0`, what a `1.x` release may and may not change is the
+[1.0 compatibility promise](./COMPATIBILITY.md#the-10-compatibility-promise), so upgrading within
+`1.x` is the supported path and only the latest minor release receives fixes. When `2.0.0` is
+published, the last `1.x` minor release receives security fixes for six months.
+
+Until `1.0.0`, only the latest published `0.x` release is supported, and it becomes end of life when `1.0.0` is published. A security fix normally ships
 as a new patch release on that line. If a vulnerability cannot be fixed without changing the
 documented trust boundary or public API, maintainers publish migration guidance and choose the
 smallest responsible semantic-version increment. Older versions become end of life when the

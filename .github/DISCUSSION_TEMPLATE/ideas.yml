@@ -1,0 +1,30 @@
+title: "[Idea] "
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Propose something AgentSafe should do. The most useful ideas start from a real action an agent takes and what went wrong or could not be governed. [ROADMAP.md](https://github.com/decionis/agent-safe-pipeline/blob/master/ROADMAP.md) lists what is planned, and [OPEN-CORE.md](https://github.com/decionis/agent-safe-pipeline/blob/master/OPEN-CORE.md) says what belongs in this open-source runtime and what belongs in Decionis.
+  - type: textarea
+    id: problem
+    attributes:
+      label: The problem
+      description: The agent, the action, and what you cannot do or prove today.
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: What you would like AgentSafe to do
+    validations:
+      required: true
+  - type: textarea
+    id: alternatives
+    attributes:
+      label: What you do today instead
+      description: A workaround, another tool, or nothing.
+  - type: checkboxes
+    id: contribute
+    attributes:
+      label: Contributing
+      options:
+        - label: I would like to help build this.

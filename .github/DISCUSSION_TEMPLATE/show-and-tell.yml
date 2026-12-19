@@ -1,0 +1,40 @@
+title: "[Show and tell] "
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Show what you put AgentSafe in front of: an agent, a service, a legacy system, a pipeline. A short write-up, a repository or a terminal recording all help the next person who has the same problem.
+  - type: textarea
+    id: what
+    attributes:
+      label: What you built
+      description: The agent, what it acts on, and which actions AgentSafe governs.
+    validations:
+      required: true
+  - type: input
+    id: link
+    attributes:
+      label: A link, if it is public
+      description: A repository, a post or a recording.
+  - type: dropdown
+    id: surface
+    attributes:
+      label: How it is wired
+      multiple: true
+      options:
+        - "agentsafe proxy (HTTP gateway)"
+        - "agentsafe mcp (MCP gateway)"
+        - "The library, @decionis/agent-safe-pipeline"
+        - "A framework adapter (OpenAI, Vercel AI SDK, LangChain)"
+        - "Govern (CI)"
+  - type: textarea
+    id: learned
+    attributes:
+      label: What you learned
+      description: What was harder than it should have been, or what surprised you.
+  - type: checkboxes
+    id: listing
+    attributes:
+      label: Listing
+      options:
+        - label: The maintainers may link to this from the README or the docs.

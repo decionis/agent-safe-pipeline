@@ -53,3 +53,62 @@ runners too ([govern/README.md](./govern/README.md)).
   framework's own tool-call record carries it (native) or the adapter adds it
   ([frameworks.md](./spec/intent/v1/frameworks.md)). None of the frameworks needs to change for a
   producer built on it to conform.
+
+## The 1.0 compatibility promise
+
+This promise takes effect when `@decionis/agent-safe-pipeline` 1.0.0 and `@decionis/agentsafe`
+1.0.0 are published, and holds for every `1.x` release of both. Until then the `0.x` terms in
+[MAINTENANCE.md](./MAINTENANCE.md) apply. Both packages follow [Semantic Versioning
+2.0.0](https://semver.org/spec/v2.0.0.html): within a major version, a minor release adds and a
+patch release fixes, and neither breaks what is listed below.
+
+### What it covers
+
+- **The library's exports.** Every name exported from `@decionis/agent-safe-pipeline` and its
+  `./vercel`, `./openai` and `./langchain` entry points, with the types of their parameters and
+  results. `./testing` is covered for its names and signatures; what its local doubles answer
+  follows the hosted service and can change in a minor release, with a CHANGELOG entry.
+- **The command line.** Every `agentsafe` command and option in the
+  [CLI reference](./docs/reference/cli.md), and its exit codes: `0`, `1` and `2` keep their
+  meaning.
+- **Configuration.** An `agentsafe.yaml` that declares `version: 1` and starts on a `1.x` release
+  starts on every later `1.x` release and means the same thing
+  ([configuration reference](./docs/reference/config.md)). So does every environment variable in
+  the [environment reference](./docs/reference/environment.md).
+- **The gateway's HTTP surface.** The `AgentSafe-*` response headers, the status code each state
+  answers with, and the `/_agentsafe/v1/` endpoints
+  ([HTTP interception](./docs/gateway/http-interception.md)).
+- **Machine-readable output.** The JSON lines the gateway and `--json` commands print, the metric
+  families in the [telemetry reference](./docs/reference/telemetry.md), and their labels. A field
+  or a label value can be added; none is removed or changes meaning.
+- **Versioned contracts.** Every `agent-safe.<name>/<N>` identifier and every specification under
+  [`spec/`](./spec). Within `/N` a change can only add an optional field that leaves every existing
+  document valid and, where the contract is hashed, its bytes and hash unchanged; anything else is
+  `/N+1`, published alongside `/N`. A `1.x` release keeps reading every contract version a
+  previous `1.x` release wrote.
+- **The verdicts.** `ALLOW`, `ESCALATE` and `BLOCK` are never renamed, and a request that is not
+  allowed is never executed.
+
+### What it does not cover
+
+- Text written for people: terminal output without `--json`, log and error message wording, and
+  documentation prose.
+- Anything not exported: imports from inside `dist/`, internal modules, and the order of fields in
+  JSON output.
+- A feature its documentation marks as a preview, until a release makes it stable.
+- The hosted Decionis service. Its API is the Decionis OpenAPI contract, and AgentSafe adapts to it
+  ([OPEN-CORE.md](./OPEN-CORE.md)).
+- Govern, which versions on its own line (`v2`).
+- Performance figures, which are measured and published, not promised.
+
+### How something changes
+
+- **Deprecation before removal.** A covered surface is deprecated in a minor release: the
+  CHANGELOG says what replaces it, and the runtime warns when it is used, where a warning can be
+  shown. It is removed only in the next major release, at least six months after the deprecation.
+- **Runtime floors.** The Node.js and Kubernetes versions a `1.x` release needs are raised only in
+  a major release, or in a minor release when the upstream version reaches its end of life, with a
+  CHANGELOG entry.
+- **Security comes first.** When a trust-boundary defect cannot be fixed without breaking a covered
+  surface, the fix ships anyway, in the smallest responsible release, with a security advisory and
+  migration guidance ([MAINTENANCE.md](./MAINTENANCE.md)).

@@ -1,0 +1,45 @@
+title: "[Question] "
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Ask anything about adopting AgentSafe: whether it fits, how to put it in front of a service or an agent, what a verdict, a state or a term means. The [glossary](https://github.com/decionis/agent-safe-pipeline/blob/master/docs/glossary.md) and the [CLI reference](https://github.com/decionis/agent-safe-pipeline/blob/master/docs/reference/cli.md) may answer it first.
+
+        A suspected vulnerability does not belong here: report it privately through the [advisory form](https://github.com/decionis/agent-safe-pipeline/security/advisories/new).
+  - type: textarea
+    id: goal
+    attributes:
+      label: What are you trying to do?
+      description: The agent or service, the action you want governed, and what you expected AgentSafe to do.
+    validations:
+      required: true
+  - type: textarea
+    id: observed
+    attributes:
+      label: What happened instead, if anything
+      description: The answer the gateway or library gave (status, `AgentSafe-State`, reason codes) or the error. Paste output as text.
+      render: text
+  - type: dropdown
+    id: surface
+    attributes:
+      label: Which part of AgentSafe
+      multiple: true
+      options:
+        - "agentsafe proxy (HTTP gateway)"
+        - "agentsafe mcp (MCP gateway)"
+        - "The library, @decionis/agent-safe-pipeline"
+        - "A framework adapter (OpenAI, Vercel AI SDK, LangChain)"
+        - "Govern (CI)"
+        - "Not sure yet"
+  - type: input
+    id: version
+    attributes:
+      label: Version and distribution
+      description: The output of `agentsafe version`, and whether it is Homebrew, a package, a container image, the Helm chart or npm.
+  - type: checkboxes
+    id: secrets
+    attributes:
+      label: Before you post
+      options:
+        - label: This contains no API keys, grants, tokens or customer data.
+          required: true

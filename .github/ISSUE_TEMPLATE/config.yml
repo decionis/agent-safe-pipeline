@@ -1,5 +1,11 @@
-blank_issues_enabled: true
+blank_issues_enabled: false
 contact_links:
+  - name: Ask a question
+    url: https://github.com/decionis/agent-safe-pipeline/discussions/categories/q-a
+    about: How to adopt AgentSafe, whether it fits, what a verdict or a term means.
+  - name: Propose an idea
+    url: https://github.com/decionis/agent-safe-pipeline/discussions/categories/ideas
+    about: Something AgentSafe should do, starting from the action an agent takes.
   - name: Report a vulnerability privately
     url: https://github.com/decionis/agent-safe-pipeline/security/advisories/new
     about: Do not disclose suspected vulnerabilities in a public issue.

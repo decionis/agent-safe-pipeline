@@ -35,8 +35,12 @@ that history. Ongoing Commerce MCP contributions belong to Commerce.
 
 ## Questions
 
-Ask questions in [GitHub Discussions](https://github.com/decionis/agent-safe-pipeline/discussions):
-how to adopt AgentSafe, whether it fits a workflow, what a term or a verdict means. Open an issue
+Ask questions in [Discussions Q&A](https://github.com/decionis/agent-safe-pipeline/discussions/categories/q-a):
+how to adopt AgentSafe, whether it fits a workflow, what a term or a verdict means. Propose a feature
+in [Ideas](https://github.com/decionis/agent-safe-pipeline/discussions/categories/ideas), and show
+what you built in
+[Show and tell](https://github.com/decionis/agent-safe-pipeline/discussions/categories/show-and-tell);
+each category opens a short form. Open an issue
 for a defect, a reproducible problem or a documentation gap; a question that turns out to be a
 defect moves to an issue. Report a suspected vulnerability privately, as [SECURITY.md](./SECURITY.md)
 describes, never in a discussion or an issue. [SUPPORT.md](./SUPPORT.md) lists where everything else
