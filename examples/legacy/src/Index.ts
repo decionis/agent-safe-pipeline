@@ -214,7 +214,7 @@ function configFile(upstream: string, port: number, keyFile: string): string {
     `  upstream: "${upstream}"`,
     "  upstreamCredential:",
     `    header: ${KEY_HEADER}`,
-    `    file: "${keyFile}"`,
+    `    file: ${JSON.stringify(keyFile)}`,
     "authority:",
     "  mode: enforcement",
     "interception:",
