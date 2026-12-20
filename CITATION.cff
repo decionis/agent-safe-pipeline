@@ -12,7 +12,7 @@ authors:
     affiliation: Decionis, Inc.
     orcid: https://orcid.org/0009-0006-4895-6046
 version: 1.0.0
-date-released: 2026-12-20
+date-released: 2026-12-19
 license: Apache-2.0
 repository-code: https://github.com/decionis/agent-safe-pipeline
 url: https://github.com/decionis/agent-safe-pipeline

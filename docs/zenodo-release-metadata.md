@@ -76,6 +76,13 @@ should use the version DOI and the `publication_date` reported by that Zenodo
 record. They should not infer the publication date from a package tag or local
 clock.
 
+Zenodo stamps `publication_date` with the date in Geneva when the deposit is
+created: UTC+1 in winter and UTC+2 in summer. A release whose deposit lands
+after 23:00 UTC in winter, or after 22:00 UTC in summer, gets the next day's
+date. Set `date-released` in the release pull request for the time it will
+actually merge, and if the check refuses the date, set `CITATION.cff` on master
+to the record's date and rerun the check on master as shown above.
+
 When adapting this contract to another repository, change the repository,
 package, creator list, and concept DOI. A new archive has no concept DOI until
 its first human-approved deposit; add the minted concept DOI to the contract
