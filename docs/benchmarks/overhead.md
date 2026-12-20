@@ -26,15 +26,20 @@ runner; the weekly runs show how much it varies.
 
 ## What it measures
 
-Three paths, each at the same constant request rate on loopback:
+Four paths, each at the same constant request rate on loopback:
 
 | Path        | What happens                                                                                                                                                |
 | ----------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | direct      | the load generator calls the upstream itself: the baseline                                                                                                  |
 | passthrough | a read through the gateway, which no route governs                                                                                                          |
 | governed    | a write through the gateway: the intent captured and hashed, a decision from the local Decionis double, the grant checked, the exact request forwarded once |
+| refused     | a write the same double blocks: the gateway answers `403` with `AgentSafe-Execution: NOT_FORWARDED` and nothing reaches the upstream                        |
 
-The overhead is each gateway path's latency less the direct path's, at the same percentile.
+The overhead is each gateway path's latency less the direct path's, at the same percentile. A
+refused write has nothing to subtract: the direct path measures requests that reach the upstream,
+while a refused write never does. It is therefore reported as the whole time to the `403`, not as
+an added figure: the run summary and the JSON result (`results.refused.p50_ms`) give the refused
+path's own p50.
 
 ## How it measures
 
@@ -45,9 +50,9 @@ The overhead is each gateway path's latency less the direct path's, at the same 
 - **Separate processes.** The upstream and the local Decionis double run in one child process,
   the gateway (the real `agentsafe` binary) in another, and the load generator in a third, so no
   two share an event loop.
-- **Every sample is checked.** A governed write must come back `AgentSafe-Execution: FORWARDED`
-  and a read `PASSTHROUGH`; a request that took any other path fails the run rather than counting
-  as a fast answer.
+- **Every sample is checked.** A governed write must come back `AgentSafe-Execution: FORWARDED`,
+  a read `PASSTHROUGH` and a refused write `NOT_FORWARDED` with status `403`; a request that took
+  any other path fails the run rather than counting as a fast answer.
 - **A warm-up first.** Five seconds on each path before it is measured.
 
 ## What it does not measure

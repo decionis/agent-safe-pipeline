@@ -2,13 +2,15 @@
  * What `agentsafe proxy` adds to a request's latency, measured at a constant
  * rate on loopback.
  *
- * Three paths, each at the same fixed request rate:
+ * Four paths, each at the same fixed request rate:
  *
  *   direct      the load generator calls the upstream itself;
  *   passthrough a read through the gateway, which no route governs;
  *   governed    a write through the gateway: intent capture, a decision from
  *               the local Decionis double (ALLOW, over loopback), the grant
- *               checked, and the exact request forwarded once.
+ *               checked, and the exact request forwarded once;
+ *   refused     a write the same double blocks: the gateway answers before
+ *               anything reaches the upstream.
  *
  * Requests are sent on a fixed schedule whatever the answers do (an open
  * loop), and each latency is measured from the moment the request was due,
@@ -123,6 +125,30 @@ function send(origin, method, path, body) {
   });
 }
 
+/** How many refused writes reached the upstream, as the upstream counted them. */
+function refundArrivals(origin) {
+  return new Promise((resolve, reject) => {
+    const outgoing = request(`${origin}/__stats`, { method: "GET" }, (incoming) => {
+      let body = "";
+      incoming.setEncoding("utf8");
+      incoming.on("data", (chunk) => (body += chunk));
+      incoming.on("end", () => {
+        if (incoming.statusCode !== 200) {
+          reject(new Error(`the upstream stats answered ${String(incoming.statusCode)}`));
+          return;
+        }
+        try {
+          resolve(JSON.parse(body).refund_arrivals);
+        } catch (cause) {
+          reject(new Error("the upstream stats are not JSON", { cause }));
+        }
+      });
+    });
+    outgoing.on("error", reject);
+    outgoing.end();
+  });
+}
+
 /** Sends at `rate` per second for `duration` seconds; latencies in ms from each request's due time. */
 async function run({ origin, method, path, body, expected, execution }, duration) {
   const total = Math.round(rate * duration);
@@ -189,6 +215,9 @@ writeFileSync(
     "    - path: /orders",
     "      action: order.create",
     "      methods: [POST]",
+    "    - path: /refunds",
+    "      action: refund.create",
+    "      methods: [POST]",
     "",
   ].join("\n"),
 );
@@ -207,6 +236,7 @@ const gateway = await child(
 );
 const proxy = `http://127.0.0.1:${String(port)}`;
 const order = '{"order_id":"synthetic-order-1","amount_minor":4200,"currency":"usd"}';
+const refund = '{"refund_id":"synthetic-refund-1","amount_minor":4200,"currency":"usd"}';
 const paths = [
   {
     name: "direct",
@@ -235,6 +265,15 @@ const paths = [
     expected: 201,
     execution: "FORWARDED",
   },
+  {
+    name: "refused",
+    origin: proxy,
+    method: "POST",
+    path: "/refunds",
+    body: refund,
+    expected: 403,
+    execution: "NOT_FORWARDED",
+  },
 ];
 
 const results = {};
@@ -253,6 +292,9 @@ try {
     };
     process.stderr.write(`${path.name.padEnd(12)} ${JSON.stringify(results[path.name])}\n`);
   }
+  const arrivals = await refundArrivals(upstream);
+  if (arrivals !== 0)
+    throw new Error(`the refused write reached the upstream ${String(arrivals)} time(s)`);
 } finally {
   agent.destroy();
   await stop(gateway.process);
@@ -264,12 +306,15 @@ const added = (name) => Math.round((results[name].p50_ms - results.direct.p50_ms
 const report = {
   benchmark: "agentsafe-proxy-overhead/1",
   method:
-    "open loop at a constant rate on loopback; latency from each request's due time; the upstream and the local Decionis double in a separate process; ALLOW for every governed write",
+    "open loop at a constant rate on loopback; latency from each request's due time; the upstream and the local Decionis double in a separate process; ALLOW for the governed write, BLOCK for the refused one",
   rate_per_second: rate,
   seconds,
   warmup_seconds: warmup,
   results,
-  added_p50_ms: { passthrough: added("passthrough"), governed: added("governed") },
+  added_p50_ms: {
+    passthrough: added("passthrough"),
+    governed: added("governed"),
+  },
   environment: {
     agentsafe: JSON.parse(readFileSync(join(root, "packages", "agentsafe", "package.json"), "utf8"))
       .version,
@@ -305,7 +350,7 @@ if (process.env.GITHUB_STEP_SUMMARY !== undefined) {
       "| ---- | -------: | -----: | -----: | -----: | -----: |",
       ...rows,
       "",
-      `Added at p50: ${String(report.added_p50_ms.passthrough)} ms passing through, ${String(report.added_p50_ms.governed)} ms governed. ${report.environment.cpu}, ${String(report.environment.cpus)} CPUs, Node ${report.environment.node}, commit ${report.environment.commit}.`,
+      `Added at p50: ${String(report.added_p50_ms.passthrough)} ms passing through, ${String(report.added_p50_ms.governed)} ms governed; a refused write answered in ${String(results.refused.p50_ms)} ms. ${report.environment.cpu}, ${String(report.environment.cpus)} CPUs, Node ${report.environment.node}, commit ${report.environment.commit}.`,
       "",
     ].join("\n"),
   );
