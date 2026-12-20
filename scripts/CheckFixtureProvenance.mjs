@@ -113,11 +113,13 @@ const identifierUris = new Set([
   "https://decionis.com/a2a/extensions/delegation/v1",
   // The specification the published delegation vectors belong to.
   "https://docs.decionis.com/delegation-spec",
-  // XML's own two namespaces (Namespaces in XML 1.0 §3) and SOAP 1.1's envelope namespace: names
-  // an XML document compares as strings, which the XML projection vectors must carry exactly.
+  // XML's own two namespaces (Namespaces in XML 1.0 §3) and the SOAP 1.1 and 1.2 envelope
+  // namespaces: names an XML document compares as strings, which the XML projection vectors must
+  // carry exactly.
   "http://www.w3.org/XML/1998/namespace",
   "http://www.w3.org/2000/xmlns/",
   "http://schemas.xmlsoap.org/soap/envelope/",
+  "http://www.w3.org/2003/05/soap-envelope",
 ]);
 const failures = [];
 

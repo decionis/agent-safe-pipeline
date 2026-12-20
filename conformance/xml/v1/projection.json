@@ -218,6 +218,25 @@
       }
     },
     {
+      "id": "soap12-envelope",
+      "content_type": "application/soap+xml; charset=utf-8",
+      "namespaces": {
+        "soap": "http://www.w3.org/2003/05/soap-envelope",
+        "mro": "urn:synthetic:mro"
+      },
+      "xml": "<s:Envelope xmlns:s=\"http://www.w3.org/2003/05/soap-envelope\"><s:Body><m:Allocate xmlns:m=\"urn:synthetic:mro\"><m:qty>4</m:qty></m:Allocate></s:Body></s:Envelope>",
+      "body": {
+        "soap:Envelope": {
+          "soap:Body": {
+            "mro:Allocate": {
+              "mro:qty": "4"
+            }
+          }
+        }
+      },
+      "note": "projects like soap-named-namespaces; the sender's prefix is deliberately not the route's name"
+    },
+    {
       "id": "xml-lang",
       "content_type": "application/xml",
       "namespaces": {},
