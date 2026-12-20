@@ -12,6 +12,11 @@ on:
 permissions:
   contents: read
 
+# A new commit on a pull request replaces its older run; master's runs never cancel.
+concurrency:
+  group: agent-safe-supply-chain-${{ github.event_name == 'pull_request' && github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 jobs:
   dependency-review:
     if: github.event_name == 'pull_request'
