@@ -1,13 +1,12 @@
 import { createHash } from "node:crypto";
 import { readFile, readdir } from "node:fs/promises";
-import { spawnSync } from "node:child_process";
+import { spawnPnpm } from "./PnpmSpawn.mjs";
 
 const APACHE_2_CANONICAL_SHA256 =
   "cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30";
 const REPOSITORY_NOTICE_SHA256 = "a30e1a182522a04ad586c296730a588f310ab5f0f5ba914bc148f3486cd015e6";
-const pnpm = process.platform === "win32" ? "pnpm.cmd" : "pnpm";
 const policy = JSON.parse(await readFile("license-policy.json", "utf8"));
-const inventory = spawnSync(pnpm, ["licenses", "list", "--json"], {
+const inventory = spawnPnpm(["licenses", "list", "--json"], {
   encoding: "utf8",
   env: { ...process.env, FORCE_COLOR: "0", NO_COLOR: "1" },
   maxBuffer: 16 * 1024 * 1024,
