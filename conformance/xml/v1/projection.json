@@ -507,6 +507,20 @@
       "refusal": "XML_MALFORMED"
     },
     {
+      "id": "less-than-in-attribute-value",
+      "content_type": "application/xml",
+      "namespaces": {},
+      "xml": "<a x=\"<\"/>",
+      "refusal": "XML_MALFORMED"
+    },
+    {
+      "id": "unterminated-comment",
+      "content_type": "application/xml",
+      "namespaces": {},
+      "xml": "<a><!-- never closes</a>",
+      "refusal": "XML_MALFORMED"
+    },
+    {
       "id": "too-deep",
       "content_type": "application/xml",
       "namespaces": {},

@@ -3,6 +3,10 @@
 Releases of `@decionis/agent-safe-pipeline` (the library) and `@decionis/agentsafe` (the runtime).
 Each entry names what an adopter can rely on and what they must do, if anything.
 
+## Unreleased
+
+- `spec/xml/v1`: add two refusal cases for a raw `<` in an attribute value and an unterminated comment, both `XML_MALFORMED`.
+
 ## Library 1.0.0, runtime 1.0.0 — 2026-12-19
 
 The first stable release. From here every `1.x` release of both packages keeps the
