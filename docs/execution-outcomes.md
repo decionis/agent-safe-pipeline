@@ -475,6 +475,8 @@ credentials.
 
 ## Recovery
 
+Set the [retention and incident-response window](./recovery-retention.md) before relying on provider lookups.
+
 An unknown result includes an immutable `agent-safe.recovery/1` reference containing only the bound
 intent, decision, dossier, grant, expiry, and idempotency identifiers. Pass that reference and the
 original captured intent to `GovernedExecutionRunner.reconcile` (or `SafeExecutor.reconcile`). A
