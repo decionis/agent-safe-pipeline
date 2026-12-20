@@ -347,6 +347,7 @@ is how the registry admits it.
 entry exactly as a release tag has it, once npm carries that runtime version: each release calls
 it, and a maintainer can run it by hand with a tag (for example `v0.7.1`) to list a release that
 is already out. A version the registry already lists is left alone. The hosted form is listed where a listing can name a per-tenant address.
+It is also listed on [mcpservers.org](https://mcpservers.org/servers/decionis/agent-safe-pipeline).
 
 `agentsafe mcp` has no tools of its own, so a directory that starts a server to read its tools
 (Glama does) runs it in front of the synthetic billing server in
