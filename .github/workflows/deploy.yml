@@ -83,6 +83,8 @@ jobs:
         run: pnpm install --frozen-lockfile --ignore-scripts
       - name: Verify
         run: pnpm verify
+      - name: Compare packed API with published baselines
+        run: pnpm api:compat
       - name: Prove the self-checking demos
         run: pnpm examples:prove
       - name: Upload coverage report

@@ -23,7 +23,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        node: ["22.14.0", "22"]
+        node: ["22.14.0", "22", "26"]
     steps:
       - name: Harden runner
         uses: step-security/harden-runner@05e31511f85b41b11d1cf0ef85d0992719546e2c # v2.21.0
@@ -77,6 +77,8 @@ jobs:
       - name: Run consumer validation (ALLOW + BLOCK)
         working-directory: /tmp/consumer
         run: node consumer.mjs
+      - name: Compile packed ESM consumers and compare published signatures
+        run: pnpm api:compat "$TARBALL_PATH"
       - name: Copy the wire-contract harness into the consumer
         run: |
           mkdir -p /tmp/consumer/contract

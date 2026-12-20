@@ -47,6 +47,7 @@
     "node": ">=22.14.0"
   },
   "scripts": {
+    "api:compat": "node scripts/CheckPackageCompatibility.mjs",
     "build": "pnpm -r build",
     "announcements:check": "node scripts/Announcements.mjs check",
     "dependabot:check": "node scripts/CheckDependabotCoverage.mjs",
@@ -101,8 +102,10 @@
     "markdownlint": "^0.42.0",
     "postject": "1.0.0-alpha.6",
     "prettier": "^3.9.10",
+    "semver": "7.8.6",
     "simple-git-hooks": "^2.14.0",
     "typescript": "^6.0.3",
+    "typescript-min": "npm:typescript@5.9.3",
     "yaml": "^2.9.0"
   }
 }

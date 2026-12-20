@@ -74,12 +74,18 @@ importers:
       prettier:
         specifier: ^3.9.10
         version: 3.9.10
+      semver:
+        specifier: 7.8.6
+        version: 7.8.6
       simple-git-hooks:
         specifier: ^2.14.0
         version: 2.14.0
       typescript:
         specifier: ^6.0.3
         version: 6.0.3
+      typescript-min:
+        specifier: npm:typescript@5.9.3
+        version: typescript@5.9.3
       yaml:
         specifier: ^2.9.0
         version: 2.9.0
@@ -3288,6 +3294,11 @@ packages:
   typed-rest-client@2.3.1:
     resolution: {integrity: sha512-k4kX5Up6qA68D0Cby2AK+6+vM5k3qTxe+/3FqhnHRExjY5cfbOnzjQZbP/LXleF8hVoDvDqxlgk9KK83HoBZlQ==}
     engines: {node: '>= 16.0.0'}
+
+  typescript@5.9.3:
+    resolution: {integrity: sha512-jl1vZzPDinLr9eUt3J/t7V6FgNEw9QjvBPdysz9KfQDD41fQrC2Y4vKQdiaUpFT4bXlb1RHhLpp8wtm6M5TgSw==}
+    engines: {node: '>=14.17'}
+    hasBin: true
 
   typescript@6.0.3:
     resolution: {integrity: sha512-y2TvuxSZPDyQakkFRPZHKFm+KKVqIisdg9/CZwm9ftvKXLP8NRWj38/ODjNbr43SsoXqNuAisEf1GdCxqWcdBw==}
@@ -6739,6 +6750,8 @@ snapshots:
       qs: 6.16.1
       tunnel: 0.0.6
       underscore: 1.13.8
+
+  typescript@5.9.3: {}
 
   typescript@6.0.3: {}
 

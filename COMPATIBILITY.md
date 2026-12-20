@@ -54,6 +54,24 @@ runners too ([govern/README.md](./govern/README.md)).
   ([frameworks.md](./spec/intent/v1/frameworks.md)). None of the frameworks needs to change for a
   producer built on it to conform.
 
+## Checking a release candidate
+
+Run `pnpm api:compat` from a frozen workspace install, or supply an already packed pipeline tarball
+as the sole argument. Pull requests and release dry runs run the gate. The packed consumer matrix
+covers the Node 22.14 floor, the latest Node 22 patch and the active Node 26 LTS line with TypeScript
+5.9.3 and the compiler pinned by the lockfile.
+
+The registry's integrity-verified published tarball supplies the export map and declarations.
+Compare with the newest stable version at or below the candidate and, for its release series, the
+newest published prerelease. A stable candidate also checks its last prerelease. Check every
+published subpath for runtime export removal and declaration compatibility, including parameter and
+return changes, and compile a clean ESM consumer. The metadata check resolves the import and type
+targets and the pinned bundler checks the declared side-effect-free import.
+
+A patch or minor cannot waive an incompatible change. An intentional break requires a new major,
+a reviewed `Breaking changes in X.0.0` section in this document, and migration steps for affected
+consumers. Publishing that major establishes the baseline for its subsequent releases.
+
 ## The 1.0 compatibility promise
 
 This promise holds for every `1.x` release of `@decionis/agent-safe-pipeline` and
