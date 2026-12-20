@@ -8,6 +8,12 @@
 # ignores (it has no common ancestor with master), and every commit says
 # [skip ci] so nothing else runs on it.
 #
+# Beside them, community-layers.jsonl counts the people outside the project
+# by depth of engagement (scripts/CommunityLayers.mjs): code contributors,
+# issue creators, commentators and followers, with who is new, who came back
+# and who went from a conversation to a pull request, over the last 30 days;
+# the run's summary shows the table.
+#
 # Traffic needs METRICS_GITHUB_TOKEN, a fine-grained token with read access to
 # this repository's administration; without it the traffic rows are skipped
 # and the run says so. The other counts are public and need nothing.
@@ -35,6 +41,9 @@ jobs:
     timeout-minutes: 10
     permissions:
       contents: write
+      discussions: read
+      issues: read
+      pull-requests: read
     steps:
       - name: Harden runner
         uses: step-security/harden-runner@05e31511f85b41b11d1cf0ef85d0992719546e2c # v2.21.0
@@ -70,6 +79,13 @@ jobs:
         run: |
           set -euo pipefail
           node scripts/CollectRepoMetrics.mjs --dir metrics-branch/metrics | tee -a "$GITHUB_STEP_SUMMARY"
+      - name: Count the community's layers
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          node scripts/CommunityLayers.mjs --dir metrics-branch/metrics | tee -a "$GITHUB_STEP_SUMMARY"
       - name: Record
         shell: bash
         run: |
