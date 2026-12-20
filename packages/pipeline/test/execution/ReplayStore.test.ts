@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { InMemoryReplayStore } from "../../src/execution/ReplayStore.js";
+import { InMemoryReplayStore } from "../../src/testing/Index.js";
 
 describe("InMemoryReplayStore", () => {
   it("allows exactly one concurrent claim for an unexpired grant", async () => {

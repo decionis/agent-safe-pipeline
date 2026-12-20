@@ -11,7 +11,8 @@ import {
   type LocalGrant,
   type LocalFinalizationRecord,
 } from "../../src/execution/LocalAuthorizationVerifier.js";
-import { InMemoryReplayStore, type ReplayStore } from "../../src/execution/ReplayStore.js";
+import { type ReplayStore } from "../../src/execution/ReplayStore.js";
+import { InMemoryReplayStore } from "../../src/testing/Index.js";
 import { captured } from "../support/AuthorityDouble.js";
 
 const NOW = Date.parse("2026-10-02T12:00:00.000Z");

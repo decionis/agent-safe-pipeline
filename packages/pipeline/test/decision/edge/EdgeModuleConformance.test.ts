@@ -17,7 +17,7 @@ import {
   LocalAuthorizationVerifier,
   LocalGrants,
 } from "../../../src/execution/LocalAuthorizationVerifier.js";
-import { InMemoryReplayStore } from "../../../src/execution/ReplayStore.js";
+import { InMemoryReplayStore } from "../../../src/testing/Index.js";
 import { SafeExecutor } from "../../../src/execution/SafeExecutor.js";
 import { IntentCapture } from "../../../src/intent/IntentCapture.js";
 import {

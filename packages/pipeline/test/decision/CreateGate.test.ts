@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { z } from "zod";
 import { createGate } from "../../src/decision/CreateGate.js";
-import { createFixtureAuthorityPair } from "../../src/decision/FixtureDecisionAuthority.js";
+import { createFixtureAuthorityPair } from "../../src/testing/Index.js";
 import { ShadowGate } from "../../src/decision/ShadowGate.js";
 import { ActionRegistry } from "../../src/execution/ActionRegistry.js";
 import { DecionisGrantVerifier } from "../../src/execution/AuthorizationVerifier.js";

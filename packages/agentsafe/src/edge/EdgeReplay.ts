@@ -1,9 +1,9 @@
 import {
-  InMemoryReplayStore,
   PostgresReplayStore,
   type ReplayStore,
   type SqlClient,
 } from "@decionis/agent-safe-pipeline";
+import { InMemoryReplayStore } from "@decionis/agent-safe-pipeline/testing";
 
 /** The part of a `pg` `Pool` this host uses. */
 export interface PgPool {

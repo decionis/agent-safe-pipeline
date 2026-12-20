@@ -1,12 +1,12 @@
 import { describe, expect, it, vi } from "vitest";
 import { z } from "zod";
 import {
-  createFixtureAuthorityPair,
   guardrailOf,
   type CapturedIntent,
   type GuardrailAssessment,
   type JsonObject,
 } from "@decionis/agent-safe-pipeline";
+import { createFixtureAuthorityPair } from "@decionis/agent-safe-pipeline/testing";
 import { McpGuard } from "../../src/adapters/mcp/McpGuard.js";
 import type { McpToolBinding } from "../../src/adapters/mcp/McpInvocation.js";
 import { GatewayConfigError } from "../../src/gateway/GatewayConfig.js";

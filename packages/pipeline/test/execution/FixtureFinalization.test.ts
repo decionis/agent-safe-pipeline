@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { describe, expect, it } from "vitest";
-import { createFixtureAuthorityPair } from "../../src/decision/FixtureDecisionAuthority.js";
+import { createFixtureAuthorityPair } from "../../src/testing/Index.js";
 import { ActionRegistry, type ActionExecutionContext } from "../../src/execution/ActionRegistry.js";
 import { SafeExecutor } from "../../src/execution/SafeExecutor.js";
 import { IntentCapture } from "../../src/intent/IntentCapture.js";

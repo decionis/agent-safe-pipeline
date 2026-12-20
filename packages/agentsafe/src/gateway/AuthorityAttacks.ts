@@ -3,7 +3,6 @@ import {
   ActionRegistry,
   IntentCapture,
   SafeExecutor,
-  createFixtureAuthorityPair,
   type CapturedIntent,
   type EnforcementBoundarySignal,
   type ExecutionSignals,
@@ -11,6 +10,7 @@ import {
   type JsonObject,
   type WorkloadSignal,
 } from "@decionis/agent-safe-pipeline";
+import { createFixtureAuthorityPair } from "@decionis/agent-safe-pipeline/testing";
 
 /**
  * Six attacks a valid principal can make, run for real rather than described.

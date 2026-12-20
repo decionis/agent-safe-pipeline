@@ -2,9 +2,9 @@ import { existsSync } from "node:fs";
 import { readFile, readdir } from "node:fs/promises";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { DecisionAuthority } from "../../src/decision/DecisionAuthority.js";
-import { createFixtureAuthorityPair } from "../../src/decision/FixtureDecisionAuthority.js";
+import { createFixtureAuthorityPair } from "../../src/testing/Index.js";
 import { PreDispatchRefusal, ProviderRefusal } from "../../src/execution/ActionRegistry.js";
-import type { FixtureAuthorizationVerifier } from "../../src/decision/FixtureDecisionAuthority.js";
+import type { FixtureAuthorizationVerifier } from "../../src/testing/Index.js";
 import type { AuthorizationVerifier } from "../../src/execution/AuthorizationVerifier.js";
 import type { PendingConfirmation } from "../../src/execution/ExecutionConfirmation.js";
 import {

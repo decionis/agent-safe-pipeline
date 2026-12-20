@@ -6,9 +6,9 @@ import { immutableDecisionGate } from "../../src/decision/ImmutableDecisionGate.
 import {
   FixtureAuthorizationVerifier,
   createFixtureAuthorityPair,
-} from "../../src/decision/FixtureDecisionAuthority.js";
+} from "../../src/testing/Index.js";
 import { ActionRegistry } from "../../src/execution/ActionRegistry.js";
-import { InMemoryReplayStore } from "../../src/execution/ReplayStore.js";
+import { InMemoryReplayStore } from "../../src/testing/Index.js";
 import { SafeExecutor } from "../../src/execution/SafeExecutor.js";
 import { IntentCapture } from "../../src/intent/IntentCapture.js";
 

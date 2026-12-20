@@ -1,11 +1,11 @@
 import {
-  createFixtureAuthorityPair,
   GovernedExecutionRunner,
   IndeterminateOutcome,
   type AuthorizationVerifier,
   type ExecutorScope,
   type PreparedAction,
 } from "@decionis/agent-safe-pipeline";
+import { createFixtureAuthorityPair } from "@decionis/agent-safe-pipeline/testing";
 import { describe, expect, it, vi } from "vitest";
 import { describeByEffect } from "../../src/adapters/AdapterActionHandler.js";
 import type { ProviderResult } from "../../src/adapters/EffectAdapter.js";

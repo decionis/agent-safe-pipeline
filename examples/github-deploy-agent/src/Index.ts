@@ -3,12 +3,12 @@ import {
   ActionRegistry,
   IntentCapture,
   SafeExecutor,
-  createFixtureAuthorityPair,
   createHostedGate,
   printHostedOutcome,
   type AgentProposal,
   type DecisionGate,
 } from "@decionis/agent-safe-pipeline";
+import { createFixtureAuthorityPair } from "@decionis/agent-safe-pipeline/testing";
 import { z } from "zod";
 
 const capture = new IntentCapture();

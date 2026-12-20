@@ -5,7 +5,7 @@ import type { DecisionAuthority, DecisionGate } from "../../src/decision/Decisio
 import {
   createFixtureAuthorityPair,
   type FixtureVerdictResolver,
-} from "../../src/decision/FixtureDecisionAuthority.js";
+} from "../../src/testing/Index.js";
 import { ProviderRefusal } from "../../src/execution/ActionRegistry.js";
 import { CanonicalIntentHasher } from "../../src/intent/CanonicalIntentHasher.js";
 import type { CapturedIntent } from "../../src/intent/ExecutionIntent.js";

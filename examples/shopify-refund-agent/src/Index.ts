@@ -3,10 +3,10 @@ import {
   IntentCapture,
   PresenceApprovalCoordinator,
   SafeExecutor,
-  createFixtureAuthorityPair,
   createHostedGate,
   printHostedOutcome,
 } from "@decionis/agent-safe-pipeline";
+import { createFixtureAuthorityPair } from "@decionis/agent-safe-pipeline/testing";
 import { z } from "zod";
 
 const proposal = {

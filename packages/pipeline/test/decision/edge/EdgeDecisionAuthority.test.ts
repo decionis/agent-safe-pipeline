@@ -19,7 +19,8 @@ import {
   LocalAuthorizationVerifier,
   LocalGrants,
 } from "../../../src/execution/LocalAuthorizationVerifier.js";
-import { InMemoryReplayStore, type ReplayStore } from "../../../src/execution/ReplayStore.js";
+import { type ReplayStore } from "../../../src/execution/ReplayStore.js";
+import { InMemoryReplayStore } from "../../../src/testing/Index.js";
 import { SafeExecutor } from "../../../src/execution/SafeExecutor.js";
 import { IntentCapture } from "../../../src/intent/IntentCapture.js";
 import { immutableDecisionGate } from "../../../src/decision/ImmutableDecisionGate.js";

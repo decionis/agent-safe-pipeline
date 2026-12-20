@@ -5,13 +5,13 @@
  * Every expectation is asserted, and the run exits 0 only when all of them hold.
  */
 import {
-  createFixtureAuthorityPair,
   createToolGovernor,
   type CapturedIntent,
   type DecisionVerdict,
   type GovernedToolOutcome,
   type GovernedToolResult,
 } from "@decionis/agent-safe-pipeline";
+import { createFixtureAuthorityPair } from "@decionis/agent-safe-pipeline/testing";
 import { governTool as governLangChainTool } from "@decionis/agent-safe-pipeline/langchain";
 import { governTool as governOpenAiTool } from "@decionis/agent-safe-pipeline/openai";
 import { governTool as governVercelTool } from "@decionis/agent-safe-pipeline/vercel";

@@ -9,7 +9,9 @@ import { describe, it } from "node:test";
  * change that adds it, and never first discovered by CI.
  */
 const consumerUrl = new URL("../../tests/integration/npm-pack/consumer.mjs", import.meta.url);
-const packageUrl = new URL("../../packages/pipeline/dist/Index.js", import.meta.url);
+const manifestUrl = new URL("../../packages/pipeline/package.json", import.meta.url);
+const manifest = JSON.parse(await readFile(manifestUrl, "utf8"));
+const packageUrl = new URL(manifest.exports["."].import, manifestUrl);
 
 function pinnedRuntimeExports(source) {
   const match = /const EXPECTED_RUNTIME = \[([^\]]*)\];/.exec(source);
@@ -27,7 +29,7 @@ describe("package surface", () => {
     assert.deepEqual(
       built,
       pinned,
-      "runtime exports of packages/pipeline/dist/Index.js differ from tests/integration/npm-pack/consumer.mjs",
+      "default runtime exports of the pipeline package differ from tests/integration/npm-pack/consumer.mjs",
     );
   });
 });

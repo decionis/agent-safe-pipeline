@@ -1,13 +1,13 @@
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { describe, expect, it, vi } from "vitest";
 import {
-  createFixtureAuthorityPair,
   McpProfileError,
   McpToolProfile,
   type CapturedIntent,
   type DecisionGate,
   type JsonObject,
 } from "@decionis/agent-safe-pipeline";
+import { createFixtureAuthorityPair } from "@decionis/agent-safe-pipeline/testing";
 import { McpGuard } from "../../../src/adapters/mcp/McpGuard.js";
 import {
   McpBindingError,

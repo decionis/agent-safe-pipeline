@@ -30,7 +30,6 @@ import { z } from "zod";
 import {
   ActionRegistry,
   AuditRecorder,
-  createFixtureAuthorityPair,
   createHostedGate,
   IntentCapture,
   PresenceApprovalCoordinator,
@@ -44,6 +43,7 @@ import {
   type PresenceApprovalClient,
   type PresenceGateResult,
 } from "@decionis/agent-safe-pipeline";
+import { createFixtureAuthorityPair } from "@decionis/agent-safe-pipeline/testing";
 
 const SYNTHETIC_TENANT_ID = "00000000-0000-4000-8000-000000000009";
 const PRINCIPAL = "synthetic-infra-agent";

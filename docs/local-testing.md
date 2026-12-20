@@ -8,7 +8,7 @@ and the development fixture primitives:
 | --------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------- |
 | `LocalPresence`                                                                                                 | The Presence verification-request surface the `@decionis/presence-node` gate uses             |
 | `LocalAuthority`                                                                                                | The Decionis execution-authority routes: enforce-and-bind, escalation status, claim, finalize |
-| `createFixtureAuthorityPair`, `FixtureDecisionAuthority`, `FixtureAuthorizationVerifier`, `InMemoryReplayStore` | In-process development authority and verifier (also at the package root until 1.0)            |
+| `createFixtureAuthorityPair`, `FixtureDecisionAuthority`, `FixtureAuthorizationVerifier`, `InMemoryReplayStore` | In-process development authority and verifier (use the testing subpath in 1.x)                |
 
 The production clients are used unchanged against the doubles: `DecionisGate`,
 `DecionisGrantVerifier`, and the real Presence SDK. Both doubles bind to `127.0.0.1` on an

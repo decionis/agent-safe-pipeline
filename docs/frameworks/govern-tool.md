@@ -18,7 +18,8 @@ Construct a governor once, in trusted startup code. In development it uses the f
 authority, which refuses to run under `NODE_ENV=production`:
 
 ```ts
-import { createFixtureAuthorityPair, createToolGovernor } from "@decionis/agent-safe-pipeline";
+import { createToolGovernor } from "@decionis/agent-safe-pipeline";
+import { createFixtureAuthorityPair } from "@decionis/agent-safe-pipeline/testing";
 
 type Support = { ticketId: string };
 

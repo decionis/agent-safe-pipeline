@@ -1,10 +1,10 @@
 import {
-  createFixtureAuthorityPair,
   McpToolProfile,
   ShadowPipeline,
   type DecisionAuthority,
   type JsonObject,
 } from "@decionis/agent-safe-pipeline";
+import { createFixtureAuthorityPair } from "@decionis/agent-safe-pipeline/testing";
 import { McpGuard } from "../../../src/adapters/mcp/McpGuard.js";
 import { errorLine, parseMessage, resultLine } from "../../../src/adapters/mcp/McpJsonRpc.js";
 import { McpPeer, type McpClient } from "../../../src/adapters/mcp/McpPeer.js";

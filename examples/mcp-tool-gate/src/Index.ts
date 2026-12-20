@@ -1,8 +1,5 @@
-import {
-  createFixtureAuthorityPair,
-  createHostedGate,
-  type JsonObject,
-} from "@decionis/agent-safe-pipeline";
+import { createHostedGate, type JsonObject } from "@decionis/agent-safe-pipeline";
+import { createFixtureAuthorityPair } from "@decionis/agent-safe-pipeline/testing";
 import { McpGuard } from "@decionis/agentsafe";
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";

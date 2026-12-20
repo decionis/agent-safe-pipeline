@@ -1,11 +1,11 @@
 import { z } from "zod";
 import { describe, expect, it, vi } from "vitest";
 import {
-  createFixtureAuthorityPair,
   type DecisionAuthority,
   type DecisionGate,
   type JsonObject,
 } from "@decionis/agent-safe-pipeline";
+import { createFixtureAuthorityPair } from "@decionis/agent-safe-pipeline/testing";
 import { jcsDigest } from "../../../src/adapters/JcsDigest.js";
 import { McpGuard, type McpTool } from "../../../src/adapters/mcp/McpGuard.js";
 import type { McpToolBinding } from "../../../src/adapters/mcp/McpInvocation.js";

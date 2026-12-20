@@ -3009,6 +3009,12 @@
       "containsCustomerData": false
     },
     {
+      "path": "tests/integration/npm-pack/production.mjs",
+      "family": "Integration harness",
+      "source": "synthetic",
+      "containsCustomerData": false
+    },
+    {
       "path": "packages/agentsafe/test/edge/PolicyKernelEngine.test.ts",
       "family": "Unit-test fixture",
       "source": "synthetic",

@@ -2,7 +2,7 @@ import { z } from "zod";
 import { describe, expect, it, vi } from "vitest";
 import { AuditRecorder, type AuditEventV1 } from "../../src/audit/AuditRecorder.js";
 import type { DecisionGate } from "../../src/decision/DecisionAuthority.js";
-import { createFixtureAuthorityPair } from "../../src/decision/FixtureDecisionAuthority.js";
+import { createFixtureAuthorityPair } from "../../src/testing/Index.js";
 import {
   ActionRegistry,
   PreDispatchRefusal,

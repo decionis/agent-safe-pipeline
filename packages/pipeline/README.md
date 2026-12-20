@@ -347,7 +347,8 @@ authority and verifier you already run, and reads one variable to decide whether
 beside them:
 
 ```ts
-import { createFixtureAuthorityPair, createGate } from "@decionis/agent-safe-pipeline";
+import { createGate } from "@decionis/agent-safe-pipeline";
+import { createFixtureAuthorityPair } from "@decionis/agent-safe-pipeline/testing";
 
 const gate = createGate({
   local: createFixtureAuthorityPair(() => "BLOCK", { unsafeAllowDevelopmentFixture: true }),
@@ -465,8 +466,7 @@ const gate = new DecionisGate({
 Both doubles bind to `127.0.0.1` on an ephemeral port and refuse to construct under
 `NODE_ENV=production`. The testing entry also exports the development fixture primitives
 (`createFixtureAuthorityPair`, `FixtureDecisionAuthority`, `FixtureAuthorizationVerifier`,
-`InMemoryReplayStore`). Those remain available at the package root until 1.0; new code should import
-them from the testing entry. See
+`InMemoryReplayStore`). Use the testing entry in 1.x. Existing default root imports are deprecated through 1.x and are scheduled for removal in 2.0. The production export condition already omits them. See
 [local testing](https://github.com/decionis/agent-safe-pipeline/blob/master/docs/local-testing.md).
 
 ## API overview

@@ -53,12 +53,16 @@
     "LICENSE",
     "NOTICE"
   ],
-  "main": "./dist/Index.js",
-  "types": "./dist/Index.d.ts",
+  "main": "./dist/LegacyRoot.js",
+  "types": "./dist/LegacyRoot.d.ts",
   "exports": {
     ".": {
-      "types": "./dist/Index.d.ts",
-      "import": "./dist/Index.js"
+      "production": {
+        "types": "./dist/Index.d.ts",
+        "import": "./dist/Index.js"
+      },
+      "types": "./dist/LegacyRoot.d.ts",
+      "import": "./dist/LegacyRoot.js"
     },
     "./testing": {
       "types": "./dist/testing/Index.d.ts",

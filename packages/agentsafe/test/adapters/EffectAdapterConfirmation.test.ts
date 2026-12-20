@@ -1,10 +1,10 @@
 import {
-  createFixtureAuthorityPair,
   GovernedExecutionRunner,
   type AuthorizationReconciliationInput,
   type AuthorizationVerifier,
   type ExecutorScope,
 } from "@decionis/agent-safe-pipeline";
+import { createFixtureAuthorityPair } from "@decionis/agent-safe-pipeline/testing";
 import { describe, expect, it } from "vitest";
 import type {
   AdapterConfirmation,

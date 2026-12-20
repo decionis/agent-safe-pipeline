@@ -5,7 +5,7 @@ import { z } from "zod";
 import {
   createFixtureAuthorityPair,
   type FixtureVerdictResolver,
-} from "../../src/decision/FixtureDecisionAuthority.js";
+} from "../../src/testing/Index.js";
 import type { CapturedIntent } from "../../src/intent/ExecutionIntent.js";
 import { createToolGovernor, type ToolGovernance } from "../../src/tool/ToolGovernor.js";
 import type { GovernedToolResult } from "../../src/tool/ToolOutcome.js";

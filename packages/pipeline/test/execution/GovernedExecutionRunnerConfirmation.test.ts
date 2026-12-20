@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { AuditRecorder } from "../../src/audit/AuditRecorder.js";
-import { createFixtureAuthorityPair } from "../../src/decision/FixtureDecisionAuthority.js";
+import { createFixtureAuthorityPair } from "../../src/testing/Index.js";
 import type {
   AuthorityEffectEvidence,
   AuthorizationFinalizationInput,

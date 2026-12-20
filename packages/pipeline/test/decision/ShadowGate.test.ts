@@ -6,7 +6,7 @@ import type {
   DecisionEvaluationMode,
   DecisionVerdict,
 } from "../../src/decision/DecisionAuthority.js";
-import { createFixtureAuthorityPair } from "../../src/decision/FixtureDecisionAuthority.js";
+import { createFixtureAuthorityPair } from "../../src/testing/Index.js";
 import { ShadowGate } from "../../src/decision/ShadowGate.js";
 import { ActionRegistry } from "../../src/execution/ActionRegistry.js";
 import { SafeExecutor } from "../../src/execution/SafeExecutor.js";

@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import type { DecisionGate } from "../../src/decision/DecisionAuthority.js";
-import { createFixtureAuthorityPair } from "../../src/decision/FixtureDecisionAuthority.js";
+import { createFixtureAuthorityPair } from "../../src/testing/Index.js";
 import { immutableDecisionGate } from "../../src/decision/ImmutableDecisionGate.js";
 import { ActionRegistry, PreDispatchRefusal } from "../../src/execution/ActionRegistry.js";
 import type {

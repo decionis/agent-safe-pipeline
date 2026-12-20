@@ -129,3 +129,13 @@ patch release fixes, and neither breaks what is listed below.
 - **Security comes first.** When a trust-boundary defect cannot be fixed without breaking a covered
   surface, the fix ships anyway, in the smallest responsible release, with a security advisory and
   migration guidance ([MAINTENANCE.md](./MAINTENANCE.md)).
+
+### Fixture imports in 1.x
+
+Import local authorities and `InMemoryReplayStore` from
+`@decionis/agent-safe-pipeline/testing`. The default root preserves its 1.0 names through 1.x.
+Configure `node --conditions=production`, the bundler's `production` export condition and
+TypeScript's `customConditions: ["production"]` to resolve the production root now.
+It exposes the Decionis gate, grant verifier and shared replay-store contract. The fixture
+constructors remain development-only, and process-local replay state disappears on restart.
+Version 2.0 may remove the deprecated aliases from the default root.
