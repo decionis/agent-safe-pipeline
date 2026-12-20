@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
+import { execFileSync } from "node:child_process";
 import { join } from "node:path";
 import { describe, it } from "node:test";
 import { parse } from "yaml";
@@ -346,5 +347,40 @@ describe("the release's announce job", () => {
       collect.run,
       /git diff --name-only --diff-filter=A "\$previous" HEAD -- announcements\//,
     );
+  });
+
+  it("counts from the previous release tag, never from a verifier's Go module tag", async () => {
+    const workflow = parse(await read(".github/workflows/deploy.yml"));
+    const collect = workflow.jobs.announce.steps.find(
+      (step) => step.name === "Collect this release's announcements",
+    );
+    const lines = collect.run.split("\n");
+    const from = lines.findIndex((line) => line.trim() === 'previous=""');
+    const to = lines.findIndex((line) => line.includes("git tag --list"));
+    assert.ok(from > 0 && to > from, "the previous-tag loop is where this test expects it");
+    const select = [...lines.slice(from, to + 1), 'echo "$previous"'].join("\n");
+    const repo = await mkdtemp(join(tmpdir(), "announce-tags-"));
+    try {
+      const git = (...args) =>
+        execFileSync("git", ["-c", "user.name=t", "-c", "user.email=t@example.com", ...args], {
+          cwd: repo,
+          encoding: "utf8",
+        });
+      git("init", "-q");
+      git("commit", "-q", "--allow-empty", "-m", "one");
+      git("tag", "v0.9.0");
+      git("commit", "-q", "--allow-empty", "-m", "two");
+      git("tag", "verifiers/envoy/v0.1.0");
+      git("commit", "-q", "--allow-empty", "-m", "three");
+      git("tag", "v1.0.0");
+      const previous = execFileSync("bash", ["-c", select], {
+        cwd: repo,
+        encoding: "utf8",
+        env: { ...process.env, RELEASE_TAG: "v1.0.0" },
+      });
+      assert.equal(previous.trim(), "v0.9.0");
+    } finally {
+      await rm(repo, { recursive: true, force: true });
+    }
   });
 });

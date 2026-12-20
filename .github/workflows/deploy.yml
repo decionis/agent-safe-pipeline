@@ -2241,7 +2241,7 @@ jobs:
               previous="$tag"
               break
             fi
-          done < <(git tag --list 'v*' --sort=-v:refname)
+          done < <(git tag --list 'v[0-9]*' --sort=-v:refname)
           files=()
           if [[ -n "$previous" ]]; then
             while read -r path; do
