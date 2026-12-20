@@ -23,8 +23,12 @@ on:
   pull_request_target:
     types: [opened, reopened, ready_for_review, synchronize]
 
+# The workflow's own token reads the issues a pull request closes, to say on
+# the review when someone else has taken one; the App token cannot read issues.
 permissions:
   contents: read
+  issues: read
+  pull-requests: read
 
 concurrency:
   group: pull-request-review-${{ github.event.pull_request.number }}
@@ -63,6 +67,7 @@ jobs:
           # The bot's own login follows the app's name, so a renamed app keeps working.
           BOT_LOGIN: ${{ steps.app-token.outputs.app-slug }}[bot]
           GITHUB_TOKEN: ${{ steps.app-token.outputs.token }}
+          ISSUES_TOKEN: ${{ github.token }}
           GITHUB_REPOSITORY: ${{ github.repository }}
           PR_NUMBER: ${{ github.event.pull_request.number }}
           AZURE_FOUNDRY_ENDPOINT: ${{ vars.AZURE_FOUNDRY_ENDPOINT }}

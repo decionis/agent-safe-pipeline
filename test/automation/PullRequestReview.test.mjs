@@ -9,7 +9,9 @@ import {
   fixturePathspecs,
   foundryMessagesUrl,
   isFixtureBearing,
+  linkedIssueChecklist,
   pullRequestChecklist,
+  readLinkedIssues,
   reviewBody,
   reviewMarker,
   reviewRequest,
@@ -186,6 +188,131 @@ describe("the review checklist", () => {
       });
       assert.ok(!items.some((item) => item.text.includes("lighter path")), notDocs);
     }
+  });
+});
+
+describe("the issues a pull request closes", () => {
+  const issue = (extra = {}) => ({
+    number: 12,
+    state: "OPEN",
+    assignees: [],
+    openPullRequests: [],
+    ...extra,
+  });
+  const checks = (linkedIssues, extra = {}) =>
+    linkedIssueChecklist({ pull: pull(extra), linkedIssues });
+
+  it("says when someone else has taken the issue, and asks to comment first next time", () => {
+    const [item] = checks([issue({ assignees: ["first-claimant"] })]);
+    assert.equal(item.status, "check");
+    assert.match(item.text, /^#12 is assigned to @first-claimant, who took it on first/);
+    assert.match(item.text, /comment on the issue before starting/);
+  });
+
+  it("is content when the author is the assignee", () => {
+    assert.deepEqual(checks([issue({ assignees: ["synthetic-contributor"] })]), [
+      { status: "ok", text: "#12 is assigned to the author." },
+    ]);
+  });
+
+  it("names every other open pull request for the issue, but not this one", () => {
+    const items = checks([
+      issue({
+        openPullRequests: [
+          { number: 7, author: "synthetic-contributor" },
+          { number: 5, author: "earlier-contributor" },
+          { number: 9, author: null },
+        ],
+      }),
+    ]);
+    assert.deepEqual(items, [
+      {
+        status: "check",
+        text: "#5 by @earlier-contributor and #9 also close #12, so a maintainer will choose between them.",
+      },
+    ]);
+  });
+
+  it("notes an issue that is already closed and checks nothing else about it", () => {
+    assert.deepEqual(checks([issue({ state: "CLOSED", assignees: ["someone-else"] })]), [
+      {
+        status: "note",
+        text: "#12 is already closed, so please check this change is still needed.",
+      },
+    ]);
+  });
+
+  it("asks an outside author to link the issue, and leaves maintainers alone", () => {
+    const [item] = checks([]);
+    assert.equal(item.status, "note");
+    assert.match(item.text, /add `Closes #<number>`/);
+    for (const association of ["OWNER", "MEMBER", "COLLABORATOR"]) {
+      assert.deepEqual(checks([], { author_association: association }), [], association);
+    }
+  });
+
+  it("reads them through GraphQL and keeps only the open pull requests", async () => {
+    const calls = [];
+    const api = {
+      request: async (method, path, { body }) => {
+        calls.push({ method, path, variables: body.variables });
+        return {
+          data: {
+            repository: {
+              pullRequest: {
+                closingIssuesReferences: {
+                  nodes: [
+                    {
+                      number: 12,
+                      state: "OPEN",
+                      assignees: { nodes: [{ login: "first-claimant" }] },
+                      closedByPullRequestsReferences: {
+                        nodes: [
+                          { number: 5, state: "OPEN", author: { login: "earlier-contributor" } },
+                          { number: 3, state: "MERGED", author: { login: "long-gone" } },
+                          { number: 9, state: "OPEN", author: null },
+                        ],
+                      },
+                    },
+                  ],
+                },
+              },
+            },
+          },
+        };
+      },
+    };
+    const linked = await readLinkedIssues({
+      api,
+      repository: "decionis/agent-safe-pipeline",
+      number: 7,
+    });
+    assert.deepEqual(calls, [
+      {
+        method: "POST",
+        path: "/graphql",
+        variables: { owner: "decionis", name: "agent-safe-pipeline", number: 7 },
+      },
+    ]);
+    assert.deepEqual(linked, [
+      {
+        number: 12,
+        state: "OPEN",
+        assignees: ["first-claimant"],
+        openPullRequests: [
+          { number: 5, author: "earlier-contributor" },
+          { number: 9, author: null },
+        ],
+      },
+    ]);
+    await assert.rejects(
+      readLinkedIssues({
+        api: { request: async () => ({ errors: [{ message: "no" }] }) },
+        repository: "decionis/agent-safe-pipeline",
+        number: 7,
+      }),
+      /LINKED_ISSUES_QUERY_FAILED/,
+    );
   });
 });
 
@@ -448,12 +575,61 @@ describe("the reviewer", () => {
   });
 });
 
+describe("the reviewer and the issues a pull request closes", () => {
+  const graphql = (nodes) => ({
+    request: async () => ({
+      data: { repository: { pullRequest: { closingIssuesReferences: { nodes } } } },
+    }),
+  });
+  const make = (api, issuesApi) =>
+    new PullRequestReviewer({
+      api,
+      repository: "decionis/agent-safe-pipeline",
+      botLogin: BOT,
+      reviewer: undefined,
+      rules: "rules",
+      issuesApi,
+    });
+
+  it("puts an issue someone else has taken on the posted review", async () => {
+    const api = new FakeGitHub({ pull: pull() });
+    await make(
+      api,
+      graphql([
+        {
+          number: 12,
+          state: "OPEN",
+          assignees: { nodes: [{ login: "first-claimant" }] },
+          closedByPullRequestsReferences: { nodes: [] },
+        },
+      ]),
+    ).run(7);
+    assert.match(api.posted[0].body, /#12 is assigned to @first-claimant/);
+  });
+
+  it("still posts the other checks when the issues cannot be read", async () => {
+    const api = new FakeGitHub({ pull: pull() });
+    await make(api, {
+      request: async () => {
+        throw new Error("GitHub API request failed: POST /graphql (502)");
+      },
+    }).run(7);
+    assert.match(api.posted[0].body, /could not be read; the other checks still ran/);
+    assert.match(api.posted[0].body, /\*\*Repository checks\*\*/);
+  });
+});
+
 describe("the workflow", () => {
   it("runs the default branch's reviewer for any pull request, and never the pull request's code", async () => {
     const text = await read(".github/workflows/PullRequestReview.yml");
     const workflow = parse(text);
     assert.deepEqual(Object.keys(workflow.on), ["pull_request_target"]);
-    assert.deepEqual(workflow.permissions, { contents: "read" });
+    // The workflow's own token only reads: the issues a pull request closes, for the checklist.
+    assert.deepEqual(workflow.permissions, {
+      contents: "read",
+      issues: "read",
+      "pull-requests": "read",
+    });
     const job = workflow.jobs.review;
     assert.match(job.if, /vars\.PR_REVIEW_ENABLED == 'true'/);
     const steps = Object.fromEntries(job.steps.map((step) => [step.name, step]));
@@ -467,6 +643,7 @@ describe("the workflow", () => {
     assert.equal(token.with["permission-contents"], "read");
     const review = steps["Review the pull request"];
     assert.equal(review.run, "node scripts/ReviewPullRequest.mjs");
+    assert.equal(review.env.ISSUES_TOKEN, "${{ github.token }}");
     // The bot's login comes from the app, so renaming the app keeps it skipping its own pull requests.
     assert.equal(review.env.BOT_LOGIN, "${{ steps.app-token.outputs.app-slug }}[bot]");
     assert.equal(review.env.AZURE_OPENAI_API_KEY, "${{ secrets.AZURE_OPENAI_API_KEY }}");

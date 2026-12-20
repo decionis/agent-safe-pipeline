@@ -1228,6 +1228,8 @@ jobs:
       contents: write
       id-token: write
       packages: write
+      # Reads the pull requests merged since the last release, for the notes' thanks.
+      pull-requests: read
     outputs:
       # True only for the run that created the release: what follows it
       # publishes once, from the commit the release was tagged at.
@@ -1993,6 +1995,15 @@ jobs:
             git push origin "refs/tags/$VERIFIER_GO_TAG:refs/tags/$VERIFIER_GO_TAG"
           fi
 
+          # Everyone outside the project whose change is in this release, from
+          # the previous release on. A failure here costs the thanks, never the release.
+          thanks=""
+          previous_published="$(gh api "repos/$GH_REPO/releases/latest" --jq .published_at 2>/dev/null || true)"
+          if [[ -n "$previous_published" ]]; then
+            thanks="$(GITHUB_REPOSITORY="$GH_REPO" node scripts/ReleaseThanks.mjs --since "$previous_published")" ||
+              { echo "::warning::The release notes' thanks could not be built."; thanks=""; }
+          fi
+
           npm_url="https://www.npmjs.com/package/$NPM_PACKAGE/v/$RELEASE_VERSION"
           if [[ "$NPM_PUBLISH_ENABLED" == "true" ]]; then
             npm_note="npm: [$NPM_PACKAGE@$RELEASE_VERSION]($npm_url)"
@@ -2009,6 +2020,10 @@ jobs:
             image_note="The runtime image was built and checked for this release but not published."
           fi
           {
+            if [[ -n "$thanks" ]]; then
+              echo "$thanks"
+              echo
+            fi
             echo "## Install the runtime"
             echo
             echo '```sh'

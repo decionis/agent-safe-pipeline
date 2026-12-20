@@ -106,7 +106,13 @@ const addedLines = (patch) =>
  * it comes from. `check` asks the maintainer to look; `note` informs; `ok`
  * says a rule holds.
  */
-export function pullRequestChecklist({ pull, files, commits, actionRequiredRuns = 0 }) {
+export function pullRequestChecklist({
+  pull,
+  files,
+  commits,
+  actionRequiredRuns = 0,
+  linkedIssues = [],
+}) {
   const items = [];
   const names = files.map((file) => file.filename);
   const changed = new Set(names);
@@ -226,6 +232,8 @@ export function pullRequestChecklist({ pull, files, commits, actionRequiredRuns 
     });
   }
 
+  items.push(...linkedIssueChecklist({ pull, linkedIssues }));
+
   if (actionRequiredRuns > 0) {
     items.push({
       status: "check",
@@ -233,6 +241,83 @@ export function pullRequestChecklist({ pull, files, commits, actionRequiredRuns 
     });
   }
   return items;
+}
+
+/**
+ * What the issues a pull request closes say about who is working on them, so
+ * that a contributor learns before a maintainer's review, not after it, that
+ * someone else has taken the issue or already has a pull request open for it.
+ * `linkedIssues` is GitHub's `closingIssuesReferences`: each issue's number,
+ * state, assignees and the open pull requests that would close it.
+ */
+export function linkedIssueChecklist({ pull, linkedIssues }) {
+  const author = pull.user?.login ?? "";
+  const items = [];
+  if (linkedIssues.length === 0 && !insideAssociations.has(pull.author_association)) {
+    items.push({
+      status: "note",
+      text: "This closes no issue. If it fixes one, add `Closes #<number>` to the description, so the issue closes when this merges and others can see it is being worked on.",
+    });
+  }
+  for (const issue of linkedIssues) {
+    const ref = `#${issue.number}`;
+    if (issue.state === "CLOSED") {
+      items.push({
+        status: "note",
+        text: `${ref} is already closed, so please check this change is still needed.`,
+      });
+      continue;
+    }
+    const assignees = issue.assignees.map((login) => `@${login}`);
+    if (issue.assignees.includes(author)) {
+      items.push({ status: "ok", text: `${ref} is assigned to the author.` });
+    } else if (assignees.length) {
+      items.push({
+        status: "check",
+        text: `${ref} is assigned to ${assignees.join(", ")}, who took it on first, so a maintainer will decide which change to take. Next time, comment on the issue before starting and a maintainer will assign it to you (CONTRIBUTING, "Good first issues").`,
+      });
+    }
+    const others = issue.openPullRequests.filter((other) => other.number !== pull.number);
+    if (others.length) {
+      items.push({
+        status: "check",
+        text: `${others
+          .map((other) => `#${other.number}${other.author ? ` by @${other.author}` : ""}`)
+          .join(
+            " and ",
+          )} also ${others.length === 1 ? "closes" : "close"} ${ref}, so a maintainer will choose between them.`,
+      });
+    }
+  }
+  return items;
+}
+
+const insideAssociations = new Set(["OWNER", "MEMBER", "COLLABORATOR"]);
+
+const linkedIssuesQuery = `query($owner: String!, $name: String!, $number: Int!) {
+  repository(owner: $owner, name: $name) { pullRequest(number: $number) {
+    closingIssuesReferences(first: 10) { nodes {
+      number state
+      assignees(first: 10) { nodes { login } }
+      closedByPullRequestsReferences(first: 10, includeClosedPrs: false) {
+        nodes { number state author { login } } } } } } } }`;
+
+/** The issues the pull request closes, through GraphQL, shaped for linkedIssueChecklist. */
+export async function readLinkedIssues({ api, repository, number }) {
+  const [owner, name] = repository.split("/");
+  const response = await api.request("POST", "/graphql", {
+    body: { query: linkedIssuesQuery, variables: { owner, name, number } },
+  });
+  if (response?.errors?.length) throw new Error("LINKED_ISSUES_QUERY_FAILED");
+  const nodes = response?.data?.repository?.pullRequest?.closingIssuesReferences?.nodes ?? [];
+  return nodes.map((issue) => ({
+    number: issue.number,
+    state: issue.state,
+    assignees: issue.assignees.nodes.map((assignee) => assignee.login),
+    openPullRequests: issue.closedByPullRequestsReferences.nodes
+      .filter((other) => other.state === "OPEN")
+      .map((other) => ({ number: other.number, author: other.author?.login ?? null })),
+  }));
 }
 
 /** The files whose patches fit the budget, in the pull request's order; the rest are listed. */
@@ -389,7 +474,7 @@ const textOf = (message) =>
     .trim();
 
 export class PullRequestReviewer {
-  constructor({ api, repository, botLogin, reviewer, rules }) {
+  constructor({ api, repository, botLogin, reviewer, rules, issuesApi }) {
     if (!/^[\w.-]+\/[\w.-]+$/.test(repository ?? ""))
       throw new Error("GITHUB_REPOSITORY is invalid");
     if (!botLogin) throw new Error("BOT_LOGIN is required");
@@ -398,6 +483,7 @@ export class PullRequestReviewer {
     this.botLogin = botLogin;
     this.reviewer = reviewer;
     this.rules = rules;
+    this.issuesApi = issuesApi;
   }
 
   async run(number) {
@@ -424,11 +510,24 @@ export class PullRequestReviewer {
     const runs = await this.api.request("GET", `/repos/${this.repository}/actions/runs`, {
       query: { head_sha: headSha, status: "action_required", per_page: 1 },
     });
+    let linkedIssues = [];
+    if (this.issuesApi) {
+      try {
+        linkedIssues = await readLinkedIssues({
+          api: this.issuesApi,
+          repository: this.repository,
+          number,
+        });
+      } catch {
+        notes.push("The issues this closes could not be read; the other checks still ran.");
+      }
+    }
     const checklist = pullRequestChecklist({
       pull,
       files,
       commits,
       actionRequiredRuns: runs?.total_count ?? 0,
+      linkedIssues,
     });
 
     const diff = selectDiff(files);
@@ -501,6 +600,7 @@ async function main() {
     botLogin: env.BOT_LOGIN,
     reviewer,
     rules,
+    issuesApi: env.ISSUES_TOKEN ? new GitHubApiClient({ token: env.ISSUES_TOKEN }) : undefined,
   }).run(number);
   process.stdout.write(JSON.stringify(outcome) + "\n");
 }
