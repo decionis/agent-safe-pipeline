@@ -324,6 +324,7 @@ export class FoundryReviewer {
         method: "POST",
         headers: {
           "content-type": "application/json",
+          "x-api-key": this.apiKey,
           "api-key": this.apiKey,
           "anthropic-version": foundryApiVersion,
         },

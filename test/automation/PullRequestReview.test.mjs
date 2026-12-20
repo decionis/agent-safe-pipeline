@@ -293,6 +293,7 @@ describe("the code review request", () => {
     for (const call of calls) {
       assert.equal(call.url, MESSAGES_URL);
       assert.equal(call.init.method, "POST");
+      assert.equal(call.init.headers["x-api-key"], "synthetic-key");
       assert.equal(call.init.headers["api-key"], "synthetic-key");
       assert.equal(call.init.headers["anthropic-version"], "2026-10-21");
       assert.equal(call.init.headers.authorization, undefined);
