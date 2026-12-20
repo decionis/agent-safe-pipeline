@@ -6,6 +6,7 @@ Each entry names what an adopter can rely on and what they must do, if anything.
 ## Unreleased
 
 - `spec/xml/v1`: add two refusal cases for a raw `<` in an attribute value and an unterminated comment, both `XML_MALFORMED`.
+- `conformance/delegation/v1/` is refreshed to the bytes docs.decionis.com now publishes: `chain.json` adds the `same_terms_revoked` vector, a delegation on exactly `direct_valid`'s terms, granted again under its own identifier and since revoked, whose grant is refused (`GRANT_REVOKED`) while `direct_valid`'s stays valid; its status list marks the new grant revoked, and `index.json` lists the new digest. Nothing to do.
 
 ## Library 1.0.0, runtime 1.0.0 — 2026-12-19
 

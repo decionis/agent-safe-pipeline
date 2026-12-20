@@ -13,7 +13,7 @@
     ]
   },
   "audience": "shop:refunds",
-  "status_list": "eyJhbGciOiJFZERTQSIsImtpZCI6ImRlY2lvbmlzLWRlbGVnYXRpb24tdGVzdC12ZWN0b3ItMjAyNy0wMSIsInR5cCI6InN0YXR1c2xpc3Qrand0In0.eyJzdGF0dXNfbGlzdCI6eyJiaXRzIjoxLCJsc3QiOiJlTnJqWUJoWUFBQUVnQUFKIn0sInR0bCI6NjAsImlzcyI6Imh0dHBzOi8vZGVjaW9uaXMuY29tIiwic3ViIjoiaHR0cHM6Ly9hcGkuZGVjaW9uaXMuY29tL3YxL2F1dGhvcml0eS9zdGF0dXNsaXN0cy84ZTlmYTBiMS1jMmQzLTRlNDUtYjZmNy1iOGM5ZDBlMWYyYTMiLCJpYXQiOjE3OTkxNDMyMTAsImV4cCI6MTc5OTE0MzUxMH0.Q6g4ay7EpazC_aJH0CLMhmlPJagd583ve2Gb334EMF9KS3v5fbD9n_2oY0mCcR2-u6UDcqYoz2BovOfNVN93AQ",
+  "status_list": "eyJhbGciOiJFZERTQSIsImtpZCI6ImRlY2lvbmlzLWRlbGVnYXRpb24tdGVzdC12ZWN0b3ItMjAyNy0wMSIsInR5cCI6InN0YXR1c2xpc3Qrand0In0.eyJzdGF0dXNfbGlzdCI6eyJiaXRzIjoxLCJsc3QiOiJlTnJqWUdFWVVBQUFCbndBRFEifSwidHRsIjo2MCwiaXNzIjoiaHR0cHM6Ly9kZWNpb25pcy5jb20iLCJzdWIiOiJodHRwczovL2FwaS5kZWNpb25pcy5jb20vdjEvYXV0aG9yaXR5L3N0YXR1c2xpc3RzLzhlOWZhMGIxLWMyZDMtNGU0NS1iNmY3LWI4YzlkMGUxZjJhMyIsImlhdCI6MTc5OTE0MzIxMCwiZXhwIjoxNzk5MTQzNTEwfQ.Fe5O9QUgwshYUN0q4eOO4bPLN9fiPS-rshV_8HfeaF6bf5EP04gNsx6BF4ApgTOcbJgIUeegr6of1l0AMrzfDg",
   "vectors": {
     "direct_valid": {
       "description": "A vendor agent acting under the delegation a customer granted it.",
@@ -150,6 +150,21 @@
         "reason_codes": ["DELEGATION_ALLOWANCE_MISMATCH"],
         "status": "UNKNOWN",
         "delegation_id": null
+      }
+    },
+    "same_terms_revoked": {
+      "description": "A delegation on exactly the terms of direct_valid's (the same grantee, agent, scope and window), granted again under its own identifier and since revoked: its grant is refused while direct_valid's stays valid.",
+      "token": "eyJhbGciOiJFZERTQSIsImtpZCI6ImRlY2lvbmlzLWRlbGVnYXRpb24tdGVzdC12ZWN0b3ItMjAyNy0wMSIsInR5cCI6IkpXVCJ9.eyJvcmdfaWQiOiIwMDAwMDAwMC0wMDAwLTQwMDAtODAwMC0wMDAwMDAwMDAwMDUiLCJkb3NzaWVyX2lkIjoiMDAwMDAwMDAtMDAwMC00MDAwLTgwMDAtMDAwMDAwMDAwMDEwIiwiZGVjaXNpb25faWQiOiIxMDAwMDAwMC0wMDAwLTQwMDAtODAwMC0wMDAwMDAwMDAwMTAiLCJhY3Rpb24iOiJyZWZ1bmQuaXNzdWUiLCJkZWNpc2lvbiI6ImFsbG93Iiwic2NvcGUiOiJleGVjdXRlIiwic3RhdHVzIjp7InN0YXR1c19saXN0Ijp7ImlkeCI6MTAsInVyaSI6Imh0dHBzOi8vYXBpLmRlY2lvbmlzLmNvbS92MS9hdXRob3JpdHkvc3RhdHVzbGlzdHMvOGU5ZmEwYjEtYzJkMy00ZTQ1LWI2ZjctYjhjOWQwZTFmMmEzIn19LCJkbGdfaWQiOiI5ZmEwYjFjMi1kM2U0LTRmNTYtODdhOC1jOWQwZTFmMmEzYjQiLCJhY3QiOnsic3ViIjoiYWdlbnQ6M2Y0YTViNmMtN2Q4ZS00ZjkwLWExYjItYzNkNGU1ZjZhN2I4Iiwib3JnX2lkIjoiMWQyZTNmNGEtNWI2Yy00ZDdlLThmODAtOTFhMmIzYzRkNWU2IiwiZGVsZWdhdGlvbl9pZCI6IjlmYTBiMWMyLWQzZTQtNGY1Ni04N2E4LWM5ZDBlMWYyYTNiNCJ9LCJhdXRob3JpemF0aW9uX2RldGFpbHMiOlt7InR5cGUiOiJodHRwczovL2RlY2lvbmlzLmNvbS9hdXRob3JpemF0aW9uL2V4ZWN1dGlvbi1kZWxlZ2F0aW9uIiwiaWRlbnRpZmllciI6IjlmYTBiMWMyLWQzZTQtNGY1Ni04N2E4LWM5ZDBlMWYyYTNiNCIsImFjdGlvbnMiOlsicmVmdW5kLioiXSwibG9jYXRpb25zIjpbIm9yZGVyOkVVLSoiXSwiZW52aXJvbm1lbnRzIjpbInByb2R1Y3Rpb24iXSwiYWxsb3dhbmNlIjp7Im9yZ19pZCI6IjAwMDAwMDAwLTAwMDAtNDAwMC04MDAwLTAwMDAwMDAwMDAwNSIsImtleSI6InZlbmRvci1yZWZ1bmRzIn0sInZhbGlkX2Zyb20iOiIyMDI3LTAxLTAxVDAwOjAwOjAwLjAwMFoiLCJ2YWxpZF91bnRpbCI6IjIwMjctMDItMDFUMDA6MDA6MDAuMDAwWiIsInRpbWVfd2luZG93Ijp7InRpbWVfem9uZSI6IkV1cm9wZS9Mb25kb24iLCJkYXlzIjpbIk1PTiIsIlRVRSIsIldFRCIsIlRIVSIsIkZSSSJdLCJzdGFydCI6IjA4OjAwIiwiZW5kIjoiMTg6MDAifSwic3ViX2RlbGVnYXRpb25fZGVwdGgiOjF9XSwiaXNzIjoiaHR0cHM6Ly9kZWNpb25pcy5jb20iLCJqdGkiOiIyMDAwMDAwMC0wMDAwLTQwMDAtODAwMC0wMDAwMDAwMDAwMTAiLCJpYXQiOjE3OTkxNDMyMDAsIm5iZiI6MTc5OTE0MzIwMCwiZXhwIjoxNzk5MTQzNTAwLCJzdWIiOiJzdXBwb3J0LWFnZW50IiwiYXVkIjoic2hvcDpyZWZ1bmRzIn0.U5MpiFTbo6UZ4CD94NNNclVvt-GXjiSiKjlFAzEnXH6WqQGSgiwZfKjzbs-J-xbXkhbPHBJPLP-VKv-zYtoyDQ",
+      "now": "2027-01-05T10:00:30.000Z",
+      "delegation_request": {
+        "resource": "order:EU-1042",
+        "environment": "production"
+      },
+      "expect": {
+        "valid": false,
+        "reason_codes": ["GRANT_REVOKED"],
+        "status": "REVOKED",
+        "delegation_id": "9fa0b1c2-d3e4-4f56-87a8-c9d0e1f2a3b4"
       }
     }
   }
