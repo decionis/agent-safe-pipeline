@@ -38,6 +38,8 @@ export interface SelectedGate extends AuthorityPair {
 }
 
 export interface CreateGateOptions {
+  /** Negotiate immutable evidence for hosted decisions and resumed grants. */
+  readonly policyEvidenceVersion?: 1;
   /**
    * The pair that runs when no key is set. It keeps governing execution in
    * `SHADOW` mode, and in `ENFORCEMENT` mode its authority can only tighten
@@ -93,6 +95,9 @@ export function createGate(options: CreateGateOptions): SelectedGate {
   const hosted = new DecionisGate({
     ...connection,
     mode,
+    ...(options.policyEvidenceVersion === undefined
+      ? {}
+      : { policyEvidenceVersion: options.policyEvidenceVersion }),
     ...(options.source === undefined ? {} : { source: options.source }),
   });
   return {

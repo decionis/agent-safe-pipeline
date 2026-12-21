@@ -148,7 +148,21 @@ export interface EscalationRequirement {
   } | null;
 }
 
+export interface PolicyEvaluationEvidence {
+  readonly evaluationId: string;
+  readonly materialInputDigest: `sha256:${string}`;
+  readonly evidenceReference: string;
+  readonly policy: {
+    readonly policyId: string;
+    readonly revisionId: string;
+    readonly version: string;
+    readonly digest: `sha256:${string}`;
+  };
+}
+
 export interface DecisionGate {
+  /** The exact evaluation returned by a policy-evidence/1 authority. */
+  readonly evaluation?: PolicyEvaluationEvidence;
   readonly verdict: DecisionVerdict;
   readonly decisionId: string;
   readonly dossierId: string | null;

@@ -743,3 +743,79 @@ describe("DecionisGate with a producer's signed signals", () => {
     expect((await generic.evaluate(intent)).reasonCodes).toEqual(["AUTHORITY_REQUEST_FAILED"]);
   });
 });
+
+describe("policy-evidence/1 transport", () => {
+  const snapshot = {
+    version: 1,
+    policy_id: "policy-1",
+    revision_id: "revision-18",
+    policy_version: "policy-2026.09",
+    policy_digest: "sha256:" + "b".repeat(64),
+    evaluation_id: "decision-1",
+    material_input_digest: "sha256:" + "a".repeat(64),
+    evidence_reference: "dossier-1",
+  };
+  const intent = captured();
+  const evaluate = async (value: unknown, strict = true) => {
+    const gate = new DecionisGate({
+      baseUrl: "https://authority.example",
+      apiKey: "synthetic",
+      ...(strict ? { policyEvidenceVersion: 1 as const } : {}),
+      fetch: async (_url, init) => {
+        expect(new Headers(init?.headers).get("x-decionis-policy-evidence")).toBe(
+          strict ? "1" : null,
+        );
+        return json(
+          decisionBody(intent, value === undefined ? {} : { evaluation_evidence: value }),
+        );
+      },
+    });
+    return gate.evaluate(intent);
+  };
+  it("copies and freezes the negotiated authority snapshot", async () => {
+    const result = await evaluate(snapshot);
+    expect(result.verdict).toBe("ALLOW");
+    expect(result.evaluation).toEqual({
+      evaluationId: "decision-1",
+      evidenceReference: "dossier-1",
+      materialInputDigest: snapshot.material_input_digest,
+      policy: {
+        policyId: "policy-1",
+        revisionId: "revision-18",
+        version: snapshot.policy_version,
+        digest: snapshot.policy_digest,
+      },
+    });
+    expect(Object.isFrozen(result.evaluation)).toBe(true);
+    expect(Object.isFrozen(result.evaluation?.policy)).toBe(true);
+    expect(() => Object.assign(result.evaluation!.policy, { revisionId: "replacement" })).toThrow();
+  });
+  it("keeps the legacy shape available but never downgrades a negotiated grant", async () => {
+    expect((await evaluate(undefined, false)).authorization).not.toBeNull();
+    const invalid = [
+      undefined,
+      null,
+      { ...snapshot, version: 2 },
+      { ...snapshot, revision_id: "latest" },
+      { ...snapshot, revision_id: "Current" },
+      { ...snapshot, policy_id: "x".repeat(201) },
+      { ...snapshot, policy_id: " padded " },
+      { ...snapshot, revision_id: "bad" + String.fromCharCode(1) },
+      { ...snapshot, policy_digest: "no-digest" },
+      { ...snapshot, material_input_digest: "sha256:0" },
+      { ...snapshot, evaluation_id: "another" },
+      { ...snapshot, evidence_reference: "another" },
+      { ...snapshot, policy_version: "different" },
+      { ...snapshot, unexpected: true },
+      ...Object.keys(snapshot).map((key) =>
+        Object.fromEntries(Object.entries(snapshot).filter(([k]) => k !== key)),
+      ),
+    ];
+    for (const changed of invalid)
+      expect(await evaluate(changed)).toMatchObject({
+        verdict: "BLOCK",
+        authorization: null,
+        failClosed: true,
+      });
+  });
+});

@@ -38,6 +38,21 @@ onboards tenants, and there is no self-serve sign-up yet ([hosted](./docs/instal
 The GitHub Action, `uses: decionis/govern@v2`, fetches or builds the binary itself, on Windows
 runners too ([govern/README.md](./govern/README.md)).
 
+## Immutable authority evaluation evidence
+
+Deploy the Decionis grant and managed-escalation endpoints that serve
+`X-Decionis-Policy-Evidence: 1` before enabling `policyEvidenceVersion: 1` in `DecionisGate`,
+`createGate` or `createHostedGate`. The default 1.x client keeps the existing wire shape.
+Version 1 requires a bounded evaluation ID and dossier reference bound to the decision, the exact
+policy ID, immutable revision, human version and policy SHA-256, and the digest of the evaluated
+material inputs. A malformed, incomplete or mismatched snapshot refuses the grant. A managed
+reauthorization supplies the new decision's own snapshot. An unsupported version or unavailable
+historical dossier also fails closed.
+
+Read the frozen `decision.evaluation` or record the decision with `AuditRecorder`. The recorder
+uses the authority snapshot automatically, including for shadow or denied hosted decisions.
+Applications reading legacy decisions can continue supplying audit evidence explicitly.
+
 ## Specification and verification
 
 - **Agent-Safe Intent v1** ([spec/intent/v1](./spec/intent/v1/README.md)) is published and in

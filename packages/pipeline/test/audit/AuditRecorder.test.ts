@@ -445,3 +445,33 @@ describe("AuditRecorder", () => {
     expect(events).toHaveLength(1);
   });
 });
+
+it("writes the immutable authority snapshot in preference to caller-supplied audit metadata", async () => {
+  const intent = captured(),
+    events: AuditEventV1[] = [];
+  const recorder = new AuditRecorder({
+    sink: {
+      write: (event) => {
+        events.push(event);
+      },
+    },
+  });
+  const evaluation = {
+    evaluationId: "decision-1",
+    evidenceReference: "dossier-1",
+    materialInputDigest: `sha256:${"4".repeat(64)}` as const,
+    policy: {
+      policyId: "policy-1",
+      revisionId: "revision-18",
+      version: "1.2",
+      digest: `sha256:${"5".repeat(64)}` as const,
+    },
+  };
+  await recorder.record({
+    eventType: "AUTHORITY_DECISION",
+    captured: intent,
+    decision: { ...decision(intent.intentHash), evaluation },
+    evaluation: { evaluationId: "caller-value" },
+  });
+  expect(events[0]?.evaluation).toEqual(evaluation);
+});

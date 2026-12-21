@@ -26,6 +26,22 @@ const boundedIdentifier = z
   .max(200)
   .refine(hasNoControlCharacters, { message: "IDENTIFIER_INVALID" });
 const intentHash = z.string().regex(/^sha256:[0-9a-f]{64}$/);
+const evidenceId = boundedIdentifier.refine((value) => value.trim() === value);
+const evidenceDigest = intentHash.transform(
+  (digest): `sha256:${string}` => digest as `sha256:${string}`,
+);
+const evaluationEvidence = z
+  .object({
+    version: z.literal(1),
+    policy_id: evidenceId,
+    revision_id: evidenceId.refine((value) => !/^(?:current|latest)$/i.test(value)),
+    policy_version: evidenceId,
+    policy_digest: evidenceDigest,
+    evaluation_id: evidenceId,
+    material_input_digest: evidenceDigest,
+    evidence_reference: evidenceId,
+  })
+  .strict();
 const reasonCodes = z.array(boundedIdentifier).max(50);
 const roleIdentifier = z.string().regex(/^[A-Z][A-Z0-9_]{1,63}$/);
 
@@ -187,6 +203,7 @@ const AuthorityResponseSchema = z
     reason_codes: reasonCodes,
     action_hash: intentHash,
     policy_version: boundedIdentifier.nullable().optional(),
+    evaluation_evidence: evaluationEvidence.optional(),
     mode: z.enum(["SHADOW", "PARALLEL", "ENFORCEMENT"]).nullable().optional(),
     execution_token: z.string().min(1).max(20_000).nullable(),
     execution_token_expires_at: z.string().datetime().nullable(),
@@ -356,6 +373,8 @@ const MAX_MANAGED_DELAY_MS = 5_000;
 const MAX_MANAGED_ATTEMPTS = 1_000;
 
 export interface DecionisGateOptions {
+  /** Require policy-evidence/1 on every decision, including a resumed grant. */
+  readonly policyEvidenceVersion?: 1;
   readonly baseUrl: string;
   /**
    * The server-side Decionis credential, as a value or as a function read at
@@ -391,6 +410,7 @@ export class DecionisGate implements DecisionAuthority {
   private readonly timeoutMs: number;
   private readonly fetchImpl: typeof fetch;
   private readonly userAgent: string;
+  private readonly evidenceHeaders: Readonly<Record<string, string>>;
   private readonly pendingAuthorizationWaits = new Map<string, Promise<DecisionGate>>();
   public constructor(options: DecionisGateOptions) {
     this.baseUrl = AuthorityBaseUrl.normalize(
@@ -401,6 +421,11 @@ export class DecionisGate implements DecisionAuthority {
     this.timeoutMs = Math.min(Math.max(options.timeoutMs ?? 4_000, 1), 15_000);
     this.fetchImpl = options.fetch ?? fetch;
     this.userAgent = userAgent(options.source);
+    if (options.policyEvidenceVersion !== undefined && options.policyEvidenceVersion !== 1) {
+      throw new Error("AUTHORITY_POLICY_EVIDENCE_VERSION_UNSUPPORTED");
+    }
+    this.evidenceHeaders =
+      options.policyEvidenceVersion === 1 ? { "x-decionis-policy-evidence": "1" } : {};
     const mode = options.mode ?? "ENFORCEMENT";
     if (mode !== "ENFORCEMENT" && mode !== "SHADOW") {
       throw new Error("DECIONIS_GATE_MODE_INVALID");
@@ -471,6 +496,7 @@ export class DecionisGate implements DecisionAuthority {
           // intent_id is the authority's grant-issuance boundary.
           "idempotency-key": captured.intent.intentId,
           "user-agent": this.userAgent,
+          ...this.evidenceHeaders,
         },
         body: JSON.stringify({
           ...DecionisGate.binding(captured),
@@ -557,7 +583,11 @@ export class DecionisGate implements DecisionAuthority {
         `${this.baseUrl}${AuthorityPaths.escalation(escalation.escalationId)}`,
         {
           method: "GET",
-          headers: { authorization: `Bearer ${this.apiKey()}`, "user-agent": this.userAgent },
+          headers: {
+            authorization: `Bearer ${this.apiKey()}`,
+            "user-agent": this.userAgent,
+            ...this.evidenceHeaders,
+          },
           signal: controller.signal,
         },
       );
@@ -798,6 +828,35 @@ export class DecionisGate implements DecisionAuthority {
     if (parsed.action_hash !== captured.intentHash) {
       return FailClosedDecision.create(captured.intentHash, "AUTHORITY_BINDING_MISMATCH");
     }
+    const wire = parsed.evaluation_evidence;
+    if (
+      (wire === undefined && this.evidenceHeaders["x-decionis-policy-evidence"]) ||
+      (wire !== undefined &&
+        (wire.evaluation_id !== parsed.decision_id ||
+          wire.policy_version !== parsed.policy_version ||
+          wire.evidence_reference !== parsed.dossier_id))
+    ) {
+      return FailClosedDecision.create(
+        captured.intentHash,
+        "AUTHORITY_EVALUATION_EVIDENCE_MISMATCH",
+      );
+    }
+    const evaluated =
+      wire === undefined
+        ? {}
+        : {
+            evaluation: {
+              evaluationId: wire.evaluation_id,
+              materialInputDigest: wire.material_input_digest,
+              evidenceReference: wire.evidence_reference,
+              policy: {
+                policyId: wire.policy_id,
+                revisionId: wire.revision_id,
+                version: wire.policy_version,
+                digest: wire.policy_digest,
+              },
+            },
+          };
     const mode = parsed.mode ?? null;
     if (mode !== null && mode !== this.evaluationMode) {
       return FailClosedDecision.create(captured.intentHash, "AUTHORITY_MODE_MISMATCH");
@@ -837,6 +896,7 @@ export class DecionisGate implements DecisionAuthority {
         ...verification,
         ...routing,
         ...manifest,
+        ...evaluated,
         ...(evidence === undefined ? {} : { evidence }),
       });
     }
@@ -874,6 +934,7 @@ export class DecionisGate implements DecisionAuthority {
       ...verification,
       ...routing,
       ...manifest,
+      ...evaluated,
       ...(evidence === undefined ? {} : { evidence }),
       ...(managedEscalation === undefined ? {} : { managedEscalation }),
     });

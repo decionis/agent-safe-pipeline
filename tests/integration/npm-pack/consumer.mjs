@@ -258,4 +258,50 @@ assert.throws(
 );
 console.log("BLOCK path passed: UNSAFE_INTENT_KEY");
 
+const sample = new mod.IntentCapture().capture(
+  { action: "test.op", target: "test:item", parameters: {} },
+  {
+    tenantId: "00000000-0000-4000-8000-000000000002",
+    actor: { id: "synthetic-packed-agent", type: "AI_AGENT" },
+    downstreamTarget: { system: "example", operation: "test.op" },
+    idempotencyKey: "synthetic-packed",
+    context: {},
+  },
+);
+const evidenceGate = new mod.DecionisGate({
+  baseUrl: "https://authority.example",
+  apiKey: "synthetic",
+  policyEvidenceVersion: 1,
+  fetch: async (_url, init) => {
+    assert.equal(new Headers(init.headers).get("x-decionis-policy-evidence"), "1");
+    return Response.json({
+      decision_id: "evaluation-1",
+      chain_id: null,
+      status: "BLOCK",
+      should_execute: false,
+      reason_codes: ["POLICY_BLOCK"],
+      mode: "ENFORCEMENT",
+      action_hash: sample.intentHash,
+      execution_token: null,
+      execution_token_expires_at: null,
+      dossier_id: "dossier-1",
+      dossier_url: null,
+      policy_version: "1.0",
+      evaluation_evidence: {
+        version: 1,
+        policy_id: "policy-1",
+        revision_id: "revision-1",
+        policy_version: "1.0",
+        policy_digest: "sha256:" + "a".repeat(64),
+        evaluation_id: "evaluation-1",
+        material_input_digest: "sha256:" + "b".repeat(64),
+        evidence_reference: "dossier-1",
+      },
+    });
+  },
+});
+const pinned = await evidenceGate.evaluate(sample);
+assert.equal(pinned.failClosed, false);
+assert.equal(pinned.evaluation.policy.revisionId, "revision-1");
+assert.ok(Object.isFrozen(pinned.evaluation.policy));
 console.log("✅ consumer.mjs: all checks passed");

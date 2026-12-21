@@ -223,7 +223,11 @@ export class AuditRecorder {
     }
 
     const evaluation = input.decision
-      ? this.evaluation(input.captured, input.decision, input.evaluation)
+      ? this.evaluation(
+          input.captured,
+          input.decision,
+          input.decision.evaluation ?? input.evaluation,
+        )
       : null;
     const event: AuditEventV1 = {
       schemaVersion: "agent-safe.audit/1",
