@@ -3,7 +3,18 @@
 Releases of `@decionis/agent-safe-pipeline` (the library) and `@decionis/agentsafe` (the runtime).
 Each entry names what an adopter can rely on and what they must do, if anything.
 
-## Unreleased
+## Library 1.1.0, runtime 1.1.0 — 2026-12-22
+
+A minor release under the [1.0 compatibility promise](./COMPATIBILITY.md#the-10-compatibility-promise):
+it adds `agentsafe dossier`, `agentsafe mcp --demo`, managed approvals over MCP, a durable MCP
+evidence file and the `/testing` entry point, and fixes what the README and MCP critiques found.
+Most adopters upgrade with no change. Four changes rest on the promise's security clause; read the
+entries below if you do any of these:
+
+- import a fixture authority or `InMemoryReplayStore` from the library root in a production build;
+- run `agentsafe mcp --mode ENFORCEMENT` with no Decionis key in front of a real server;
+- run a governed MCP server that reads a `DECIONIS_` or `AGENTSAFE_` variable; or
+- have an agent read `retry: "after-approval"` on an escalated MCP call under the demo authority.
 
 - Runtime: `agentsafe dossier` refuses an id from the local demo authority (`synthetic-…`) with `DOSSIER_SYNTHETIC` (exit `2`) before it looks for a key, and says that the demo signs nothing; it answered "no Decionis key" before. `MCP_AUTHORITY_KEY_UNREADABLE` now carries `file`, `resolved`, `cwd` and `detail` beside `setting`, and tells you to use an absolute path, since an MCP client starts the server in a directory you may not know. `agentsafe mcp --discover` names the four fields a profile needs and says to keep its `--read` line for the client entry. `agentsafe mcp --help` lists `--actor`, `--tenant` and `--subject`, and `dossier --help` lists `--json`. Nothing to do.
 - MCP Registry entry (`com.decionis/agentsafe`): the description says it governs a streamable-HTTP MCP server, which is what a registry form can start; a server started after `--` is set up from the [MCP guide](./docs/authority/mcp-server.md). `AGENTSAFE_EVIDENCE_FILE` is offered, and `DECIONIS_TENANT_ID` says it is required whenever a key is given. The entry changes with the next release.

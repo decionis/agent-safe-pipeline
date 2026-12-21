@@ -109,6 +109,11 @@ intercept`, the redirect as the `<version>-init` image, a Kubernetes Component a
   route can show policy ([XML bodies](../gateway/xml.md)) and the
   [legacy system example](../../examples/legacy)
   ([tag v1.0.0](https://github.com/decionis/agent-safe-pipeline/releases/tag/v1.0.0)).
+- `v1.1.0` (library 1.1.0, runtime 1.1.0) adds `agentsafe dossier`, which saves a signed Decision
+  Dossier and prints the command that checks it; `agentsafe mcp --demo`; approvals a person gives
+  on their own device for MCP tool calls; an evidence file that outlives an MCP client's log; and
+  the library's `/testing` entry point
+  ([tag v1.1.0](https://github.com/decionis/agent-safe-pipeline/releases/tag/v1.1.0)).
 
 See [GitHub Releases](https://github.com/decionis/agent-safe-pipeline/releases) and the
 [release-verification guide](../../CONTRIBUTING.md#releases) for immutable artifacts and verification
