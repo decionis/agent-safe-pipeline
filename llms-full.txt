@@ -68,10 +68,10 @@ AgentSafe is the runtime that installs: `@decionis/agentsafe`, one executable, i
 - Intent hash conformance vector: https://github.com/decionis/agent-safe-pipeline/blob/master/conformance/agent-safe-intent-v1.json
 - `governTool()` (one wrapper per consequential tool from the `/vercel`, `/openai` and `/langchain` subpaths of `@decionis/agent-safe-pipeline`, since 0.7.0: the mode is required, a refusal comes back as a tool result with a verdict, `executed` and a retry hint, `inProcess` or `executor` placement; ADR 0012 records the decisions and how the build differs from the design): https://github.com/decionis/agent-safe-pipeline/blob/master/docs/frameworks/govern-tool.md, https://github.com/decionis/agent-safe-pipeline/blob/master/docs/architecture/decisions/0012-govern-tool.md
 - Framework coverage vectors (an OpenAI `function_call` item, a Vercel AI SDK `tool-call` part and a LangChain `ToolCall`, each with the proposal it becomes, the trusted context, the binding, the hash, and a coverage row): https://github.com/decionis/agent-safe-pipeline/blob/master/conformance/frameworks/openai.json, https://github.com/decionis/agent-safe-pipeline/blob/master/conformance/frameworks/vercel.json, https://github.com/decionis/agent-safe-pipeline/blob/master/conformance/frameworks/langchain.json
-- Fixture provenance: https://github.com/decionis/agent-safe-pipeline/blob/master/FIXTURE-PROVENANCE.md
+- Fixture provenance: https://github.com/decionis/agent-safe-pipeline/blob/master/docs/project/fixtures.md
 - Dependency licenses: https://github.com/decionis/agent-safe-pipeline/blob/master/DEPENDENCY-LICENSES.md
 - Security evidence: https://github.com/decionis/agent-safe-pipeline/blob/master/SECURITY-EVIDENCE.md
-- Publication sign-offs: https://github.com/decionis/agent-safe-pipeline/blob/master/PUBLICATION-SIGNOFFS.md
+- Publication sign-offs: https://github.com/decionis/agent-safe-pipeline/blob/master/docs/project/signoffs.md
 - Research note (The Execution Verifiability Gap): https://decionis.com/research/execution-verifiability-gap
 - Security policy: https://github.com/decionis/agent-safe-pipeline/security/policy
 - Private vulnerability reporting: https://github.com/decionis/agent-safe-pipeline/security/advisories/new

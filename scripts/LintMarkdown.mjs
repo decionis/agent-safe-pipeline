@@ -15,7 +15,7 @@ const excluded = [
   /(^|\/)dist\//,
   /(^|\/)coverage\//,
   /^brief\.pipeline\.md$/,
-  /^brief\.docker-ecosystem\.md$/,
+  /^docs\/project\/briefs\//,
 ];
 
 export function isLinted(path) {

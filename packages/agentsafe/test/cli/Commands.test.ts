@@ -33,6 +33,7 @@ describe("the command dispatch", () => {
       "config",
       "login",
       "logout",
+      "dossier",
       "version",
       "verify chain",
       "verify bundle",
@@ -74,6 +75,10 @@ describe("the command dispatch", () => {
     const logout = fakeProcess();
     await runGatewayCommand("logout", [], logout);
     expect(logout.exits).toEqual([0]);
+    const dossier = fakeProcess();
+    await runGatewayCommand("dossier", [], dossier);
+    expect(dossier.exits).toEqual([2]);
+    expect(dossier.err.join("")).toContain("dossier <dossier-id>");
   });
 });
 

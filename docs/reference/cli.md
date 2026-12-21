@@ -405,6 +405,32 @@ Prints the version. `--version` and `-v` do the same.
 
 ## Evidence commands
 
+### `agentsafe dossier <dossier-id> [--out <file>] [--json]`
+
+Fetches one signed Decision Dossier from your workspace, such as an id `agentsafe test --hosted`
+printed, and saves its signed payload (the object `@decionis/verify --file` reads) to `--out`,
+else `./dossier-<id>.json`, mode `0600`. It refuses to replace a file that is already there. The
+key, the organization and the endpoint are resolved as for `agentsafe test --hosted`:
+`DECIONIS_API_KEY`, else `DECIONIS_API_KEY_FILE`, else the stored login; `DECIONIS_TENANT_ID` and
+`DECIONIS_API_URL`, else the login's; `DECIONIS_ALLOW_INSECURE_LOOPBACK` on loopback only, never in
+production. It prints the record's proof (algorithm, key, artifacts, issuer tier), where it saved
+it, and the command that checks the signature with nothing but public keys:
+
+```sh
+npx -y @decionis/verify@0.16.0 --file /path/to/dossier-<id>.json --jwks https://api.decionis.com/.well-known/decision-dossier-jwks.json
+```
+
+The JWKS is the one the record's proof bundle names, else the endpoint's
+`/v1/.well-known/decision-dossier-jwks.json`. AgentSafe checks no signature itself.
+
+| Exit | Meaning                                                                                                        |
+| ---- | -------------------------------------------------------------------------------------------------------------- |
+| `0`  | the record was fetched and saved                                                                               |
+| `1`  | not found, refused, unavailable, timed out, no signed dossier in the answer, or a file it cannot write         |
+| `2`  | no key (the message names `agentsafe login --provision`), a bad id, a file already there, or a refused setting |
+
+`--json` prints one line: `dossier` (the summary), `saved`, `jwks` and `verify`.
+
 ### `agentsafe verify chain [file]`
 
 Walks the chained lines of a file, or of standard input, and exits `1` on any break. Also spelled

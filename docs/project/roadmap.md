@@ -86,7 +86,7 @@ intercept`, the redirect as the `<version>-init` image, a Kubernetes Component a
   intent hash ([tag v0.4.1](https://github.com/decionis/agent-safe-pipeline/releases/tag/v0.4.1)).
 - `v0.5.0` (runtime 0.7.0) lets an HTTP route select a published Decionis policy (`policyId`,
   `policyVersion`), adds dedicated hosted enforcement, writes the action space as a document, and
-  adds the [Changed Conditions Test](./docs/changed-conditions-test.md), governed plans and
+  adds the [Changed Conditions Test](../changed-conditions-test.md), governed plans and
   subject-bound sessions ([tag v0.5.0](https://github.com/decionis/agent-safe-pipeline/releases/tag/v0.5.0)).
 - `v0.6.0` (runtime 0.8.0, Govern 2.1.1) puts cumulative limits on the payments a gateway
   forwards, previewed read-only in shadow and counted once on a retry; durable holds any replica
@@ -104,14 +104,14 @@ intercept`, the redirect as the `<version>-init` image, a Kubernetes Component a
   default edge engine; and Govern's change record for a GitHub Actions job attempt
   ([tag v0.7.0](https://github.com/decionis/agent-safe-pipeline/releases/tag/v0.7.0)).
 - `v1.0.0` (library 1.0.0, runtime 1.0.0) is the first stable release, under the
-  [1.0 compatibility promise](./COMPATIBILITY.md#the-10-compatibility-promise): what every `1.x`
+  [1.0 compatibility promise](../../COMPATIBILITY.md#the-10-compatibility-promise): what every `1.x`
   release keeps, and how anything is deprecated before it changes. It adds XML and SOAP bodies a
-  route can show policy ([XML bodies](./docs/gateway/xml.md)) and the
-  [legacy system example](./examples/legacy)
+  route can show policy ([XML bodies](../gateway/xml.md)) and the
+  [legacy system example](../../examples/legacy)
   ([tag v1.0.0](https://github.com/decionis/agent-safe-pipeline/releases/tag/v1.0.0)).
 
 See [GitHub Releases](https://github.com/decionis/agent-safe-pipeline/releases) and the
-[release-verification guide](./CONTRIBUTING.md#releases) for immutable artifacts and verification
+[release-verification guide](../../CONTRIBUTING.md#releases) for immutable artifacts and verification
 instructions.
 
 ## Committed next work
@@ -135,7 +135,7 @@ not imply a release date.
   is, and never claims a control the host still owns.
 
 - Bring Govern, the gate for workflows, home. The `decionis/govern` action's source lives under
-  [`govern/`](./govern/README.md) from 2026-09-21: first as it shipped at v1.9.0, then rewritten in
+  [`govern/`](../../govern/README.md) from 2026-09-21: first as it shipped at v1.9.0, then rewritten in
   Go as one binary for GitHub Actions, GitLab CI, Jenkins and other runners, speaking the execution
   contract the runtime speaks (intent, decision, grant, execution, Decision Dossier) rather than the
   evaluate-decision API, with the repository policy file still a bound input and no local policy
@@ -144,7 +144,7 @@ not imply a release date.
   tap, an installer that verifies before it installs, and a signed `govern/v<version>` module tag
   for `go install`); the action downloads the archive its commit pins and verifies it before
   running, building the same bytes from the commit when no archive exists yet; `govern init`
-  writes a repository's starter files; [`docs/govern.md`](./docs/govern.md) is the page;
+  writes a repository's starter files; [`docs/govern.md`](../govern.md) is the page;
   `decionis/govern@v2` is the Marketplace address, a thin action over this one. Since then: a
   Windows archive (`govern-<version>-windows-x64.zip`, built and smoke-tested on a Windows runner,
   installed by the action there, with PowerShell and `cmd` as shells the gate runs through) and a
@@ -152,13 +152,13 @@ not imply a release date.
   beside the archives). Still to come, on the Decionis side: the public verify link on decisions
   govern makes.
 - Make native verification a deployment location rather than a product: the
-  [Verifying Provider Profile](./docs/authority/verifying-provider.md) states the provider's half
-  of the boundary normatively, with [vectors](./conformance/provider/README.md) any implementation
-  runs and independent verifiers that run them, for [Envoy `ext_authz`](./verifiers/envoy/README.md)
-  and [Kong](./verifiers/kong/README.md) in Go, for
-  [Spring and an Apigee callout](./verifiers/spring/README.md) in Java, for
-  [Rust services](./verifiers/rust/README.md) with a tower layer, and for
-  [ASP.NET Core](./verifiers/dotnet/README.md); and, now that the Decionis OpenAPI carries it,
+  [Verifying Provider Profile](../authority/verifying-provider.md) states the provider's half
+  of the boundary normatively, with [vectors](../../conformance/provider/README.md) any implementation
+  runs and independent verifiers that run them, for [Envoy `ext_authz`](../../verifiers/envoy/README.md)
+  and [Kong](../../verifiers/kong/README.md) in Go, for
+  [Spring and an Apigee callout](../../verifiers/spring/README.md) in Java, for
+  [Rust services](../../verifiers/rust/README.md) with a tower layer, and for
+  [ASP.NET Core](../../verifiers/dotnet/README.md); and, now that the Decionis OpenAPI carries it,
   the effect receipt (VP-3): each verifier builds one, the executor forwards it at finalization,
   and the authority verifies and records it, so the effect plane is provider-attested rather than
   executor-reconciled; the Kong plugin signs one in its response phase for a system of record that
@@ -178,7 +178,7 @@ surface the maintainers then keep working for every release.
 
 - **What counts as a request.** An issue or a
   [Discussion](https://github.com/decionis/agent-safe-pipeline/discussions) opened by someone
-  outside the maintainers ([GOVERNANCE.md](./GOVERNANCE.md)), or their comment on an existing one,
+  outside the maintainers ([governance](../../.github/GOVERNANCE.md)), or their comment on an existing one,
   that names the verifier, profile or channel and the deployment they would use it in. One such
   request is enough to move the item to **Committed next work**, linked to it.
 - **What does not count.** A maintainer's own idea, a reaction with no comment, download or traffic

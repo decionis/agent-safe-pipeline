@@ -120,7 +120,7 @@ for (const directory of exampleDirectories) {
 }
 
 // EVALUATION-PATH.md is a hand-written inventory of files, scripts and
-// packages; discovery.rules.md §3 asks that every such inventory be gated.
+// packages; docs/project/rules/discovery.md §3 asks that every such inventory be gated.
 {
   const { evaluationPathProblems } = await import("./EvaluationPathChecks.mjs");
   const rootManifest = JSON.parse(await read("package.json"));

@@ -18,6 +18,7 @@ import {
   fetchSignedDossier,
   type SignedDossierSummary,
 } from "@decionis/agent-safe-pipeline";
+import { readFileSync } from "node:fs";
 import { GatewayHttpServer } from "../http/GatewayHttpServer.js";
 import { RecordingTarget } from "../http/RecordingTarget.js";
 import {
@@ -193,6 +194,16 @@ export function hostedConfig(
   };
 }
 
+/**
+ * The key the shadow lane's gateway used, for the record fetch: the variable,
+ * else the file it names. hostedConfig admits nothing else: a login's key is
+ * already the variable. A trailing newline is HTTP whitespace, which the
+ * header drops.
+ */
+function hostedApiKey(env: Readonly<Record<string, string | undefined>>): string {
+  return env["DECIONIS_API_KEY"] ?? String(readFileSync(env["DECIONIS_API_KEY_FILE"] as string));
+}
+
 function milestonesOf(lines: readonly string[]): string[] {
   const milestones: string[] = [];
   for (const line of lines) {
@@ -306,7 +317,7 @@ export async function runHostedBoundaryTest(
       try {
         const fetched = await (options.fetchDossier ?? fetchSignedDossier)({
           baseUrl: resolved.config.authority.endpoint,
-          apiKey: resolved.env["DECIONIS_API_KEY"] ?? "",
+          apiKey: hostedApiKey(resolved.env),
           tenantId: resolved.config.authority.tenantId,
           dossierId: first,
           allowInsecureLoopback: resolved.config.authority.allowInsecureLoopback,

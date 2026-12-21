@@ -34,6 +34,7 @@ export function usage(version: string): string {
     "  version              Print the version",
     "",
     "Evidence",
+    "  dossier <id> [--out FILE]  Save a signed Decision Dossier and print the command that checks it",
     "  verify chain [file]  Verify a log's hash chains offline",
     "  verify bundle <dir>  Verify an evidence bundle offline",
     "  verify intent <path> Check Agent-Safe Intent vectors, or hash a binding, offline",

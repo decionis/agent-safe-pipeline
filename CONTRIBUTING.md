@@ -30,7 +30,7 @@ Do not add secrets, production policy data, customer fixtures, generated depende
 Fixtures use synthetic identities and loopback or reserved domains only, and every
 fixture-bearing file needs an entry in [`fixtures/manifest.json`](./fixtures/manifest.json) in the
 same change. Build loopback URLs from `const LOOPBACK_ORIGIN = "http://127.0.0.1"` plus the port,
-not a template literal. [`FIXTURE-PROVENANCE.md`](./FIXTURE-PROVENANCE.md) has the rules. Test
+not a template literal. [`docs/project/fixtures.md`](./docs/project/fixtures.md) has the rules. Test
 escalations locally with `LocalPresence` and `LocalAuthority` from
 `@decionis/agent-safe-pipeline/testing` ([docs/local-testing.md](./docs/local-testing.md)).
 
@@ -50,7 +50,7 @@ what you built in
 each category opens a short form. Open an issue
 for a defect, a reproducible problem or a documentation gap; a question that turns out to be a
 defect moves to an issue. Report a suspected vulnerability privately, as [SECURITY.md](./SECURITY.md)
-describes, never in a discussion or an issue. [SUPPORT.md](./SUPPORT.md) lists where everything else
+describes, never in a discussion or an issue. [support](./.github/SUPPORT.md) lists where everything else
 goes.
 
 ## Acknowledgement within 48 hours
@@ -107,9 +107,9 @@ separate sign-off-only commit.
 
 Every change also requires the protected checks and code-owner review configured for `master`.
 Review covers scope, correctness, tests, fail-closed behavior, dependency and license impact,
-documentation claims, and the trust-boundary rules. See [GOVERNANCE.md](./GOVERNANCE.md) for roles,
+documentation claims, and the trust-boundary rules. See [governance](./.github/GOVERNANCE.md) for roles,
 decisions, access continuity, and maintainer changes. Participation is governed by the
-[Code of Conduct](./CODE_OF_CONDUCT.md).
+[Code of Conduct](./.github/CODE_OF_CONDUCT.md).
 
 ## Releases
 

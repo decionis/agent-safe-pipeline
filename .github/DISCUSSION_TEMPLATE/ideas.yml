@@ -3,7 +3,7 @@ body:
   - type: markdown
     attributes:
       value: |
-        Propose something AgentSafe should do. The most useful ideas start from a real action an agent takes and what went wrong or could not be governed. [ROADMAP.md](https://github.com/decionis/agent-safe-pipeline/blob/master/ROADMAP.md) lists what is planned, and [OPEN-CORE.md](https://github.com/decionis/agent-safe-pipeline/blob/master/OPEN-CORE.md) says what belongs in this open-source runtime and what belongs in Decionis.
+        Propose something AgentSafe should do. The most useful ideas start from a real action an agent takes and what went wrong or could not be governed. [roadmap](https://github.com/decionis/agent-safe-pipeline/blob/master/docs/project/roadmap.md) lists what is planned, and [OPEN-CORE.md](https://github.com/decionis/agent-safe-pipeline/blob/master/OPEN-CORE.md) says what belongs in this open-source runtime and what belongs in Decionis.
   - type: textarea
     id: problem
     attributes:

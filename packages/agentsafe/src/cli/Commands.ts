@@ -3,6 +3,7 @@ import type { CliProcess } from "./CliProcess.js";
 import { runAccept } from "./Accept.js";
 import { runConfig } from "./ConfigCommand.js";
 import { runDoctor } from "./Doctor.js";
+import { runDossier } from "./Dossier.js";
 import { runIdentity } from "./Identity.js";
 import { commandUsage, usage } from "./Help.js";
 import { runInit } from "./Init.js";
@@ -29,6 +30,7 @@ export const GATEWAY_COMMANDS = [
   "config",
   "login",
   "logout",
+  "dossier",
   "version",
   "help",
 ] as const;
@@ -83,6 +85,9 @@ export async function runGatewayCommand(
       return;
     case "logout":
       runLogout(io);
+      return;
+    case "dossier":
+      await runDossier(io, argv);
       return;
     case "version":
       io.stdout(`${packageVersion()}\n`);

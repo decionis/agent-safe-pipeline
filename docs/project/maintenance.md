@@ -16,7 +16,7 @@ Decionis hosted service.
 | Unreleased `master`             | Development     | Receives changes through reviewed pull requests; not a supported release |
 
 What a `1.x` release may and may not change is the
-[1.0 compatibility promise](./COMPATIBILITY.md#the-10-compatibility-promise), so upgrading within
+[1.0 compatibility promise](../../COMPATIBILITY.md#the-10-compatibility-promise), so upgrading within
 `1.x` is the supported path and only the latest minor release receives fixes. When `2.0.0` is
 published, the last `1.x` minor release receives security fixes for six months.
 
@@ -34,7 +34,7 @@ supported release; reporters may be asked to reproduce the issue there.
 ## Change and documentation policy
 
 Every release change must update both workspace and package versions and pass the release checks in
-[CONTRIBUTING.md](./CONTRIBUTING.md). The same pull request must update documentation when it
+[CONTRIBUTING.md](../../CONTRIBUTING.md). The same pull request must update documentation when it
 changes any of the following:
 
 - the proposal, authorization, approval, grant-consumption, or execution trust boundary;
@@ -45,7 +45,7 @@ changes any of the following:
 Reviewers compare affected code with `README.md`, `ARCHITECTURE.md`, `THREAT-MODEL.md`,
 `SECURITY.md`, package documentation, and the public evidence map. A release must not claim a
 planned feature as available. Released capabilities are linked to immutable tags or release
-artifacts; future work remains labeled committed or exploratory in [ROADMAP.md](./ROADMAP.md).
+artifacts; future work remains labeled committed or exploratory in [roadmap](./roadmap.md).
 
 This policy is reviewed before each stable release and whenever the trust boundary, runtime floor,
 or release process changes. Material policy changes are announced in release notes and take effect

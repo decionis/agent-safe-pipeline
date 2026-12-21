@@ -144,7 +144,7 @@ against any conforming authority, and the packed tarball is tested from a clean 
 with no registry access.
 
 **Will the boundary move?** The project commits to the following, and changes to any of them go
-through the [governance process](./GOVERNANCE.md) as trust-boundary changes with project-lead
+through the [governance process](./.github/GOVERNANCE.md) as trust-boundary changes with project-lead
 approval in a public pull request:
 
 1. The pipeline and Commerce Gate runtime packages stay Apache-2.0. The dedicated Claude Desktop wrapper stays MIT, and its bundle preserves the runtime's Apache license and notice. There is no source-available or delayed-open license in the plan.

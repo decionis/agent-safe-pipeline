@@ -33,7 +33,7 @@ Active exploitation, credential exposure, or material user risk may require fast
 
 Before the first stable release, only the latest tagged `0.x` version receives security fixes.
 Consumers should pin exact versions and review release notes. Prerelease and end-of-life behavior is
-defined in the [maintenance and version-support policy](./MAINTENANCE.md).
+defined in the [maintenance and version-support policy](./docs/project/maintenance.md).
 
 ## Integration requirements
 

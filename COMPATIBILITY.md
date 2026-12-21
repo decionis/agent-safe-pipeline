@@ -4,7 +4,7 @@ What release `v1.0.0` runs on, and which versions of its specification and tools
 runtime is the same in every distribution; only the packaging differs
 ([cross-runtime conformance](./conformance/runtime/README.md)). A release that changes a runtime
 requirement or a supported configuration updates this page in the same pull request
-([MAINTENANCE.md](./MAINTENANCE.md#change-and-documentation-policy)).
+([maintenance policy](./docs/project/maintenance.md#change-and-documentation-policy)).
 
 ## The runtime, `agentsafe` 1.0.0
 
@@ -143,7 +143,7 @@ patch release fixes, and neither breaks what is listed below.
   CHANGELOG entry.
 - **Security comes first.** When a trust-boundary defect cannot be fixed without breaking a covered
   surface, the fix ships anyway, in the smallest responsible release, with a security advisory and
-  migration guidance ([MAINTENANCE.md](./MAINTENANCE.md)).
+  migration guidance ([maintenance policy](./docs/project/maintenance.md)).
 
 ### Fixture imports in 1.x
 

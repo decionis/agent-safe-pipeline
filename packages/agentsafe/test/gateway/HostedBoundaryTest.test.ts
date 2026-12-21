@@ -1,3 +1,6 @@
+import { mkdtempSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { LOCAL_AUTHORITY_API_KEY, LocalAuthority } from "@decionis/agent-safe-pipeline/testing";
 import { demoPolicy } from "../../src/gateway/DemoAuthority.js";
@@ -13,6 +16,44 @@ import { closedPort } from "../support/Environment.js";
 
 const TENANT_ID = "00000000-0000-4000-8000-000000000009";
 const LOOPBACK = "http://127.0.0.1";
+
+describe("the hosted boundary test with the key in a file", () => {
+  const authority = new LocalAuthority({ policy: demoPolicy });
+
+  beforeAll(async () => {
+    await authority.start();
+  });
+
+  afterAll(async () => {
+    await authority.stop();
+  });
+
+  it("fetches the first signed record with the key DECIONIS_API_KEY_FILE names", async () => {
+    const keyFile = join(mkdtempSync(join(tmpdir(), "agentsafe-hosted-")), "key");
+    writeFileSync(keyFile, `${LOCAL_AUTHORITY_API_KEY}\n`, { mode: 0o600 });
+    const fromFile = await runHostedBoundaryTest({
+      version: "9.9.9-test",
+      credentials: null,
+      env: {
+        DECIONIS_API_KEY_FILE: keyFile,
+        DECIONIS_TENANT_ID: TENANT_ID,
+        DECIONIS_API_URL: authority.baseUrl,
+        DECIONIS_ALLOW_INSECURE_LOOPBACK: "true",
+        DECIONIS_TIMEOUT_MS: "5000",
+      },
+      surface: null,
+      observationTimeoutMs: 5_000,
+    });
+    expect(fromFile.signedUnavailable).toBeNull();
+    expect(fromFile.signed?.dossierId).toBe(fromFile.dossiers[0]);
+    const fetches = authority.requests.filter((request) =>
+      request.path.startsWith("/v1/protocol/dossiers/"),
+    );
+    expect(fetches.map((request) => request.headers["authorization"])).toEqual([
+      `Bearer ${LOCAL_AUTHORITY_API_KEY}`,
+    ]);
+  }, 30_000);
+});
 
 describe("the hosted boundary test", () => {
   const authority = new LocalAuthority({ policy: demoPolicy });

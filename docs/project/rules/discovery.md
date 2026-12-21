@@ -2,7 +2,7 @@
 
 These rules keep the AgentSafe repository and its `@decionis/agent-safe-pipeline` package
 discoverable by developers, search systems, and AI agents without overstating what the package
-ships. They apply alongside `coding.rules.md` and `security.rules.md`.
+ships. They apply alongside `docs/project/rules/coding.md` and `docs/project/rules/security.md`.
 
 ## 1. Verify before claiming
 

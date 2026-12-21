@@ -36,8 +36,8 @@ figures and the budgets its suite asserts ([card authorization](../banking/card-
 ## Who supports what
 
 - This repository is a public reference implementation. It carries no response-time commitment for
-  issues or pull requests ([SUPPORT.md](../../SUPPORT.md)), and its maintenance policy is not a
-  service-level agreement ([MAINTENANCE.md](../../MAINTENANCE.md)). Vulnerability reports have the
+  issues or pull requests ([support](../../.github/SUPPORT.md)), and its maintenance policy is not a
+  service-level agreement ([maintenance policy](../project/maintenance.md)). Vulnerability reports have the
   targets in [SECURITY.md](../../SECURITY.md).
 - The Decionis service is operated under its own terms. [OPEN-CORE.md](../../OPEN-CORE.md) states
   the seam between what this repository ships and what Decionis operates.

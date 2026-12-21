@@ -33,7 +33,7 @@ describe("LintMarkdown", () => {
     assert.equal(isLinted("packages/pipeline/dist/README.md"), false);
     assert.equal(isLinted("coverage/index.md"), false);
     assert.equal(isLinted("brief.pipeline.md"), false);
-    assert.equal(isLinted("brief.docker-ecosystem.md"), false);
+    assert.equal(isLinted("docs/project/briefs/docker/ecosystem.md"), false);
     assert.equal(isLinted("docs/brief.pipeline.md"), true);
   });
 

@@ -69,7 +69,9 @@ Then:
    what enforcement would have done. Policy is written and released in Decionis, never here.
 2. `agentsafe status` prints that shadow report, by action, and the setting that turns enforcement
    on.
-3. The [quickstart](https://github.com/decionis/agent-safe-pipeline/blob/master/docs/quickstart/README.md)
+3. `agentsafe dossier <dossier-id>` saves one of the signed records Decionis left and prints the
+   `@decionis/verify` command that checks it against published keys, with no key or account.
+4. The [quickstart](https://github.com/decionis/agent-safe-pipeline/blob/master/docs/quickstart/README.md)
    walks the rest, and `agentsafe doctor` names anything that would stop the gateway from
    governing.
 

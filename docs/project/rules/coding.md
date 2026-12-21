@@ -2,7 +2,7 @@
 
 These rules apply to the AgentSafe repository, including the publishable
 `@decionis/agent-safe-pipeline` package, runnable examples, repository automation, and documentation.
-They are release requirements alongside `security.rules.md` and `discovery.rules.md`.
+They are release requirements alongside `docs/project/rules/security.md` and `docs/project/rules/discovery.md`.
 
 ## 1. Structure and naming
 

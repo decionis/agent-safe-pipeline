@@ -40,7 +40,7 @@ entry is authoritative because this monorepo has one root workspace and lockfile
 Dependabot runs each Monday. Maintainers review new alerts and failed audit jobs during the next
 business-day triage window. `security@decionis.com` owns vulnerability severity and disclosure
 decisions; repository maintainers own compatible upgrades, regression tests, and release delivery.
-Dependency exceptions require the project-lead approval defined in `GOVERNANCE.md` and must record
+Dependency exceptions require the project-lead approval defined in `.github/GOVERNANCE.md` and must record
 scope, rationale, compensating controls, and an expiry or removal condition.
 
 The response clock begins when an alert or report is received:
@@ -73,7 +73,7 @@ Closed:
 - [GHSA-86w9-cpqp-85rv](https://github.com/advisories/GHSA-86w9-cpqp-85rv) (`node-forge`, approved
   2026-10-02) reached the workspace only through the development dependency `@anthropic-ai/mcpb`. The
   Claude Desktop extension was migrated to its own `McpbArchive.mjs` packer, removing that
-  dependency. Commerce now owns the extension; its [released-source index](./packages/mcp/extension/claude/README.md)
+  dependency. Commerce now owns the extension; its [released-source index](../../packages/mcp/extension/claude/README.md)
   preserves the historical implementation and licenses.
 - [GHSA-vfj7-8cjw-p6xm](https://github.com/advisories/GHSA-vfj7-8cjw-p6xm) (`braces`) reached the
   workspace only through the development dependency `markdownlint-cli2`. Markdown is now linted by

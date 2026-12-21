@@ -48,4 +48,4 @@ assess and resolve the report, subject to legal and safety obligations.
 
 A person affected by an enforcement decision may request review by an uninvolved maintainer. The
 reviewer documents whether the decision is upheld, changed, or returned for further fact-finding.
-Project roles and the authority to change access are defined in [GOVERNANCE.md](./GOVERNANCE.md).
+Project roles and the authority to change access are defined in [governance](./GOVERNANCE.md).

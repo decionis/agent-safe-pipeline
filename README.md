@@ -344,14 +344,15 @@ nothing installed:
 ```bash
 npx @decionis/agentsafe login --provision
 npx @decionis/agentsafe test --hosted
+npx @decionis/agentsafe dossier <dossier-id>
 ```
 
 The first command mints the workspace (50 governed decisions a month, no sign-up, email or card)
 and stores its key in `~/.config/agentsafe/credentials.json`. The second runs the boundary test with
-Decionis deciding and names the signed records it left. From a clone of this repository,
-`pnpm decionis:verify <dossier-id>` fetches one with that key and checks it against the published
-keys; anyone you hand the saved record to can repeat the check with
-[`@decionis/verify`](#verify-decision-dossiers) and no account.
+Decionis deciding and names the signed records it left. The third fetches one with that key, saves
+it, and prints the [`@decionis/verify`](#verify-decision-dossiers) command that checks it against
+the published keys. That check needs no key and no account, so anyone you hand the saved record to
+can repeat it.
 
 The library's examples ask Decionis the same way with one variable, and end by naming the dossier
 and the command that verifies it:
@@ -512,7 +513,8 @@ The rest of this page is about governing your own agents' writes. The repository
 - [`spec/`](./spec), [`conformance/`](./conformance), [`dossiers/`](./dossiers/), [`verifiers/`](./verifiers): specifications, vectors, the dossier corpus and provider-side verifiers.
 - [`docs/`](./docs): concepts, protocol pages, [incident response](./docs/incident-response.md) and [bypass resistance](./docs/bypass-resistance.md).
 - [`ARCHITECTURE.md`](./ARCHITECTURE.md), [`THREAT-MODEL.md`](./THREAT-MODEL.md), [`SECURITY-EVIDENCE.md`](./SECURITY-EVIDENCE.md): trust boundary, abuse analysis and the control-to-evidence map with published gaps.
-- [`FIXTURE-PROVENANCE.md`](./FIXTURE-PROVENANCE.md), [`DEPENDENCY-LICENSES.md`](./DEPENDENCY-LICENSES.md), [`PUBLICATION-SIGNOFFS.md`](./PUBLICATION-SIGNOFFS.md): fixtures, licenses and the human decisions automation cannot make.
+- [`DEPENDENCY-LICENSES.md`](./DEPENDENCY-LICENSES.md): the license of every dependency, generated from the lockfile.
+- [`docs/project/`](./docs/project): how the project runs: the [roadmap](./docs/project/roadmap.md), the [maintenance policy](./docs/project/maintenance.md), the [dependency policy](./docs/project/dependencies.md), [fixture provenance](./docs/project/fixtures.md), the [publication sign-offs](./docs/project/signoffs.md) (the human decisions automation cannot make) and the coding, security and discovery [rules](./docs/project/rules). Governance, support and the code of conduct are in [`.github/`](./.github).
 
 New here? [ONBOARDING.md](./ONBOARDING.md) walks the adopter's path for six families (AI agent,
 commerce, banking, proof of human, autonomous workflows, infrastructure), and the
