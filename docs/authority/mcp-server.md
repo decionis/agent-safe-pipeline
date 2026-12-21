@@ -1,25 +1,28 @@
-# Govern an MCP server's tools: `agentsafe mcp`
+# Govern an MCP server's tools
 
 `agentsafe mcp` puts the MCP servers your agent already uses behind authority you delegate. Your
 agent connects to AgentSafe instead of to them and sees the same tools. Calls that change nothing
 go straight through. Each call that changes something runs only within that authority: your policy
-clears routine calls, exceptions wait for a person, and every decision leaves a signed record an
-auditor can check. Nothing about the upstream servers changes, and the agent needs no code change:
-only the server entry in its MCP configuration does.
+clears routine calls, exceptions wait for a person, and every decision leaves a record an auditor
+can check. Nothing about the upstream servers changes, and the agent needs no code change: only
+the server entry in its MCP configuration does.
+
+The agent talks MCP to `agentsafe mcp`; each call that changes something goes to Decionis first;
+only a call within policy reaches your server, once, with the arguments that were decided:
 
 ```text
 agent (Claude, Cursor, an Agents SDK app, ...)
   │  MCP: initialize, tools/list, tools/call
   ▼
 agentsafe mcp   ── the exact call ──▶ Decionis evaluates your policy
-  │  within policy only: the call, once, with the arguments that were decided
+  │  within policy only: the call, once
   ▼
 the MCP servers you already run (stdio or streamable HTTP)
 ```
 
-Under the hood each governed call becomes an intent, and Decionis answers `ALLOW` (forwarded once),
-`ESCALATE` (held for a person) or `BLOCK` (refused); the model reads the last two as a tool result,
-and nothing is forwarded.
+Under the hood each governed call becomes an intent. A call within policy is forwarded once
+(`ALLOW`), one that needs a person is held (`ESCALATE`), and one outside policy is refused
+(`BLOCK`); the model reads the last two as a tool result, and nothing is forwarded.
 
 ## Try it in one command
 
@@ -29,17 +32,26 @@ npx -y @decionis/agentsafe mcp --demo
 
 In a terminal, this runs a scripted session against a built-in synthetic billing server and the
 local demo authority, with nothing installed, no key and no network: a read goes straight through,
-a USD 50 refund is forwarded once, a USD 500 refund is held for a person, a USD 5,000 refund is
-refused, and a tool the profile never sorted stays hidden. It exits `0` only when the server
-received exactly what it should have. The run reads:
+a USD 50 refund is forwarded once, a USD 500 refund stops for a person's approval (the demo has no
+approver to give it), a USD 5,000 refund is refused, and a tool the profile never sorted stays
+hidden. It exits `0` only when the server received exactly what it should have. The run reads:
 
 ```text
-  call                               AgentSafe                                      billing server
-✓ get_payment                        a read, forwarded without a decision           received it
-✓ refund_payment amountMinor=5000    allowed, forwarded once                        received it
-✓ refund_payment amountMinor=50000   held for a person to approve                   received nothing
-✓ refund_payment amountMinor=500000  refused by policy                              received nothing
-✓ delete_customer                    refused: in neither the profile nor the reads  received nothing
+✓ get_payment: as expected
+    AgentSafe       a read, forwarded without a decision
+    billing server  received it
+✓ refund_payment amountMinor=5000 (USD 50.00): as expected
+    AgentSafe       allowed, forwarded once
+    billing server  received it
+✓ refund_payment amountMinor=50000 (USD 500.00): as expected
+    AgentSafe       stopped for a person's approval (the demo cannot give one)
+    billing server  received nothing
+✓ refund_payment amountMinor=500000 (USD 5,000.00): as expected
+    AgentSafe       refused by policy
+    billing server  received nothing
+✓ delete_customer: as expected
+    AgentSafe       refused: in neither the profile nor the reads
+    billing server  received nothing
 …
 Verdict     THE AGENT ACTED ONLY WITHIN THE AUTHORITY IT WAS GIVEN
 ```
@@ -67,29 +79,63 @@ profile, upstream or reads of its own.
 ## Put it in front of your own server
 
 Three steps: list the server's tools, sort them, then point the client at AgentSafe. Use absolute
-paths throughout, because MCP clients do not start servers in your project directory, and a
-relative path stops `agentsafe mcp` with `MCP_PROFILE_UNREADABLE`. It needs Node.js 22.14 or later
-on the `PATH` your MCP client uses.
+paths throughout (shown as `/ABSOLUTE/PATH/TO`; on Windows, `C:\\path\\to` with doubled
+backslashes inside JSON), because MCP clients do not start servers in your project directory, and
+a relative path stops `agentsafe mcp` with `MCP_PROFILE_UNREADABLE`.
+
+It needs Node.js 22.14 or later on the `PATH` your MCP client uses. A client started from the Dock,
+Finder or the Start menu does not read your shell's profile, so a Node.js from nvm, asdf or
+Homebrew may be missing; the client's log then shows `spawn npx ENOENT` or an old Node.js. Set
+`"command"` to the absolute path `which npx` prints, or give the entry
+`"env": { "PATH": "<the directory holding node>:/usr/bin:/bin" }`.
 
 **1. List the tools.** `--discover` starts the server, lists its tools and writes a profile
 skeleton:
 
 ```bash
-npx -y @decionis/agentsafe mcp --discover -- node /Users/you/billing/billing-server.js \
-  > /Users/you/billing/billing.mcp.json
+npx -y @decionis/agentsafe mcp --discover -- node /ABSOLUTE/PATH/TO/billing-server.js \
+  > /ABSOLUTE/PATH/TO/billing.mcp.json
 ```
 
-It also prints a `--read` line naming every tool.
+On stderr it prints a `--read` line for the tools the server marks read-only, and lists the rest
+for you to decide. Check the `--read` line too: a server's own marking is a hint, not a promise.
 
-**2. Sort them.** In the skeleton, keep each tool that changes something and fill in its `action`,
-`target`, `consequential` arguments and the profile's `system` ([the profile](#the-profile-and-the-reads)
-shows a finished one). Move each tool that changes nothing out of the profile and onto the
-`--read` line. The skeleton will not load until a person has done this, so nothing is governed by
-a guess.
+**2. Sort them.** In the skeleton, keep each tool that changes something and fill in four fields;
+move each tool that changes nothing out of the profile and onto the `--read` line. The skeleton
+will not load until a person has done this, so nothing is governed by a guess. For one tool, the
+skeleton's entry and the sorted one:
+
+```json
+{ "tool": "refund_payment", "action": "", "target": "", "consequential": [] }
+```
+
+```json
+{
+  "tool": "refund_payment",
+  "action": "payment.refund",
+  "target": "billing:payment:{paymentId}",
+  "consequential": ["paymentId", "amountMinor"]
+}
+```
+
+- `action`: what the call does, lower case with dots, such as `payment.refund`.
+- `target`: what it acts on, with the argument that names it in braces.
+- `consequential`: the arguments that decide what it does; policy reads these.
+- `system` (once, at the top of the profile): the system the server fronts, such as `billing`.
+
+[The profile](#the-profile-and-the-reads) shows a finished one.
 
 **3. Point the client at AgentSafe, in shadow.** Replace the server's entry with one that starts
-AgentSafe, and put the server's own command after `--`. For Claude Desktop and Cursor
-(`mcpServers`):
+AgentSafe, put the server's own command after `--`, and keep the server's own `env`. The entry
+lives in:
+
+- Claude Desktop: `~/Library/Application Support/Claude/claude_desktop_config.json` on macOS,
+  `%APPDATA%\Claude\claude_desktop_config.json` on Windows. Quit and reopen Claude Desktop after
+  editing it.
+- Cursor: `~/.cursor/mcp.json`, or `.cursor/mcp.json` in a project.
+- VS Code: `.vscode/mcp.json` in a project.
+
+For Claude Desktop and Cursor (`mcpServers`):
 
 ```json
 {
@@ -103,30 +149,60 @@ AgentSafe, and put the server's own command after `--`. For Claude Desktop and C
         "--mode",
         "SHADOW",
         "--profile",
-        "/Users/you/billing/billing.mcp.json",
+        "/ABSOLUTE/PATH/TO/billing.mcp.json",
         "--read",
         "get_payment",
         "--",
         "node",
-        "/Users/you/billing/billing-server.js"
-      ]
+        "/ABSOLUTE/PATH/TO/billing-server.js"
+      ],
+      "env": { "BILLING_API_KEY_FILE": "/ABSOLUTE/PATH/TO/billing.key" }
     }
   }
 }
 ```
 
-VS Code's `.vscode/mcp.json` takes the same `command` and `args` under `"servers"`, with
-`"type": "stdio"`. In Claude Code:
+For VS Code (`servers`, with a `type`):
+
+```json
+{
+  "servers": {
+    "billing": {
+      "type": "stdio",
+      "command": "npx",
+      "args": [
+        "-y",
+        "@decionis/agentsafe",
+        "mcp",
+        "--mode",
+        "SHADOW",
+        "--profile",
+        "/ABSOLUTE/PATH/TO/billing.mcp.json",
+        "--read",
+        "get_payment",
+        "--",
+        "node",
+        "/ABSOLUTE/PATH/TO/billing-server.js"
+      ],
+      "env": { "BILLING_API_KEY_FILE": "/ABSOLUTE/PATH/TO/billing.key" }
+    }
+  }
+}
+```
+
+In Claude Code:
 
 ```bash
 claude mcp add billing -- npx -y @decionis/agentsafe mcp --mode SHADOW \
-  --profile /Users/you/billing/billing.mcp.json --read get_payment \
-  -- node /Users/you/billing/billing-server.js
+  --profile /ABSOLUTE/PATH/TO/billing.mcp.json --read get_payment \
+  -- node /ABSOLUTE/PATH/TO/billing-server.js
 ```
 
-AgentSafe starts the server as its child process with AgentSafe's own environment: the entry's
-`env`, or files AgentSafe reads. The server's credentials go there, never into a tool call the
-model can see or change, and the agent cannot reach the server around AgentSafe.
+AgentSafe starts the server as its child process. The entry's `env` reaches the server, except
+AgentSafe's own settings: every variable starting `DECIONIS_` or `AGENTSAFE_` is removed from the
+server's environment, so the server never sees the authority's key. The server's credentials go
+in `env` or in files it reads, never into a tool call the model can see or change, and the agent
+cannot reach the server around AgentSafe.
 
 A server that already runs somewhere and speaks MCP's streamable-HTTP transport is named with
 `--upstream` instead, and its credential with `--upstream-credential`: a header AgentSafe sets on
@@ -145,7 +221,7 @@ never holds the value.
         "--mode",
         "SHADOW",
         "--profile",
-        "/Users/you/billing/billing.mcp.json",
+        "/ABSOLUTE/PATH/TO/billing.mcp.json",
         "--upstream",
         "https://billing-mcp.internal.example/mcp",
         "--upstream-credential",
@@ -156,7 +232,39 @@ never holds the value.
 }
 ```
 
-Run in shadow until the decisions are what you expect, then change `SHADOW` to `ENFORCEMENT`.
+## Move from the demo authority to Decionis
+
+With no key, the local demo authority decides with a synthetic policy, and says so on every line.
+It only observes: in front of your own server it runs in `SHADOW`, and `--mode ENFORCEMENT`
+without a key refuses to start (`MCP_AUTHORITY_DEMO_ENFORCING`), so a synthetic policy never
+governs a real server.
+
+To have Decionis decide under your policy, run `npx @decionis/agentsafe login` once on the same
+machine (`login --provision` mints a free workspace that decides in shadow only), and the entry
+needs nothing more. Or give the entry the key in a file, since MCP clients do not pass your
+shell's variables on:
+
+```json
+{
+  "mcpServers": {
+    "billing": {
+      "command": "npx",
+      "args": ["-y", "@decionis/agentsafe", "mcp", "--mode", "SHADOW", "..."],
+      "env": {
+        "DECIONIS_API_KEY_FILE": "/ABSOLUTE/PATH/TO/decionis-key",
+        "DECIONIS_TENANT_ID": "00000000-0000-4000-8000-000000000000"
+      }
+    }
+  }
+}
+```
+
+`DECIONIS_TENANT_ID` is your Decionis organization's id, a UUID; the one above is a placeholder.
+A provisional workspace's key decides in shadow only. To enforce, use a key from your Decionis
+organization.
+
+Run in shadow until the decisions are what you expect, then change `SHADOW` to `ENFORCEMENT`. To
+go back, remove the key; to stop governing a server, restore its original entry.
 
 ## Check that it is working
 
@@ -171,25 +279,13 @@ transport, so everything for you goes to stderr, which your client keeps in its 
 The first line is `MCP_STARTED`, with the mode, the authority (`local/demo` or `decionis`), the
 upstream server and the governed and read tools. Each tool call then adds an `MCP_CALL` line (tool,
 verdict, whether it ran, reason, intent hash, dossier id) and hash-chained evidence lines. In shadow
-the verdict is what enforcement would have done. Save the log and `agentsafe verify chain <file>`
-checks the evidence offline.
+the verdict is what enforcement would have done.
 
-## Move from the demo authority to Decionis
-
-With no key, the local demo authority decides with a synthetic policy, and says so on every line.
-To have Decionis decide under your policy, run `npx @decionis/agentsafe login` once on the same
-machine, and the entry needs nothing more. Or give the entry the key, since MCP clients do not pass
-your shell's variables on:
-
-```json
-"env": {
-  "DECIONIS_API_KEY_FILE": "/Users/you/secrets/decionis-key",
-  "DECIONIS_TENANT_ID": "<your organization's id>"
-}
-```
-
-A provisional workspace's key decides in shadow only. To enforce, use a key from your Decionis
-organization. To go back, remove the key; to stop governing a server, restore its original entry.
+Client logs rotate, and some clients prefix each line with a time and a level. For evidence you
+keep, add `--evidence-file /ABSOLUTE/PATH/TO/billing-evidence.jsonl` (or set
+`AGENTSAFE_EVIDENCE_FILE`): every evidence line is appended there as well, and
+`agentsafe verify chain /ABSOLUTE/PATH/TO/billing-evidence.jsonl` checks it offline.
+`agentsafe verify chain` also reads a client log whose lines carry such a prefix.
 
 ## When a call needs a person
 
@@ -222,8 +318,8 @@ most 1,000 holds, in memory: a restart forgets them, and a call it cannot hold s
 (`HOLD_CAPACITY_EXCEEDED`). Who approves is the policy's: `agentsafe mcp` names no approver and
 holds no Presence credential.
 
-**Without it**, and always under the local demo authority, nothing is held, so no approval can
-resume the call through this server. The model reads "Not run: this action needs a person's
+**Without it**, and always under the local demo authority, nothing is held: the call stops, and
+no approval can resume it through this server. The model reads "Not run: this action needs a person's
 approval, and no approval can resume it through this server (ESCALATION_NOT_RESUMABLE). Do not
 retry it.", with `retry: "never"` and `hold.reasonCodes` ending in `PRESENCE_NOT_CONFIGURED`.
 `--demo` never turns it on: under the demo authority no one can approve.
@@ -233,23 +329,27 @@ retry it.", with `retry: "never"` and `hold.reasonCodes` ending in `PRESENCE_NOT
 Every refusal to start is one JSON line on stderr and exit `2`, before the upstream server is
 started:
 
-| Event                       | What to do                                                                                    |
-| --------------------------- | --------------------------------------------------------------------------------------------- |
-| `MCP_MODE_REQUIRED`         | Add `--mode SHADOW` or `--mode ENFORCEMENT`; there is no default.                             |
-| `MCP_PROFILE_REQUIRED`      | Add `--profile` with the profile's absolute path.                                             |
-| `MCP_PROFILE_UNREADABLE`    | Use an absolute path; the client's working directory is not your project.                     |
-| `MCP_PROFILE_INVALID`       | Finish sorting the skeleton: every governed tool needs its `action`, `target` and `system`.   |
-| `MCP_READ_GOVERNED`         | A tool is in the profile and on `--read`; keep it in one.                                     |
-| `MCP_UPSTREAM_REQUIRED`     | Put the server's command after `--`, or name it with `--upstream`.                            |
-| `MCP_UPSTREAM_AMBIGUOUS`    | Use `--` or `--upstream`, not both.                                                           |
-| `MCP_TENANT_REQUIRED`       | With a key, set `--tenant` or `DECIONIS_TENANT_ID` to your organization's id.                 |
-| `MCP_AUTHORITY_SHADOW_ONLY` | A provisional workspace enforces nothing; log in with an organization key, or use `SHADOW`.   |
-| `MCP_AUTHORITY_REQUIRED`    | The demo authority is refused under `NODE_ENV=production`; set a Decionis key.                |
-| `MCP_PRESENCE_INVALID`      | Managed escalation needs `ENFORCEMENT` and a Decionis key; the variable is `true` or `false`. |
+| Event                          | What to do                                                                                    |
+| ------------------------------ | --------------------------------------------------------------------------------------------- |
+| `MCP_MODE_REQUIRED`            | Add `--mode SHADOW` or `--mode ENFORCEMENT`; there is no default.                             |
+| `MCP_PROFILE_REQUIRED`         | Add `--profile` with the profile's absolute path.                                             |
+| `MCP_PROFILE_UNREADABLE`       | Use an absolute path; the event's `cwd` is where the client started AgentSafe.                |
+| `MCP_PROFILE_INVALID`          | Finish sorting the skeleton; `errors` names each tool and field, with an example value.       |
+| `MCP_READ_GOVERNED`            | A tool is in the profile and on `--read`; keep it in one.                                     |
+| `MCP_UPSTREAM_REQUIRED`        | Put the server's command after `--`, or name it with `--upstream`.                            |
+| `MCP_UPSTREAM_AMBIGUOUS`       | Use `--` or `--upstream`, not both.                                                           |
+| `MCP_TENANT_REQUIRED`          | With a key, set `--tenant` or `DECIONIS_TENANT_ID` to your organization's id.                 |
+| `MCP_AUTHORITY_SHADOW_ONLY`    | A provisional workspace enforces nothing; log in with an organization key, or use `SHADOW`.   |
+| `MCP_AUTHORITY_REQUIRED`       | The demo authority is refused under `NODE_ENV=production`; set a Decionis key.                |
+| `MCP_AUTHORITY_DEMO_ENFORCING` | The demo authority enforces only for `--demo`; use `SHADOW`, or set a Decionis key.           |
+| `MCP_EVIDENCE_FILE_INVALID`    | Give `--evidence-file` an absolute path to a file AgentSafe can append to.                    |
+| `MCP_PRESENCE_INVALID`         | Managed escalation needs `ENFORCEMENT` and a Decionis key; the variable is `true` or `false`. |
 
 A server that will not start, or does not speak MCP, stops `agentsafe mcp` with
 `MCP_UPSTREAM_UNAVAILABLE` or `MCP_UPSTREAM_PROTOCOL` and exit `1`; run its command on its own
-first.
+first. If the log has no JSON line from AgentSafe at all, the client could not start it: a
+`spawn npx ENOENT` or an old Node.js is the `PATH` problem in
+[Put it in front of your own server](#put-it-in-front-of-your-own-server).
 
 ## Three ways to run it
 
@@ -276,10 +376,11 @@ The options:
 | `--actor <id>`                          | the intent's actor; else `AGENTSAFE_MCP_ACTOR`, else `mcp-agent`                                                                                                                                                                    |
 | `--tenant <uuid>`                       | the Decionis organization, with a key; else `DECIONIS_TENANT_ID`, else the stored login's                                                                                                                                           |
 | `--subject <id>`                        | the session subject a governed tool's subject argument must name                                                                                                                                                                    |
-| `--discover`                            | list the upstream server's tools, print a profile skeleton and a `--read` line, and exit                                                                                                                                            |
+| `--discover`                            | list the upstream server's tools, print a profile skeleton and a `--read` line for the tools the server marks read-only, and exit                                                                                                   |
 | `--upstream <url>`                      | the upstream server's streamable-HTTP endpoint, instead of `-- <command>`: https, or plain http on loopback, the gateway's rule for an upstream                                                                                     |
 | `--demo`                                | the built-in synthetic billing server and the demo authority; [Try it in one command](#try-it-in-one-command)                                                                                                                       |
 | `--upstream-credential <header>=<file>` | with `--upstream`: the header AgentSafe presents, and the file holding its value; the header follows the gateway's rule for an upstream credential                                                                                  |
+| `--evidence-file <path>`                | also append every evidence line to this file (absolute path, created `0600`); else `AGENTSAFE_EVIDENCE_FILE`. stderr keeps them too                                                                                                 |
 | `--presence-managed`                    | hold a call that needs a person, and run it once approved when the agent makes it again; else `AGENTSAFE_PRESENCE_MANAGED=true`. `ENFORCEMENT` with a Decionis key only ([When a call needs a person](#when-a-call-needs-a-person)) |
 
 ### On your own gateway
@@ -296,14 +397,33 @@ mcp:
 ```
 
 The agent's MCP client connects to `https://<your gateway>/mcp`, with the tenant key as a header
-(`AgentSafe-Tenant-Key`) when the gateway has one. In Cursor, which takes a `url` and `headers`:
+(`AgentSafe-Tenant-Key`) when the gateway has one. Keep the key out of the file itself: Cursor
+reads `${env:NAME}` from your environment, and VS Code prompts for an `inputs` entry marked
+`"password": true`. Do not commit a project-level MCP configuration that holds a key. In Cursor:
 
 ```json
 {
   "mcpServers": {
     "billing": {
       "url": "https://agentsafe.internal.example/mcp",
-      "headers": { "AgentSafe-Tenant-Key": "<the gateway's tenant key>" }
+      "headers": { "AgentSafe-Tenant-Key": "${env:AGENTSAFE_TENANT_KEY}" }
+    }
+  }
+}
+```
+
+In VS Code (`.vscode/mcp.json`):
+
+```json
+{
+  "inputs": [
+    { "id": "tenant-key", "type": "promptString", "description": "Tenant key", "password": true }
+  ],
+  "servers": {
+    "billing": {
+      "type": "http",
+      "url": "https://agentsafe.internal.example/mcp",
+      "headers": { "AgentSafe-Tenant-Key": "${input:tenant-key}" }
     }
   }
 }
@@ -329,16 +449,16 @@ yet ([hosted](../install/hosted.md)). Once a tenant is onboarded, its MCP server
 own hostname, `https://{id}.decionisedge.com/mcp`, by the same gateway that serves its HTTP
 traffic, with its tenant key, rate, proof, mode and evidence. Decionis adds `/mcp` to the tenant's
 registry entry, and the agent's MCP configuration names the address and the tenant key (Cursor's
-form shown):
+form shown; replace `{id}` with the tenant's id, and set both variables in your environment):
 
 ```json
 {
   "mcpServers": {
     "billing": {
-      "url": "https://acme.decionisedge.com/mcp",
+      "url": "https://{id}.decionisedge.com/mcp",
       "headers": {
-        "AgentSafe-Tenant-Key": "<tenant key>",
-        "Authorization": "Bearer <your billing server's token>"
+        "AgentSafe-Tenant-Key": "${env:AGENTSAFE_TENANT_KEY}",
+        "Authorization": "Bearer ${env:BILLING_MCP_TOKEN}"
       }
     }
   }
@@ -392,7 +512,9 @@ The tools that change nothing are named to the proxy, not to the profile, becaus
 a published contract about consequential tools:
 
 ```bash
-agentsafe mcp --mode SHADOW --profile billing.mcp.json --read get_payment --read list_refunds -- node billing-server.js
+npx -y @decionis/agentsafe mcp --mode SHADOW \
+  --profile /ABSOLUTE/PATH/TO/billing.mcp.json --read get_payment --read list_refunds \
+  -- node /ABSOLUTE/PATH/TO/billing-server.js
 ```
 
 - A tool in the profile is governed: decided before it runs, forwarded once on `ALLOW`.
@@ -403,8 +525,9 @@ agentsafe mcp --mode SHADOW --profile billing.mcp.json --read get_payment --read
   cannot quietly add an ungoverned path; it appears once someone decides which it is.
 
 `agentsafe mcp --discover -- <command>` connects to the upstream server, lists its tools and
-prints a profile skeleton (stdout) and a `--read` line (stderr) with every tool left unassigned,
-for a person to sort. The skeleton's `action`, `target`, `system` and `consequential` are empty on
+prints a profile skeleton (stdout) with every tool left unassigned, for a person to sort. On
+stderr it prints a `--read` line only for the tools the server itself marks read-only (MCP's
+`readOnlyHint`), and lists every other tool, unmarked or destructive, as one to decide. The skeleton's `action`, `target`, `system` and `consequential` are empty on
 purpose: the profile does not load until someone fills them in, and the tools that change nothing
 come out of it and into `--read`.
 
@@ -493,15 +616,8 @@ The intent's actor and tenant come from AgentSafe's side, never from the model:
   amount is `ALLOW`. It is for trying the proxy, so it refuses to start with `NODE_ENV=production`
   (`MCP_AUTHORITY_REQUIRED`).
 
-Every refusal to start is one JSON line on stderr and exit `2`, before the upstream server is
-started.
-
-## Shadow first
-
-`--mode` has no default. In `SHADOW` every governed call is forwarded as it would have been, and
-the decision it would have had is recorded, as for HTTP. Run in shadow until the decisions are
-what you expect, then change one word. A tool in neither the profile nor `--read` is refused in
-shadow too: shadow observes the governed tools, it does not open the unsorted ones.
+`--mode` has no default. A tool in neither the profile nor `--read` is refused in shadow too:
+shadow observes the governed tools, it does not open the unsorted ones.
 
 ## What the operator sees
 
@@ -510,7 +626,7 @@ stdout is the MCP transport, so everything for the operator is on stderr, one JS
 `MANAGED` or `NONE`), an `MCP_CALL` line per tool call (tool, `kind`, verdict, `executed`, reason,
 intent hash, dossier id, and `"resumed": true` when the call resumed a held one), and the
 hash-chained evidence lines (`agent-safe.executor-evidence/1`) that
-`agentsafe verify chain` reads. With managed escalation, a hold and a refused resume are
+`agentsafe verify chain` reads, also appended to `--evidence-file` when one is set. With managed escalation, a hold and a refused resume are
 `ESCALATION_HELD` and `ESCALATION_REFUSED` lines on a second chain,
 `agent-safe.gateway-events/1`, as a gateway writes them. In shadow the `MCP_CALL` line comes when the observation does,
 after the agent already has its result. On a gateway, `MCP_CALL` is a line on the gateway's own
@@ -542,45 +658,15 @@ output beside its `INTERCEPTED` lines, and the evidence is on its chain.
   connection to the server, or its credential, has an ungoverned path;
   `agentsafe probe-containment` is the check for one.
 
-## Listing
-
-`agentsafe mcp` is an MCP server, and is listed as one: the official MCP Registry under
-`com.decionis/agentsafe`, as the npm package `@decionis/agentsafe` with the stdio transport.
-[`packages/agentsafe/server.json`](../../packages/agentsafe/server.json) is the entry: it starts
-`npx @decionis/agentsafe mcp`, asks for `--mode` (the command itself has no default), `--profile` and `--upstream`, and
-offers `--read`, `--upstream-credential`, the Decionis key and `AGENTSAFE_PRESENCE_MANAGED`
-(the registry has no form for a flag without a value, so `--presence-managed` is not offered). A registry form cannot express a
-child process after `--`, so an entry installed from the registry fronts a server by its URL; to
-front a local command, use the configuration in
-[Put it in front of your own server](#put-it-in-front-of-your-own-server). The package names the entry in its `mcpName`, which
-is how the registry admits it.
-[`.github/workflows/mcp-registry.yml`](../../.github/workflows/mcp-registry.yml) publishes the
-entry exactly as a release tag has it, once npm carries that runtime version: each release calls
-it, and a maintainer can run it by hand with a tag (for example `v0.7.1`) to list a release that
-is already out. A version the registry already lists is left alone. The hosted form is listed where a listing can name a per-tenant address.
-It is also listed on [mcpservers.org](https://mcpservers.org/servers/decionis/agent-safe-pipeline).
-
-`agentsafe mcp` has no tools of its own, so a directory that starts a server to read its tools
-(Glama does) runs it in front of the synthetic billing server in
-[`examples/mcp-tool-gate`](../../examples/mcp-tool-gate), in shadow with the local demo authority:
-no key and no network. From a checkout, after `pnpm install` and a build of the runtime and the
-example:
-
-```bash
-node packages/agentsafe/dist/Cli.js mcp --mode SHADOW \
-  --profile examples/mcp-tool-gate/billing.mcp.json --read get_payment \
-  -- node examples/mcp-tool-gate/dist/Upstream.js
-```
-
-It lists `refund_payment` (governed) and `get_payment` (a read), and hides `close_account`, which the
-profile does not name.
-`@decionis/mcp` stays the separate server for policy authoring and local evaluation; this one
-governs tools.
-
 ## What this does not do
 
 - It does not decide. Decionis evaluates your policy; AgentSafe forwards only what that allows,
   once, and holds the grant.
+- It does not isolate the server it starts. On stdio the server runs as the same user as
+  AgentSafe, so it could read files AgentSafe reads, such as the stored login. AgentSafe keeps its
+  own `DECIONIS_*` and `AGENTSAFE_*` variables from the server's environment; to keep the
+  authority's key out of the server's reach entirely, run the proxy on
+  [your own gateway](#on-your-own-gateway).
 - It does not inspect text, prompts or tool results. A content guardrail's verdict can be bound
   as a signal ([ADR 0010](../architecture/decisions/0010-guardrail-verdicts-as-signals.md)).
 - It does not replace an upstream server's own authentication. It holds that credential for the
@@ -604,11 +690,10 @@ governs tools.
   streamable-HTTP client to `/mcp` on `agentsafe proxy` in front of the same kind of server. The
   runtime itself depends on no MCP SDK; its JSON-RPC and HTTP framing are its own.
 
-## History
+## More
 
-`agentsafe mcp` shipped in `@decionis/agentsafe` 0.11.0 (release v0.7.1): on stdio, as `/mcp` on
-`agentsafe proxy`, and as `/mcp` on a hosted tenant's own hostname once Decionis turns it on for the
-tenant, in front of a child process or a streamable-HTTP server, in shadow and enforcement.
-[ADR 0013](../architecture/decisions/0013-mcp-server.md) records the decisions and each step as
-built. To govern the tools of an MCP server you write yourself, use
+[Listings](../reference/listings.md) has where `agentsafe mcp` is listed, what the registry entry
+asks for, and how a directory that starts servers runs it. `agentsafe mcp` shipped in
+`@decionis/agentsafe` 0.11.0 (release v0.7.1); [ADR 0013](../architecture/decisions/0013-mcp-server.md)
+records the decisions. To govern the tools of an MCP server you write yourself, use
 [`McpGuard`](./mcp-interception.md) inside it instead.

@@ -4,7 +4,7 @@ import { runAccept } from "./Accept.js";
 import { runConfig } from "./ConfigCommand.js";
 import { runDoctor } from "./Doctor.js";
 import { runIdentity } from "./Identity.js";
-import { usage } from "./Help.js";
+import { commandUsage, usage } from "./Help.js";
 import { runInit } from "./Init.js";
 import { runHost } from "./Host.js";
 import { runIntercept } from "./Intercept.js";
@@ -88,9 +88,15 @@ export async function runGatewayCommand(
       io.stdout(`${packageVersion()}\n`);
       io.exit(0);
       return;
-    case "help":
-      io.stdout(usage(packageVersion()));
+    case "help": {
+      // `agentsafe help <command>` is that command's lines; anything else, every command's.
+      const named =
+        argv[0] === undefined || argv[0].startsWith("-")
+          ? null
+          : commandUsage(packageVersion(), argv.join(" "));
+      io.stdout(named ?? usage(packageVersion()));
       io.exit(0);
       return;
+    }
   }
 }

@@ -28,14 +28,14 @@
         {
           "type": "named",
           "name": "--mode",
-          "description": "SHADOW forwards every call and records what would have been decided; ENFORCEMENT forwards only what your policy allows. Start in SHADOW.",
+          "description": "SHADOW forwards every call and records what would have been decided; ENFORCEMENT forwards only what your policy allows and needs a Decionis key. Start in SHADOW.",
           "isRequired": true,
           "choices": ["SHADOW", "ENFORCEMENT"]
         },
         {
           "type": "named",
           "name": "--profile",
-          "description": "The MCP Tool Profile (agent-safe.profile.mcp/1) of the tools Decionis governs",
+          "description": "The MCP Tool Profile (agent-safe.profile.mcp/1) of the tools Decionis governs, as an absolute path; agentsafe mcp --discover writes its skeleton. To try AgentSafe with no profile first, run npx -y @decionis/agentsafe mcp --demo",
           "isRequired": true,
           "format": "filepath"
         },
@@ -61,8 +61,12 @@
       ],
       "environmentVariables": [
         {
+          "name": "DECIONIS_API_KEY_FILE",
+          "description": "An absolute path to a file holding the Decionis workspace key, preferred over DECIONIS_API_KEY so the key stays out of the client's config. Without a key, a local demo authority decides with a synthetic policy, in SHADOW only"
+        },
+        {
           "name": "DECIONIS_API_KEY",
-          "description": "The Decionis workspace key; without one, a local demo authority decides with a synthetic policy",
+          "description": "The Decionis workspace key, when it cannot be read from DECIONIS_API_KEY_FILE",
           "isSecret": true
         },
         {

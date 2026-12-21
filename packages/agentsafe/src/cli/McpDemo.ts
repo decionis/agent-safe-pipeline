@@ -17,6 +17,14 @@ import type { McpCallEvent, McpProxyMode } from "../adapters/mcp/McpProxy.js";
 import { verifyAuditChain } from "../verify/VerifyAuditChain.js";
 import type { ParsedArguments } from "./Arguments.js";
 import type { CliProcess } from "./CliProcess.js";
+import {
+  DEFAULT_COLUMNS,
+  columnWidths,
+  labelledRow,
+  terminalColumns,
+  visibleLength,
+  wrapText,
+} from "./TerminalLayout.js";
 
 /** The profile `--demo` governs by: `examples/mcp-tool-gate/billing.mcp.json`, built in. */
 export const DEMO_PROFILE = {
@@ -308,15 +316,22 @@ const DIM = `${ESC}[2m`;
 const RED = `${ESC}[31m`;
 const GREEN = `${ESC}[32m`;
 
+/** How wide a summary line may run, at most, before its value wraps under itself. */
+const SUMMARY_WIDTH = 96;
+
 const WOULD: Readonly<Record<string, string>> = {
   ALLOW: "allow",
-  ESCALATE: "hold for a person",
+  ESCALATE: "need a person's approval",
   BLOCK: "refuse",
 };
 
+/**
+ * What enforcement did, in plain words. The demo authority has no approver,
+ * so an escalated call is stopped, not held: it answers ESCALATION_NOT_RESUMABLE.
+ */
 const DECIDED: Readonly<Record<string, string>> = {
   ALLOW: "allowed, forwarded once",
-  ESCALATE: "held for a person to approve",
+  ESCALATE: "stopped for a person's approval (the demo cannot give one)",
   BLOCK: "refused by policy",
 };
 
@@ -327,7 +342,10 @@ function decisionLabel(event: McpCallEvent | null): string {
   if (event.kind === "unsorted") return "refused: in neither the profile nor the reads";
   const verdict = String(event.verdict);
   if (event.mode === "SHADOW") {
-    return `forwarded; would ${WOULD[verdict] ?? `decide nothing (${String(event.reason)})`}`;
+    const would = WOULD[verdict];
+    return would === undefined
+      ? `forwarded; no decision (${String(event.reason)})`
+      : `forwarded; would ${would}`;
   }
   return DECIDED[verdict] ?? `not run (${String(event.reason)})`;
 }
@@ -337,28 +355,85 @@ function receivedLabel(count: number): string {
   return count === 1 ? "received it" : `received it ${String(count)} times`;
 }
 
+/** An amount in minor units as a person reads it: `USD 5,000.00`. */
+export function usd(minor: number): string {
+  let whole = String(Math.floor(minor / 100));
+  const groups: string[] = [];
+  while (whole.length > 3) {
+    groups.unshift(whole.slice(-3));
+    whole = whole.slice(0, -3);
+  }
+  groups.unshift(whole);
+  return `USD ${groups.join(",")}.${String(minor % 100).padStart(2, "0")}`;
+}
+
 function callTitle(step: DemoStep): string {
   const amount = step.arguments["amountMinor"];
-  return amount === undefined ? step.tool : `${step.tool} amountMinor=${String(amount)}`;
+  return amount === undefined
+    ? step.tool
+    : `${step.tool} amountMinor=${String(amount)} (${usd(Number(amount))})`;
+}
+
+/** Whether a call went where it should have, in words, so it reads without colour or sight. */
+function expectation(held: boolean): string {
+  return held ? "as expected" : "UNEXPECTED";
+}
+
+/**
+ * The calls, laid out for `width`: a table when every line fits, otherwise
+ * each call stacked, its title and whether it went as expected on one line,
+ * what AgentSafe did and what the server received indented under it.
+ */
+function callLines(
+  cells: readonly {
+    readonly held: boolean;
+    readonly title: string;
+    readonly decision: string;
+    readonly received: string;
+  }[],
+  width: number,
+  mark: (held: boolean) => string,
+  bold: (text: string) => string,
+): string[] {
+  const headings = ["call", "AgentSafe", "billing server", "result"];
+  const rows = cells.map((cell) => ({
+    held: cell.held,
+    cells: [cell.title, cell.decision, cell.received, expectation(cell.held)],
+  }));
+  const widths = columnWidths(
+    headings,
+    rows.map((row) => row.cells),
+  );
+  const line = (row: readonly string[]): string =>
+    row.map((text, column) => (column === 3 ? text : text.padEnd(widths[column] ?? 0))).join("  ");
+  const wide = [
+    `  ${headings.map((heading, column) => bold(column === 3 ? heading : heading.padEnd(widths[column] ?? 0))).join("  ")}`,
+    ...rows.map((row) => `${mark(row.held)} ${line(row.cells)}`),
+  ];
+  if (wide.every((text) => visibleLength(text) <= width)) return wide;
+  return cells.flatMap((cell) => [
+    labelledRow(mark(cell.held), `${cell.title}: ${expectation(cell.held)}`, 1, width),
+    labelledRow("AgentSafe", cell.decision, 15, width, "    "),
+    labelledRow("billing server", cell.received, 15, width, "    "),
+  ]);
 }
 
 /** The summary for a terminal: what was listed, each call and what reached the server, the verdict, and how to add it to a client. */
 export function renderDemoReport(
   report: DemoReport,
-  options: { readonly color: boolean; readonly command: string },
+  options: { readonly color: boolean; readonly command: string; readonly width?: number },
 ): string {
+  const width = options.width ?? DEFAULT_COLUMNS;
   const paint = (tone: string, value: string): string =>
     options.color ? `${tone}${value}${RESET}` : value;
-  const row = (label: string, value: string): string => `${label.padEnd(11)} ${value}`;
+  const row = (label: string, value: string): string =>
+    labelledRow(label, value, 11, Math.min(width, SUMMARY_WIDTH));
   const cells = report.calls.map((call) => ({
     held: call.held,
     title: callTitle(call.step),
     decision: decisionLabel(call.event),
     received: receivedLabel(call.received),
   }));
-  // Each column as wide as its widest cell; every cell is wider than its heading.
-  const titleWidth = Math.max(...cells.map((cell) => cell.title.length));
-  const decisionWidth = Math.max(...cells.map((cell) => cell.decision.length));
   const hidden = DEMO_TOOLS.map((tool) => tool.name).filter(
     (name) => !report.listed.includes(name),
   );
@@ -379,17 +454,16 @@ export function renderDemoReport(
       `the agent sees ${report.listed.join(", ")}${hidden.length === 0 ? "" : `; hidden from it: ${hidden.join(", ")}`}`,
     ),
     "",
-    `  ${paint(BOLD, "call".padEnd(titleWidth))}  ${paint(BOLD, "AgentSafe".padEnd(decisionWidth))}  ${paint(BOLD, "billing server")}`,
+    ...callLines(
+      cells,
+      width,
+      (held) => (held ? paint(GREEN, "✓") : paint(RED, "✗")),
+      (text) => paint(BOLD, text),
+    ),
   ];
-  for (const cell of cells) {
-    const mark = cell.held ? paint(GREEN, "✓") : paint(RED, "✗");
-    lines.push(
-      `${mark} ${cell.title.padEnd(titleWidth)}  ${cell.decision.padEnd(decisionWidth)}  ${cell.received}`,
-    );
-  }
   if (report.unexpected > 0) {
     lines.push(
-      `${paint(RED, "✗")} the server also received ${String(report.unexpected)} call(s) the agent never made`,
+      `${paint(RED, "✗")} UNEXPECTED: the server also received ${String(report.unexpected)} call(s) the agent never made`,
     );
   }
   const verdict = !report.ok
@@ -400,8 +474,8 @@ export function renderDemoReport(
   lines.push(
     "",
     row(
-      "Held",
-      `${shadow ? "in enforcement the 50000 refund would wait" : "the 50000 refund waits"} for a person. Under the demo authority no one can approve it; with a Decionis key, a person approves it with Presence.`,
+      "Approval",
+      `${shadow ? "in enforcement the USD 500.00 refund would need" : "the USD 500.00 refund needs"} a person's approval. Nobody can approve it under the demo authority, so it stops there; with a Decionis key, a person approves it with Presence.`,
     ),
     row(
       "Evidence",
@@ -414,7 +488,10 @@ export function renderDemoReport(
     lines.push(
       paint(
         DIM,
-        "This is a defect in the runtime, not in your setup; please report it with this output.",
+        wrapText(
+          "This is a defect in the runtime, not in your setup; please report it with this output.",
+          width,
+        ),
       ),
       "",
     );
@@ -430,7 +507,10 @@ export function renderDemoReport(
     "",
     paint(
       DIM,
-      `Next: ${options.command} mcp --discover -- <your server command> prints a profile of your own server's tools.`,
+      wrapText(
+        `Next: ${options.command} mcp --discover -- <your server command> prints a profile of your own server's tools.`,
+        width,
+      ),
     ),
     "",
   );
@@ -466,6 +546,8 @@ export async function runDemoSession(
     readonly command: string;
     readonly serve: DemoServe;
     readonly server: DemoBillingServer;
+    /** The width to lay the summary out for; else the terminal's. */
+    readonly columns?: number;
   },
 ): Promise<void> {
   const lines: string[] = [];
@@ -538,6 +620,12 @@ export async function runDemoSession(
     received: options.server.received,
     lines,
   });
-  io.stdout(renderDemoReport(report, { color: io.color, command: options.command }));
+  io.stdout(
+    renderDemoReport(report, {
+      color: io.color,
+      command: options.command,
+      width: options.columns ?? terminalColumns(io.isTTY),
+    }),
+  );
   io.exit(report.ok && code === 0 ? 0 : 1);
 }

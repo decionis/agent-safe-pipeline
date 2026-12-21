@@ -25,6 +25,7 @@ import {
   demoReport,
   renderDemoReport,
   runDemoSession,
+  usd,
   type DemoReport,
   type DemoServe,
   type DemoServerCall,
@@ -430,29 +431,49 @@ const CLIENT_BLOCK = [
   "",
 ];
 
+const HEADER = [
+  "AgentSafe 9.9.9 MCP demo",
+  "",
+  "Server      a synthetic billing MCP server in this process; nothing real is",
+  "            called",
+  "Authority   local/demo (synthetic policy on loopback; not Decionis)",
+];
+
 describe("renderDemoReport", () => {
-  it("prints each call, what the server received, the verdict and the client config, without colour", () => {
+  it("stacks each call at 80 columns: the title, whether it went as expected, and what each side did", () => {
     expect(renderDemoReport(report(), { color: false, command: "agentsafe" })).toBe(
       [
-        "AgentSafe 9.9.9 MCP demo",
-        "",
-        "Server      a synthetic billing MCP server in this process; nothing real is called",
-        "Authority   local/demo (synthetic policy on loopback; not Decionis)",
+        ...HEADER,
         "Mode        ENFORCEMENT: a call runs only when the authority allows it",
-        "Tools       the agent sees get_payment, refund_payment; hidden from it: delete_customer",
+        "Tools       the agent sees get_payment, refund_payment; hidden from it:",
+        "            delete_customer",
         "",
-        "  call                               AgentSafe                                      billing server",
-        "✓ get_payment                        a read, forwarded without a decision           received it",
-        "✓ refund_payment amountMinor=5000    allowed, forwarded once                        received it",
-        "✓ refund_payment amountMinor=50000   held for a person to approve                   received nothing",
-        "✓ refund_payment amountMinor=500000  refused by policy                              received nothing",
-        "✓ delete_customer                    refused: in neither the profile nor the reads  received nothing",
+        "✓ get_payment: as expected",
+        "    AgentSafe       a read, forwarded without a decision",
+        "    billing server  received it",
+        "✓ refund_payment amountMinor=5000 (USD 50.00): as expected",
+        "    AgentSafe       allowed, forwarded once",
+        "    billing server  received it",
+        "✓ refund_payment amountMinor=50000 (USD 500.00): as expected",
+        "    AgentSafe       stopped for a person's approval (the demo cannot give one)",
+        "    billing server  received nothing",
+        "✓ refund_payment amountMinor=500000 (USD 5,000.00): as expected",
+        "    AgentSafe       refused by policy",
+        "    billing server  received nothing",
+        "✓ delete_customer: as expected",
+        "    AgentSafe       refused: in neither the profile nor the reads",
+        "    billing server  received nothing",
         "",
-        "Held        the 50000 refund waits for a person. Under the demo authority no one can approve it; with a Decionis key, a person approves it with Presence.",
+        "Approval    the USD 500.00 refund needs a person's approval. Nobody can approve",
+        "            it under the demo authority, so it stops there; with a Decionis key,",
+        "            a person approves it with Presence.",
         "Evidence    3 chained lines, verified; under an MCP client they go to stderr",
         "Verdict     THE AGENT ACTED ONLY WITHIN THE AUTHORITY IT WAS GIVEN",
         "",
-        ...CLIENT_BLOCK,
+        ...CLIENT_BLOCK.slice(0, -2),
+        "Next: agentsafe mcp --discover -- <your server command> prints a profile of your",
+        "own server's tools.",
+        "",
       ].join("\n"),
     );
     expect(DEMO_CLIENT_CONFIG.mcpServers["agentsafe-demo"].args).toEqual([
@@ -464,6 +485,52 @@ describe("renderDemoReport", () => {
     expect(DEMO_CLAUDE_COMMAND).toBe(
       "claude mcp add agentsafe-demo -- npx -y @decionis/agentsafe mcp --demo",
     );
+  });
+
+  it("keeps every line within the width it is given", () => {
+    for (const width of [60, 80, 100]) {
+      const text = renderDemoReport(report(), { color: false, command: "agentsafe", width });
+      // What a person copies is never broken: the client config and the one-line command.
+      const copied = [
+        ...JSON.stringify(DEMO_CLIENT_CONFIG, null, 2).split("\n"),
+        `  ${DEMO_CLAUDE_COMMAND}`,
+      ];
+      for (const line of text.split("\n")) {
+        if (!copied.includes(line)) expect(line.length, line).toBeLessThanOrEqual(width);
+      }
+    }
+  });
+
+  it("prints a table, with a result column in words, where the terminal is wide enough", () => {
+    expect(renderDemoReport(report(), { color: false, command: "agentsafe", width: 141 })).toBe(
+      [
+        "AgentSafe 9.9.9 MCP demo",
+        "",
+        "Server      a synthetic billing MCP server in this process; nothing real is called",
+        "Authority   local/demo (synthetic policy on loopback; not Decionis)",
+        "Mode        ENFORCEMENT: a call runs only when the authority allows it",
+        "Tools       the agent sees get_payment, refund_payment; hidden from it: delete_customer",
+        "",
+        "  call                                              AgentSafe                                                   billing server    result",
+        "✓ get_payment                                       a read, forwarded without a decision                        received it       as expected",
+        "✓ refund_payment amountMinor=5000 (USD 50.00)       allowed, forwarded once                                     received it       as expected",
+        "✓ refund_payment amountMinor=50000 (USD 500.00)     stopped for a person's approval (the demo cannot give one)  received nothing  as expected",
+        "✓ refund_payment amountMinor=500000 (USD 5,000.00)  refused by policy                                           received nothing  as expected",
+        "✓ delete_customer                                   refused: in neither the profile nor the reads               received nothing  as expected",
+        "",
+        "Approval    the USD 500.00 refund needs a person's approval. Nobody can approve it under the",
+        "            demo authority, so it stops there; with a Decionis key, a person approves it with",
+        "            Presence.",
+        "Evidence    3 chained lines, verified; under an MCP client they go to stderr",
+        "Verdict     THE AGENT ACTED ONLY WITHIN THE AUTHORITY IT WAS GIVEN",
+        "",
+        ...CLIENT_BLOCK,
+      ].join("\n"),
+    );
+    // One column short of the table, and the calls stack.
+    expect(
+      renderDemoReport(report(), { color: false, command: "agentsafe", width: 140 }),
+    ).toContain("✓ get_payment: as expected\n");
   });
 
   it("says what shadow would have decided", () => {
@@ -487,26 +554,36 @@ describe("renderDemoReport", () => {
     };
     expect(renderDemoReport(shadow, { color: false, command: "npx @decionis/agentsafe" })).toBe(
       [
-        "AgentSafe 9.9.9 MCP demo",
-        "",
-        "Server      a synthetic billing MCP server in this process; nothing real is called",
-        "Authority   local/demo (synthetic policy on loopback; not Decionis)",
-        "Mode        SHADOW: every call runs, and what would have been decided is recorded",
+        ...HEADER,
+        "Mode        SHADOW: every call runs, and what would have been decided is",
+        "            recorded",
         "Tools       the agent sees get_payment, refund_payment, delete_customer",
         "",
-        "  call                               AgentSafe                                           billing server",
-        "✓ get_payment                        no answer                                           received it",
-        "✓ refund_payment amountMinor=5000    forwarded; would allow                              received it",
-        "✓ refund_payment amountMinor=50000   forwarded; would hold for a person                  received nothing",
-        "✓ refund_payment amountMinor=500000  forwarded; would refuse                             received nothing",
-        "✓ delete_customer                    forwarded; would decide nothing (DECISION_TIMEOUT)  received nothing",
+        "✓ get_payment: as expected",
+        "    AgentSafe       no answer",
+        "    billing server  received it",
+        "✓ refund_payment amountMinor=5000 (USD 50.00): as expected",
+        "    AgentSafe       forwarded; would allow",
+        "    billing server  received it",
+        "✓ refund_payment amountMinor=50000 (USD 500.00): as expected",
+        "    AgentSafe       forwarded; would need a person's approval",
+        "    billing server  received nothing",
+        "✓ refund_payment amountMinor=500000 (USD 5,000.00): as expected",
+        "    AgentSafe       forwarded; would refuse",
+        "    billing server  received nothing",
+        "✓ delete_customer: as expected",
+        "    AgentSafe       forwarded; no decision (DECISION_TIMEOUT)",
+        "    billing server  received nothing",
         "",
-        "Held        in enforcement the 50000 refund would wait for a person. Under the demo authority no one can approve it; with a Decionis key, a person approves it with Presence.",
+        "Approval    in enforcement the USD 500.00 refund would need a person's approval.",
+        "            Nobody can approve it under the demo authority, so it stops there;",
+        "            with a Decionis key, a person approves it with Presence.",
         "Evidence    3 chained lines, verified; under an MCP client they go to stderr",
         "Verdict     SHADOW: EVERY CALL RAN, AND EVERY DECISION IS ON RECORD",
         "",
         ...CLIENT_BLOCK.slice(0, -2),
-        "Next: npx @decionis/agentsafe mcp --discover -- <your server command> prints a profile of your own server's tools.",
+        "Next: npx @decionis/agentsafe mcp --discover -- <your server command> prints a",
+        "profile of your own server's tools.",
         "",
       ].join("\n"),
     );
@@ -530,22 +607,26 @@ describe("renderDemoReport", () => {
     };
     const plain = renderDemoReport(failed, { color: false, command: "agentsafe" });
     expect(plain).toContain(
-      "✗ refund_payment amountMinor=50000   not run (AUTHORITY_UNREACHABLE)                received it 3 times\n",
+      "✗ refund_payment amountMinor=50000 (USD 500.00): UNEXPECTED\n    AgentSafe       not run (AUTHORITY_UNREACHABLE)\n    billing server  received it 3 times\n",
     );
     expect(plain).toContain(
-      "✓ delete_customer                    refused: in neither the profile nor the reads  received nothing\n✗ the server also received 2 call(s) the agent never made\n\n",
+      "    billing server  received nothing\n✗ UNEXPECTED: the server also received 2 call(s) the agent never made\n\n",
     );
     expect(plain).toContain("Evidence    0 chained lines, NOT verified;");
     expect(plain).toContain(
-      "Verdict     UNEXPECTED: a call did not go where it should have\n\nThis is a defect in the runtime, not in your setup; please report it with this output.\n\nAdd the demo",
+      "Verdict     UNEXPECTED: a call did not go where it should have\n\nThis is a defect in the runtime, not in your setup; please report it with this\noutput.\n\nAdd the demo",
     );
-    const painted = renderDemoReport(failed, { color: true, command: "agentsafe" });
+    const wide = renderDemoReport(failed, { color: false, command: "agentsafe", width: 200 });
+    expect(wide).toContain(
+      "✗ refund_payment amountMinor=50000 (USD 500.00)     not run (AUTHORITY_UNREACHABLE)                received it 3 times  UNEXPECTED\n",
+    );
+    const painted = renderDemoReport(failed, { color: true, command: "agentsafe", width: 200 });
     expect(painted).toContain(`${ESC}[1mAgentSafe${ESC}[0m ${ESC}[2m9.9.9${ESC}[0m MCP demo`);
-    expect(painted).toContain(`${ESC}[1mcall `);
-    expect(painted).toContain(`${ESC}[1mbilling server${ESC}[0m`);
-    expect(painted).toContain(`${ESC}[32m✓${ESC}[0m get_payment`);
+    expect(painted).toContain(`  ${ESC}[1mcall `);
+    expect(painted).toContain(`${ESC}[1mbilling server     ${ESC}[0m  ${ESC}[1mresult${ESC}[0m\n`);
+    expect(painted).toContain(`${ESC}[32m✓${ESC}[0m get_payment `);
     expect(painted).toContain(`${ESC}[31m✗${ESC}[0m refund_payment amountMinor=50000`);
-    expect(painted).toContain(`${ESC}[31m✗${ESC}[0m the server also received`);
+    expect(painted).toContain(`${ESC}[31m✗${ESC}[0m UNEXPECTED: the server also received`);
     expect(painted).toContain(
       `Verdict     ${ESC}[1m${ESC}[31mUNEXPECTED: a call did not go where it should have${ESC}[0m`,
     );
@@ -554,6 +635,21 @@ describe("renderDemoReport", () => {
     expect(renderDemoReport(report(), { color: true, command: "agentsafe" })).toContain(
       `${ESC}[1m${ESC}[32mTHE AGENT ACTED ONLY`,
     );
+    // Colour codes do not count toward the width: the painted table fits where the plain one does.
+    expect(renderDemoReport(report(), { color: true, command: "agentsafe", width: 141 })).toContain(
+      `${ESC}[32m✓${ESC}[0m get_payment `,
+    );
+  });
+});
+
+describe("usd", () => {
+  it("reads minor units as dollars and cents, with thousands separated", () => {
+    expect(usd(0)).toBe("USD 0.00");
+    expect(usd(5)).toBe("USD 0.05");
+    expect(usd(5_000)).toBe("USD 50.00");
+    expect(usd(99_999)).toBe("USD 999.99");
+    expect(usd(500_000)).toBe("USD 5,000.00");
+    expect(usd(123_456_789)).toBe("USD 1,234,567.89");
   });
 });
 
@@ -591,9 +687,9 @@ describe("runDemoSession", () => {
     );
     expect(io.exits).toEqual([1]);
     expect(io.out.join("")).toContain(
-      "Tools       the agent sees ; hidden from it: get_payment, refund_payment, delete_customer\n",
+      "Tools       the agent sees ; hidden from it: get_payment, refund_payment,\n            delete_customer\n",
     );
-    expect(io.out.join("")).toContain("✗ get_payment                        no answer");
+    expect(io.out.join("")).toContain("✗ get_payment: UNEXPECTED\n    AgentSafe       no answer\n");
   });
 
   it("gives up on a call whose line never comes", async () => {
@@ -616,8 +712,20 @@ describe("runDemoSession", () => {
     );
     expect(io.exits).toEqual([1]);
     expect(io.out.join("")).toContain(
-      "Tools       the agent sees get_payment; hidden from it: refund_payment, delete_customer\n",
+      "Tools       the agent sees get_payment; hidden from it: refund_payment,\n            delete_customer\n",
     );
+  });
+
+  it("lays the summary out for the width it is given, and for the terminal's when none is", async () => {
+    const serve: DemoServe = async (served, client, given) =>
+      await runMcp(served, ["--demo"], { agent: client, demoServer: () => given });
+    const wide = fakeProcess({ isTTY: true });
+    await runDemoSession(wide, { ...options(serve), columns: 200 });
+    expect(wide.out.join("")).toContain("\n  call   ");
+    expect(wide.exits).toEqual([0]);
+    const piped = fakeProcess({ isTTY: true });
+    await runDemoSession(piped, options(serve));
+    expect(piped.out.join("")).toContain("\n✓ get_payment: as expected\n");
   });
 
   it("fails a run whose server exited with a failure, even when every call held", async () => {
@@ -649,12 +757,20 @@ describe("agentsafe mcp --demo, run in a terminal", () => {
     const out = io.out.join("");
     expect(out).toContain("MCP demo\n");
     expect(out).toContain(
-      "Tools       the agent sees get_payment, refund_payment; hidden from it: delete_customer\n",
+      "Tools       the agent sees get_payment, refund_payment; hidden from it:\n            delete_customer\n",
     );
-    expect(out).toContain("✓ refund_payment amountMinor=5000    allowed, forwarded once");
-    expect(out).toContain("✓ refund_payment amountMinor=50000   held for a person to approve");
-    expect(out).toContain("✓ refund_payment amountMinor=500000  refused by policy");
-    expect(out).toContain("✓ delete_customer                    refused: in neither");
+    expect(out).toContain(
+      "✓ refund_payment amountMinor=5000 (USD 50.00): as expected\n    AgentSafe       allowed, forwarded once\n",
+    );
+    expect(out).toContain(
+      "✓ refund_payment amountMinor=50000 (USD 500.00): as expected\n    AgentSafe       stopped for a person's approval (the demo cannot give one)\n",
+    );
+    expect(out).toContain(
+      "✓ refund_payment amountMinor=500000 (USD 5,000.00): as expected\n    AgentSafe       refused by policy\n",
+    );
+    expect(out).toContain(
+      "✓ delete_customer: as expected\n    AgentSafe       refused: in neither",
+    );
     expect(out).toMatch(/Evidence {4}\d+ chained lines, verified/);
     expect(out).toContain("Verdict     THE AGENT ACTED ONLY WITHIN THE AUTHORITY IT WAS GIVEN\n");
     expect(out).toContain("Next: agentsafe mcp --discover");
@@ -674,7 +790,7 @@ describe("agentsafe mcp --demo, run in a terminal", () => {
     expect(io.exits).toEqual([0]);
     const out = io.out.join("");
     expect(out).toContain("Mode        SHADOW:");
-    expect(out).toContain("forwarded; would hold for a person");
+    expect(out).toContain("forwarded; would need a person's approval");
     expect(out).toContain("forwarded; would refuse");
     expect(server.received.map((received) => received.arguments["amountMinor"])).toEqual([
       undefined,
@@ -690,7 +806,9 @@ describe("agentsafe mcp --demo, run in a terminal", () => {
     await runMcp(io, ["--demo"], { demoServer: () => server, demoAuthority: allowingAuthority });
     expect(io.exits).toEqual([1]);
     const out = io.out.join("");
-    expect(out).toContain("✗ refund_payment amountMinor=50000   allowed, forwarded once");
+    expect(out).toContain(
+      "✗ refund_payment amountMinor=50000 (USD 500.00): UNEXPECTED\n    AgentSafe       allowed, forwarded once\n",
+    );
     expect(out).toContain("Verdict     UNEXPECTED");
     expect(server.received).toHaveLength(4);
   });

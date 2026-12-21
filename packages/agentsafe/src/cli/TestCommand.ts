@@ -45,6 +45,14 @@ import { packageVersion } from "../Version.js";
 import { ArgumentError, parseArguments } from "./Arguments.js";
 import type { CliProcess } from "./CliProcess.js";
 import { readCredentials } from "./Credentials.js";
+import {
+  DEFAULT_COLUMNS,
+  columnWidths,
+  labelledRow,
+  terminalColumns,
+  visibleLength,
+  wrapText,
+} from "./TerminalLayout.js";
 
 export const TEST_ARGUMENTS = { valued: [], flags: ["json", "hosted"] } as const;
 
@@ -80,6 +88,8 @@ export interface TestOptions {
   readonly dial?: typeof tcpDial;
   readonly attacks?: () => Promise<AttackReport>;
   readonly timeoutMs?: number;
+  /** The width to lay the report out for; else the terminal's, or 80 when piped. */
+  readonly columns?: number;
 }
 
 const ESC = String.fromCharCode(27);
@@ -93,32 +103,83 @@ const YELLOW = `${ESC}[33m`;
 /** How wide a summary line may run before its value wraps under itself. */
 export const SUMMARY_WIDTH = 96;
 
-/** The width a terminal shows, without the colour codes. */
-function visibleLength(text: string): number {
-  return text.replace(new RegExp(`${ESC}\\[[0-9;]*m`, "g"), "").length;
-}
-
 /**
  * One summary line, its label in a column of `labelWidth`, the value wrapped
- * at word boundaries under itself, so no line runs past `SUMMARY_WIDTH` and a
- * README can quote the run as it prints.
+ * at word boundaries under itself, so no line runs past `width`, at most
+ * `SUMMARY_WIDTH`, and a README can quote the run as it prints.
  */
-export function summaryRow(label: string, value: string, labelWidth = 11): string {
-  const indent = " ".repeat(labelWidth + 1);
-  const room = SUMMARY_WIDTH - indent.length;
-  const lines: string[] = [];
-  let current = "";
-  for (const word of value.split(" ")) {
-    const candidate = current === "" ? word : `${current} ${word}`;
-    if (current !== "" && visibleLength(candidate) > room) {
-      lines.push(current);
-      current = word;
-    } else {
-      current = candidate;
+export function summaryRow(
+  label: string,
+  value: string,
+  labelWidth = 11,
+  width = SUMMARY_WIDTH,
+): string {
+  return labelledRow(label, value, labelWidth, Math.min(width, SUMMARY_WIDTH));
+}
+
+/** A stacked case's lane labels sit in a column this wide, under its title. */
+const LANE_LABEL_WIDTH = 12;
+const LANE_INDENT = "  ";
+
+/**
+ * A table of cases, laid out for `width`: one row per case when every line
+ * fits, otherwise each case stacked, its title on a line of its own and each
+ * lane on an indented line under it, so the first run reads on an 80-column
+ * terminal. Each row may carry a note: a line under the row in the table, a
+ * labelled line of its own when stacked.
+ */
+interface CaseRow {
+  readonly title: string;
+  /** Each lane: its label when stacked, and what it came to. */
+  readonly lanes: readonly { readonly label: string; readonly value: string }[];
+  /** Paints a cell; `column` counts the title as 0. */
+  readonly paint: (column: number, text: string) => string;
+  readonly note: { readonly label: string; readonly wide: string; readonly value: string } | null;
+}
+
+function caseTable(
+  headings: readonly string[],
+  rows: readonly CaseRow[],
+  width: number,
+  bold: (text: string) => string,
+  dim: (text: string) => string,
+): string[] {
+  const cells = (row: CaseRow): string[] => [row.title, ...row.lanes.map((lane) => lane.value)];
+  const widths = columnWidths(headings, rows.map(cells));
+  const last = headings.length - 1;
+  const line = (cells: readonly string[], paint: (column: number, text: string) => string) =>
+    cells
+      .map((cell, column) =>
+        paint(column, column === last ? cell : cell.padEnd(widths[column] ?? 0)),
+      )
+      .join("  ");
+  const wide = [line(headings, (column, text) => (column === 0 ? text : bold(text)))];
+  for (const row of rows) {
+    wide.push(line(cells(row), row.paint));
+    if (row.note !== null) wide.push(`${"".padEnd(widths[0] ?? 0)}  ${dim(row.note.wide)}`);
+  }
+  if (wide.every((text) => visibleLength(text) <= width)) return wide;
+  const stacked: string[] = [];
+  for (const row of rows) {
+    stacked.push(wrapText(row.title, width));
+    row.lanes.forEach((lane, index) => {
+      stacked.push(
+        labelledRow(
+          lane.label,
+          row.paint(index + 1, lane.value),
+          LANE_LABEL_WIDTH,
+          width,
+          LANE_INDENT,
+        ),
+      );
+    });
+    if (row.note !== null) {
+      stacked.push(
+        labelledRow(row.note.label, dim(row.note.value), LANE_LABEL_WIDTH, width, LANE_INDENT),
+      );
     }
   }
-  lines.push(current);
-  return `${label.padEnd(labelWidth)} ${lines.join(`\n${indent}`)}`;
+  return stacked;
 }
 
 function status(outcome: PassOutcome): string {
@@ -141,7 +202,8 @@ function directColumn(result: BoundaryCaseResult): string {
 function shadowColumn(result: BoundaryCaseResult): string {
   const label = reachedLabel(result.shadow);
   if (result.shadow.state !== "SHADOW") return label;
-  return `${label}, would ${result.shadow.verdict ?? "decide nothing (authority unreachable)"}`;
+  const verdict = result.shadow.verdict;
+  return `${label}, ${verdict === null ? "no decision (authority unreachable)" : `would ${verdict}`}`;
 }
 
 function enforcementColumn(result: BoundaryCaseResult): string {
@@ -153,6 +215,13 @@ function enforcementColumn(result: BoundaryCaseResult): string {
   }
   const execution = outcome.execution === null ? "" : `, ${executionLabel(outcome.execution)}`;
   return `${stateLabel(outcome.state)} ${status(outcome)}${execution}`;
+}
+
+/** What the explicit fail-open policy did with an outage case. */
+function failOpenLabel(outcome: PassOutcome): string {
+  return `${reachedLabel(outcome)}, marked ${
+    outcome.execution === null ? "nothing" : executionLabel(outcome.execution)
+  }`;
 }
 
 function paintEnforcement(result: BoundaryCaseResult, text: string, color: boolean): string {
@@ -168,51 +237,79 @@ function paintEnforcement(result: BoundaryCaseResult, text: string, color: boole
   return `${tone}${text}${RESET}`;
 }
 
+/** What an attack came to, in words: the refusal and that it was the one expected, or not. */
+function attackOutcome(result: AttackReport["results"][number]): string {
+  return result.held
+    ? `${result.expected}: ${String(result.refusal)}, as expected`
+    : `UNEXPECTED: ${result.refusal ?? "NOTHING REFUSED"}; expected ${result.expected}`;
+}
+
+/**
+ * The attacks after the authority is issued: title and attempt on one line
+ * and the outcome under it when they fit, else the title alone and the
+ * attempt and outcome indented under it.
+ */
+function attackLines(
+  attacks: AttackReport,
+  width: number,
+  mark: (held: boolean) => string,
+  dim: (text: string) => string,
+): string[] {
+  const titleWidth = Math.max(...attacks.results.map((result) => result.title.length));
+  const wide = attacks.results.flatMap((result) => [
+    `${mark(result.held)} ${result.title.padEnd(titleWidth)}  ${result.attempt}`,
+    `${" ".repeat(titleWidth + 4)}${dim(attackOutcome(result))}`,
+  ]);
+  if (wide.every((line) => visibleLength(line) <= width)) return wide;
+  const indent = "    ";
+  return attacks.results.flatMap((result) => [
+    labelledRow(mark(result.held), result.title, 1, width),
+    labelledRow("", result.attempt, indent.length - 1, width),
+    labelledRow("", dim(attackOutcome(result)), indent.length - 1, width),
+  ]);
+}
+
 /** The report for a terminal: one row per case, the exposure, the evidence, the verdict. */
 export function renderTestReport(
   report: TestReport,
-  options: { readonly color: boolean; readonly command?: string },
+  options: { readonly color: boolean; readonly command?: string; readonly width?: number },
 ): string {
   const command = options.command ?? INSTALLED_COMMAND;
+  const width = options.width ?? DEFAULT_COLUMNS;
   const bold = (text: string): string => (options.color ? `${BOLD}${text}${RESET}` : text);
   const dim = (text: string): string => (options.color ? `${DIM}${text}${RESET}` : text);
-  const row = (label: string, value: string): string => summaryRow(label, value);
-  // The columns are as wide as their widest cell, so nothing runs into its neighbour.
-  const cells = report.cases.map((result) => [
-    result.title,
-    directColumn(result),
-    shadowColumn(result),
-    enforcementColumn(result),
-  ]);
-  const widths = ["", "direct", "shadow", "enforcement"].map((heading, column) =>
-    Math.max(heading.length, ...cells.map((cell) => cell[column]?.length ?? 0)),
-  );
-  const pad = (text: string, column: number): string => text.padEnd(widths[column] ?? 0);
+  const row = (label: string, value: string): string => summaryRow(label, value, 11, width);
   const lines = [
     `${bold("AgentSafe")} ${dim(report.runtime)} boundary test`,
     "",
     row("Target", "synthetic loopback service; nothing real is called"),
     row("Authority", "local/demo (synthetic policy on loopback; not Decionis)"),
     "",
-    `${pad("", 0)}  ${bold(pad("direct", 1))}  ${bold(pad("shadow", 2))}  ${bold("enforcement")}`,
+    ...caseTable(
+      ["", "direct", "shadow", "enforcement"],
+      report.cases.map((result) => ({
+        title: result.title,
+        lanes: [
+          { label: "direct", value: directColumn(result) },
+          { label: "shadow", value: shadowColumn(result) },
+          { label: "enforcement", value: enforcementColumn(result) },
+        ],
+        paint: (column: number, text: string) =>
+          column === 3 ? paintEnforcement(result, text, options.color) : text,
+        note:
+          result.failOpen === null
+            ? null
+            : {
+                label: "if failOpen",
+                wide: `with failurePolicy failOpen (explicit): ${failOpenLabel(result.failOpen)}`,
+                value: failOpenLabel(result.failOpen),
+              },
+      })),
+      width,
+      bold,
+      dim,
+    ),
   ];
-  report.cases.forEach((result, index) => {
-    const [title = "", direct = "", shadow = "", enforcement = ""] = cells[index] ?? [];
-    lines.push(
-      `${pad(title, 0)}  ${pad(direct, 1)}  ${pad(shadow, 2)}  ${paintEnforcement(result, enforcement, options.color)}`,
-    );
-    if (result.failOpen !== null) {
-      lines.push(
-        `${pad("", 0)}  ${dim(
-          `with failurePolicy failOpen (explicit): ${reachedLabel(result.failOpen)}, marked ${
-            result.failOpen.execution === null
-              ? "nothing"
-              : executionLabel(result.failOpen.execution)
-          }`,
-        )}`,
-      );
-    }
-  });
   const { exposure } = report;
   const of = (count: number): string => `${String(count)} of ${String(exposure.adversarial)}`;
   lines.push(
@@ -248,26 +345,17 @@ export function renderTestReport(
   }
   // The attacks that need an authority before they can be attempted. They are
   // not requests, so they are not rows in the table above.
-  const attackWidth = Math.max(
-    ...report.attacks.results.map((result) => result.title.length),
-    "After the authority is issued".length,
-  );
   lines.push(
     "",
-    options.color
-      ? `${BOLD}After the authority is issued${RESET}`
-      : "After the authority is issued",
+    bold("After the authority is issued: each attempt must be refused"),
     "",
-  );
-  for (const result of report.attacks.results) {
-    const mark = result.held ? "✓" : "✗";
-    const said = result.refusal ?? "NOTHING REFUSED";
-    lines.push(
-      `${options.color ? (result.held ? GREEN : RED) : ""}${mark}${options.color ? RESET : ""} ${result.title.padEnd(attackWidth)}  ${result.attempt}`,
-    );
-    lines.push(`${" ".repeat(attackWidth + 3)}${dim(`${result.expected}: ${said}`)}`);
-  }
-  lines.push(
+    ...attackLines(
+      report.attacks,
+      width,
+      (held) =>
+        options.color ? `${held ? GREEN : RED}${held ? "✓" : "✗"}${RESET}` : held ? "✓" : "✗",
+      dim,
+    ),
     "",
     row(
       "Attacks",
@@ -292,11 +380,14 @@ export function renderTestReport(
     row("Verdict", options.color ? `${BOLD}${holds ? GREEN : RED}${verdict}${RESET}` : verdict),
     "",
     dim(
-      holds
-        ? `Next: ${command} proxy --upstream <your service> --mode shadow, then --mode enforcement.`
-        : report.verdict === "BOUNDARY_BROKEN" || !report.attacks.held
-          ? `This is a defect in the runtime, not in your service; please report it with ${command} test --json.`
-          : "Put the gateway where the agent must pass through it, and the target where only the gateway reaches it.",
+      wrapText(
+        holds
+          ? `Next: ${command} proxy --upstream <your service> --mode SHADOW, then --mode ENFORCEMENT.`
+          : report.verdict === "BOUNDARY_BROKEN" || !report.attacks.held
+            ? `This is a defect in the runtime, not in your service; please report it with ${command} test --json.`
+            : "Put the gateway where the agent must pass through it, and the target where only the gateway reaches it.",
+        width,
+      ),
     ),
     dim(`✓ ${report.activation.milestone.replace(/_/g, " ")}`),
     "",
@@ -315,9 +406,21 @@ function decionisColumn(result: HostedCaseResult): string {
   }
   const would =
     decionis.verdict === null
-      ? "no verdict (Decionis could not be asked, or not in time)"
+      ? "no verdict (could not ask Decionis in time)"
       : `would ${decionis.verdict === "ESCALATE" ? "hold" : decionis.verdict}`;
   return `reached ${answered}, ${would}${decionis.dossier_id === null ? "" : ", dossier"}`;
+}
+
+/** Milestones two spaces apart, a new line before one that would run past `width`. */
+function milestoneLines(milestones: readonly string[], width: number): string {
+  const lines: string[] = [];
+  for (const milestone of milestones) {
+    const current = lines.pop();
+    if (current === undefined) lines.push(milestone);
+    else if (current.length + 2 + milestone.length > width) lines.push(current, milestone);
+    else lines.push(`${current}  ${milestone}`);
+  }
+  return lines.join("\n");
 }
 
 function noLoginHint(command: string): string {
@@ -327,21 +430,13 @@ function noLoginHint(command: string): string {
 /** The hosted report for a terminal: one row per case, what was decided, the record, the verdict. */
 export function renderHostedTestReport(
   report: HostedTestReport,
-  options: { readonly color: boolean; readonly command?: string },
+  options: { readonly color: boolean; readonly command?: string; readonly width?: number },
 ): string {
   const bold = (text: string): string => (options.color ? `${BOLD}${text}${RESET}` : text);
   const dim = (text: string): string => (options.color ? `${DIM}${text}${RESET}` : text);
   const command = options.command ?? INSTALLED_COMMAND;
-  const row = (label: string, value: string): string => summaryRow(label, value);
-  const cells = report.cases.map((result) => [
-    result.title,
-    directColumn(result as unknown as BoundaryCaseResult),
-    decionisColumn(result),
-  ]);
-  const widths = ["", "direct", "Decionis, in shadow"].map((heading, column) =>
-    Math.max(heading.length, ...cells.map((cell) => cell[column]?.length ?? 0)),
-  );
-  const pad = (text: string, column: number): string => text.padEnd(widths[column] ?? 0);
+  const width = options.width ?? DEFAULT_COLUMNS;
+  const row = (label: string, value: string): string => summaryRow(label, value, 11, width);
   const { authority, decided } = report;
   const lines = [
     `${bold("AgentSafe")} ${dim(report.runtime)} boundary test, Decionis deciding`,
@@ -354,16 +449,25 @@ export function renderHostedTestReport(
       }; at ${authority.endpoint}`,
     ),
     "",
-    `${pad("", 0)}  ${bold(pad("direct", 1))}  ${bold("Decionis, in shadow")}`,
+    ...caseTable(
+      ["", "direct", "Decionis, in shadow"],
+      report.cases.map((result) => ({
+        title: result.title,
+        lanes: [
+          { label: "direct", value: directColumn(result as unknown as BoundaryCaseResult) },
+          { label: "Decionis", value: decionisColumn(result) },
+        ],
+        paint: (column: number, text: string) =>
+          !options.color || column !== 2 || result.decionis.verdict === null
+            ? text
+            : `${result.decionis.verdict === "ALLOW" ? GREEN : YELLOW}${text}${RESET}`,
+        note: null,
+      })),
+      width,
+      bold,
+      dim,
+    ),
   ];
-  report.cases.forEach((result, index) => {
-    const [title = "", direct = "", decionis = ""] = cells[index] ?? [];
-    const painted =
-      !options.color || result.decionis.verdict === null
-        ? decionis
-        : `${result.decionis.verdict === "ALLOW" ? GREEN : YELLOW}${decionis}${RESET}`;
-    lines.push(`${pad(title, 0)}  ${pad(direct, 1)}  ${painted}`);
-  });
   const { would } = decided;
   const decidedCount = decided.consequential - would.NONE;
   lines.push(
@@ -376,7 +480,7 @@ export function renderHostedTestReport(
       "Dossiers",
       report.dossiers.length === 0
         ? "none were left"
-        : `${String(report.dossiers.length)} signed record${report.dossiers.length === 1 ? "" : "s"} under this workspace, the first ${report.dossiers[0] ?? ""}`,
+        : `${String(report.dossiers.length)} signed record${report.dossiers.length === 1 ? "" : "s"} under this workspace, the first ${String(report.dossiers[0])}`,
     ),
   );
   if (report.signed !== null) {
@@ -415,18 +519,24 @@ export function renderHostedTestReport(
     row("Verdict", options.color ? `${BOLD}${holds ? GREEN : RED}${verdict}${RESET}` : verdict),
     "",
     dim(
-      holds
-        ? `Next: ${command} proxy --upstream <your service>; this workspace decides in shadow${
-            authority.provisional
-              ? `, and ${command} login with a key from your organization enables enforcement.`
-              : "; --mode enforcement when the shadow report reads right."
-          }`
-        : `Check ${command} doctor: the endpoint, the key and the network between them.`,
+      wrapText(
+        holds
+          ? `Next: ${command} proxy --upstream <your service>; this workspace decides in shadow${
+              authority.provisional
+                ? `, and ${command} login with a key from your organization enables enforcement.`
+                : "; --mode enforcement when the shadow report reads right."
+            }`
+          : `Check ${command} doctor: the endpoint, the key and the network between them.`,
+        width,
+      ),
     ),
     dim(
-      [...report.milestones, report.activation.milestone]
-        .map((milestone) => `✓ ${milestone.replace(/_/g, " ")}`)
-        .join("  "),
+      milestoneLines(
+        [...report.milestones, report.activation.milestone].map(
+          (milestone) => `✓ ${milestone.replace(/_/g, " ")}`,
+        ),
+        width,
+      ),
     ),
     "",
   );
@@ -469,7 +579,11 @@ async function runHosted(
   io.stdout(
     json
       ? `${JSON.stringify(report)}\n`
-      : renderHostedTestReport(report, { color: io.color, command: invocationCommand(io.env) }),
+      : renderHostedTestReport(report, {
+          color: io.color,
+          command: invocationCommand(io.env),
+          width: options.columns ?? terminalColumns(io.isTTY),
+        }),
   );
   io.exit(exit);
   return report;
@@ -548,7 +662,11 @@ export async function runTest(
   io.stdout(
     json
       ? `${JSON.stringify(report)}\n`
-      : renderTestReport(report, { color: io.color, command: invocationCommand(io.env) }),
+      : renderTestReport(report, {
+          color: io.color,
+          command: invocationCommand(io.env),
+          width: options.columns ?? terminalColumns(io.isTTY),
+        }),
   );
   io.exit(exit);
   return report;

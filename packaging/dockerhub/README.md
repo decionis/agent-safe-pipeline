@@ -5,7 +5,8 @@ Let your AI agents call real APIs and MCP tools within authority you delegate.
 `decionis/agentsafe` is AgentSafe as a container. It sits between your agents, workflows or
 pipelines and the APIs and MCP servers they call. Routine actions run under your organization's
 policy. Exceptions wait for the person you name. Everything else never reaches the target. Each
-decision leaves a signed record that an auditor can verify offline, without asking you or us.
+decision leaves a record an auditor can check; with Decionis deciding, a signed Decision Dossier
+anyone can verify offline, without asking you or us.
 
 AgentSafe decides nothing itself. [Decionis](https://decionis.com) decides under your
 organization's policy, bound to the exact action rather than to whoever proposed it. AgentSafe

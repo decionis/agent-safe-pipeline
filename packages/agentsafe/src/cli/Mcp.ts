@@ -1,5 +1,5 @@
 import { spawn, type ChildProcess } from "node:child_process";
-import { resolve } from "node:path";
+import { isAbsolute, resolve } from "node:path";
 import process from "node:process";
 import type { Readable } from "node:stream";
 import {
@@ -58,7 +58,7 @@ import {
   parseArguments,
   type ParsedArguments,
 } from "./Arguments.js";
-import type { CliProcess } from "./CliProcess.js";
+import type { CliFiles, CliProcess } from "./CliProcess.js";
 import { readCredentials } from "./Credentials.js";
 import { invocationCommand } from "./Invocation.js";
 import {
@@ -79,9 +79,26 @@ export const MCP_ARGUMENTS = {
     "subject",
     "upstream",
     "upstream-credential",
+    "evidence-file",
   ],
   flags: ["discover", "demo", "presence-managed"],
 } as const;
+
+/** The variable `--evidence-file` is read from when the option is absent. */
+export const EVIDENCE_FILE_VARIABLE = "AGENTSAFE_EVIDENCE_FILE";
+
+/**
+ * The variables a child server does not inherit: the authority's key, its
+ * organization and every other setting of this process's own.
+ */
+const WITHHELD_VARIABLE = /^(?:DECIONIS|AGENTSAFE)_/i;
+
+/** The environment a child server starts with: this process's, less every `DECIONIS_` and `AGENTSAFE_` variable. */
+export function upstreamEnvironment(
+  env: Readonly<Record<string, string | undefined>>,
+): Record<string, string | undefined> {
+  return Object.fromEntries(Object.entries(env).filter(([name]) => !WITHHELD_VARIABLE.test(name)));
+}
 
 /** The variable that turns managed escalation on, as it does for the gateway. */
 export const PRESENCE_MANAGED_VARIABLE = "AGENTSAFE_PRESENCE_MANAGED";
@@ -120,8 +137,12 @@ export interface McpStreams {
 export interface McpDependencies {
   /** The agent's side: this process's stdin and stdout when absent. */
   readonly agent?: McpStreams;
-  /** Starts the upstream server; `child_process.spawn` when absent. */
-  readonly spawn?: (command: string, args: readonly string[]) => ChildProcess;
+  /** Starts the upstream server with the environment it is given; `child_process.spawn` when absent. */
+  readonly spawn?: (
+    command: string,
+    args: readonly string[],
+    env: Record<string, string | undefined>,
+  ) => ChildProcess;
   readonly demoAuthority?: () => Promise<DemoAuthorityHandle>;
   readonly authorityFetch?: typeof fetch;
   /** The transport under the guarded egress to a `--upstream` server; `node:http(s)` when absent. */
@@ -140,8 +161,7 @@ interface UpstreamCredential {
 class McpStartRefusal extends Error {
   public constructor(
     public readonly event: string,
-    public readonly detail: Record<string, unknown> = {},
-    public readonly exitCode = 2,
+    public readonly detail: Record<string, unknown>,
   ) {
     super(event);
     this.name = "McpStartRefusal";
@@ -150,7 +170,6 @@ class McpStartRefusal extends Error {
 
 /** The authority an `agentsafe mcp` process asks, resolved the way the gateway resolves its own. */
 interface ResolvedAuthority {
-  readonly kind: "LOCAL" | "DECIONIS";
   readonly baseUrl: string;
   readonly apiKey: string;
   readonly tenantId: string;
@@ -160,13 +179,17 @@ interface ResolvedAuthority {
 
 const UUID = /^[\da-f]{8}-[\da-f]{4}-[1-8][\da-f]{3}-[89ab][\da-f]{3}-[\da-f]{12}$/i;
 
-async function resolveAuthority(
+/**
+ * The authority a key names, read before any server starts. Null when there
+ * is no key: the demo authority on loopback decides then, with a synthetic
+ * policy, so in shadow only; it enforces only in front of `--demo`.
+ */
+function keyedAuthority(
   io: CliProcess,
   parsed: ParsedArguments,
   mode: McpProxyMode,
   presenceManaged: boolean,
-  dependencies: McpDependencies,
-): Promise<ResolvedAuthority> {
+): ResolvedAuthority | null {
   const credentials = readCredentials(io);
   const keyFile = io.env["DECIONIS_API_KEY_FILE"];
   const keyFromEnvironment = io.env["DECIONIS_API_KEY"];
@@ -177,7 +200,6 @@ async function resolveAuthority(
   }
   const apiKey = keyFromEnvironment ?? keyFromFile ?? credentials?.apiKey;
   if (apiKey === undefined) {
-    // No key: the demo authority on loopback, with its synthetic policy.
     if (io.env["NODE_ENV"] === "production") {
       throw new McpStartRefusal("MCP_AUTHORITY_REQUIRED", {
         detail: "the local demo authority is refused in production; set DECIONIS_API_KEY",
@@ -189,10 +211,21 @@ async function resolveAuthority(
         detail: "the demo authority holds; it orchestrates nothing; set DECIONIS_API_KEY",
       });
     }
-    return await localAuthority(dependencies);
+    if (mode === "ENFORCEMENT") {
+      throw new McpStartRefusal("MCP_AUTHORITY_DEMO_ENFORCING", {
+        detail:
+          "the local demo authority decides with a synthetic policy; it enforces only in front of --demo. Run --mode SHADOW to try it, or set DECIONIS_API_KEY (agentsafe login) to enforce",
+      });
+    }
+    return null;
   }
-  const fromLogin = keyFromEnvironment === undefined && keyFromFile === undefined;
-  if (fromLogin && credentials?.provisional === true && mode === "ENFORCEMENT") {
+  // A provisional login's key, used because no other key was given.
+  if (
+    credentials?.provisional === true &&
+    keyFromEnvironment === undefined &&
+    keyFromFile === undefined &&
+    mode === "ENFORCEMENT"
+  ) {
     throw new McpStartRefusal("MCP_AUTHORITY_SHADOW_ONLY", {
       detail:
         "the stored login is a provisional workspace, which evaluates in shadow only; run agentsafe login with a key from your Decionis organization to enforce",
@@ -200,7 +233,7 @@ async function resolveAuthority(
   }
   const tenantId =
     optionValue(parsed, "tenant") ?? io.env["DECIONIS_TENANT_ID"]?.trim() ?? credentials?.tenantId;
-  if (tenantId === undefined || tenantId === null || !UUID.test(tenantId)) {
+  if (!UUID.test(String(tenantId))) {
     throw new McpStartRefusal("MCP_TENANT_REQUIRED", {
       setting: "--tenant or DECIONIS_TENANT_ID",
       detail: "the key's organization id, a UUID",
@@ -209,10 +242,9 @@ async function resolveAuthority(
   const allowInsecureLoopback =
     io.env["DECIONIS_ALLOW_INSECURE_LOOPBACK"] === "true" && io.env["NODE_ENV"] !== "production";
   return {
-    kind: "DECIONIS",
     baseUrl: io.env["DECIONIS_API_URL"] ?? credentials?.endpoint ?? DEFAULT_AUTHORITY_ENDPOINT,
     apiKey,
-    tenantId,
+    tenantId: tenantId as string,
     allowInsecureLoopback,
     demo: null,
   };
@@ -222,7 +254,6 @@ async function resolveAuthority(
 async function localAuthority(dependencies: McpDependencies): Promise<ResolvedAuthority> {
   const demo = await (dependencies.demoAuthority ?? startDemoAuthority)();
   return {
-    kind: "LOCAL",
     baseUrl: demo.baseUrl,
     apiKey: demo.apiKey,
     tenantId: LOCAL_TENANT_ID,
@@ -313,6 +344,43 @@ export function profileSkeleton(
 }
 
 /**
+ * Whether a server marks a tool read-only: `readOnlyHint` true and
+ * `destructiveHint` not true. A hint is the server's claim about itself, so it
+ * only proposes a `--read`; a person still decides.
+ */
+function hintedReadOnly(tool: Record<string, unknown>): boolean {
+  const hints = tool["annotations"] as { readOnlyHint?: unknown; destructiveHint?: unknown } | null;
+  return hints?.readOnlyHint === true && hints.destructiveHint !== true;
+}
+
+/**
+ * What `--discover` tells the operator beside the skeleton: a `--read` line
+ * for the tools the server marks read-only, and none for any other, so no
+ * tool that changes something is handed out as a read.
+ */
+export function discoveryGuide(tools: readonly Record<string, unknown>[]): string {
+  const name = (tool: Record<string, unknown>): string => String(tool["name"]);
+  const reads = tools.filter(hintedReadOnly).map(name);
+  const undecided = tools.filter((tool) => !hintedReadOnly(tool)).map(name);
+  const lines = [
+    "Every tool in the skeleton is unsorted, and it does not load until each one is: keep each tool that changes something and fill in its action, target and system.",
+  ];
+  if (reads.length > 0) {
+    lines.push(
+      "The server marks these read-only (readOnlyHint). A hint is the server's own claim: check each, then name it with --read and take it out of the profile:",
+      `  ${reads.map((tool) => `--read ${tool}`).join(" ")}`,
+    );
+  }
+  if (undecided.length > 0) {
+    lines.push(
+      "Decide each of these: govern it in the profile, or name it with --read:",
+      `  ${undecided.join(", ")}`,
+    );
+  }
+  return `${lines.join("\n")}\n`;
+}
+
+/**
  * `--upstream-credential <header>=<file>`: null when absent, the refusal's
  * event when it cannot be used. The header follows the gateway's rule for an
  * upstream credential; the file must hold one header value now, and is read
@@ -353,8 +421,14 @@ export async function runMcp(
   argv: readonly string[],
   dependencies: McpDependencies = {},
 ): Promise<void> {
+  // Every line for the operator goes to stderr, and to the evidence file once one is open.
+  let evidence: ((text: string) => void) | null = null;
+  const log = (line: string): void => {
+    io.stderr(`${line}\n`);
+    evidence?.(`${line}\n`);
+  };
   const refuse = (event: string, detail: Record<string, unknown> = {}, code = 2): void => {
-    io.stderr(`${JSON.stringify({ event, ...detail })}\n`);
+    log(JSON.stringify({ event, ...detail }));
     io.exit(code);
   };
   let parsed: ParsedArguments;
@@ -483,18 +557,28 @@ export async function runMcp(
       refuse("MCP_PROFILE_REQUIRED", { detail: "--profile <agent-safe.profile.mcp/1 file>" });
       return;
     }
-    const text = io.files.read(resolve(io.cwd, profileFile));
+    const resolved = resolve(io.cwd, profileFile);
+    const text = io.files.read(resolved);
     if (text === null) {
-      refuse("MCP_PROFILE_UNREADABLE", { file: profileFile });
+      refuse("MCP_PROFILE_UNREADABLE", {
+        file: profileFile,
+        resolved,
+        cwd: io.cwd,
+        detail: isAbsolute(profileFile)
+          ? "no file can be read at this path"
+          : `use an absolute path; this process started in ${io.cwd}`,
+      });
       return;
     }
     try {
       profile = McpToolProfile.parse(JSON.parse(text));
     } catch (error) {
-      refuse("MCP_PROFILE_INVALID", {
-        file: profileFile,
-        detail: error instanceof McpProfileError ? error.detail : "not JSON",
-      });
+      refuse(
+        "MCP_PROFILE_INVALID",
+        error instanceof McpProfileError
+          ? { file: profileFile, detail: error.detail, errors: error.errors }
+          : { file: profileFile, detail: "not JSON" },
+      );
       return;
     }
     const both = profile.tools().filter((tool) => reads.has(tool));
@@ -507,13 +591,55 @@ export async function runMcp(
     }
   }
 
+  // The authority's settings are checked before any server starts; the demo's needs none.
+  let keyed: ResolvedAuthority | null = null;
+  if (!demoRun && !discover) {
+    try {
+      keyed = keyedAuthority(io, parsed, mode, presenceManaged);
+    } catch (error) {
+      // Nothing else is thrown there: a key, its file and a login are read without throwing.
+      const refusal = error as McpStartRefusal;
+      refuse(refusal.event, refusal.detail);
+      return;
+    }
+  }
+
+  // The evidence lines, kept in a file of the operator's as well as on stderr,
+  // which an MCP client may rotate or prefix. Discovery decides nothing.
+  const evidenceFile = optionValue(parsed, "evidence-file") ?? io.env[EVIDENCE_FILE_VARIABLE];
+  if (evidenceFile !== undefined && !discover) {
+    const setting = parsed.options.has("evidence-file")
+      ? "--evidence-file"
+      : EVIDENCE_FILE_VARIABLE;
+    if (!isAbsolute(evidenceFile)) {
+      refuse("MCP_EVIDENCE_FILE_INVALID", {
+        setting,
+        file: evidenceFile,
+        detail: `use an absolute path; this process started in ${io.cwd}`,
+      });
+      return;
+    }
+    try {
+      // A CliFiles without append throws a TypeError here, refused like any other.
+      const append = io.files.append as NonNullable<CliFiles["append"]>;
+      evidence = append(evidenceFile, 0o600);
+    } catch (error) {
+      refuse("MCP_EVIDENCE_FILE_INVALID", {
+        setting,
+        file: evidenceFile,
+        detail: `cannot be opened for append (${(error as { code?: string }).code ?? "error"})`,
+      });
+      return;
+    }
+  }
+
   const agent: McpStreams = dependencies.agent ?? {
     input: process.stdin,
     output: (line: string) => {
       process.stdout.write(`${line}\n`);
     },
   };
-  const security = new SecurityEvents((line) => io.stderr(`${line}\n`));
+  const security = new SecurityEvents(log);
   let front: McpPeer | null = null;
   // The one notification relayed: the agent asks for the list again, and a
   // tool added upstream stays hidden until it is sorted.
@@ -561,9 +687,8 @@ export async function runMcp(
     // A child process, spoken to as an MCP client over its stdio.
     const started = (
       dependencies.spawn ??
-      ((file, args) =>
-        spawn(file, [...args], { stdio: ["pipe", "pipe", "inherit"], env: { ...io.env } }))
-    )(command as string, commandArgs);
+      ((file, args, env) => spawn(file, [...args], { stdio: ["pipe", "pipe", "inherit"], env }))
+    )(command as string, commandArgs, upstreamEnvironment(io.env));
     child = started;
     upstream = new McpPeer(
       (line) => {
@@ -592,15 +717,18 @@ export async function runMcp(
   if (child !== null) {
     const peer = upstream as McpPeer;
     child.on("error", (error) => {
-      io.stderr(
-        `${JSON.stringify({ event: "MCP_UPSTREAM_FAILED", detail: (error as { code?: string }).code ?? "SPAWN_FAILED" })}\n`,
+      log(
+        JSON.stringify({
+          event: "MCP_UPSTREAM_FAILED",
+          detail: (error as { code?: string }).code ?? "SPAWN_FAILED",
+        }),
       );
       finish(1);
     });
     child.on("exit", (code, signal) => {
       peer.close();
       if (!finished) {
-        io.stderr(`${JSON.stringify({ event: "MCP_UPSTREAM_EXITED", code, signal })}\n`);
+        log(JSON.stringify({ event: "MCP_UPSTREAM_EXITED", code, signal }));
         finish(1);
       }
     });
@@ -618,14 +746,26 @@ export async function runMcp(
     serverName = opened.serverName ?? command ?? new URL(upstreamUrl as string).host;
   } catch (error) {
     if (error instanceof McpUpstreamRefused && error.message === "MCP_UPSTREAM_PROTOCOL") {
-      io.stderr(
-        `${JSON.stringify({ event: "MCP_UPSTREAM_PROTOCOL", detail: "the server answered initialize with a revision this proxy does not speak", versions: MCP_PROTOCOL_VERSIONS })}\n`,
+      log(
+        JSON.stringify({
+          event: "MCP_UPSTREAM_PROTOCOL",
+          detail: "the server answered initialize with a revision this proxy does not speak",
+          versions: MCP_PROTOCOL_VERSIONS,
+        }),
       );
       finish(1);
       return;
     }
-    io.stderr(
-      `${JSON.stringify({ event: "MCP_UPSTREAM_UNAVAILABLE", detail: error instanceof McpRpcError || error instanceof McpPeerLost || error instanceof McpUpstreamRefused ? error.message : "MCP_UPSTREAM_FAILED" })}\n`,
+    log(
+      JSON.stringify({
+        event: "MCP_UPSTREAM_UNAVAILABLE",
+        detail:
+          error instanceof McpRpcError ||
+          error instanceof McpPeerLost ||
+          error instanceof McpUpstreamRefused
+            ? error.message
+            : "MCP_UPSTREAM_FAILED",
+      }),
     );
     finish(1);
     return;
@@ -635,9 +775,7 @@ export async function runMcp(
     try {
       const tools = await listUpstreamTools(upstream);
       io.stdout(`${JSON.stringify(profileSkeleton(serverName, tools), null, 2)}\n`);
-      io.stderr(
-        `Every tool is unassigned. Keep each tool that changes something in the profile and fill in its action, target and system; name each tool that changes nothing with --read:\n  ${tools.map((tool) => `--read ${String(tool["name"])}`).join(" ")}\n`,
-      );
+      io.stderr(discoveryGuide(tools));
       finish(0);
     } catch {
       io.stderr(`${JSON.stringify({ event: "MCP_UPSTREAM_UNAVAILABLE" })}\n`);
@@ -646,20 +784,9 @@ export async function runMcp(
     return;
   }
 
-  let authority: ResolvedAuthority;
-  try {
-    // The demo asks the demo authority whatever key or login this machine holds.
-    authority = demoRun
-      ? await localAuthority(dependencies)
-      : await resolveAuthority(io, parsed, mode, presenceManaged, dependencies);
-  } catch (error) {
-    if (error instanceof McpStartRefusal) {
-      io.stderr(`${JSON.stringify({ event: error.event, ...error.detail })}\n`);
-      finish(error.exitCode);
-      return;
-    }
-    throw error;
-  }
+  // The demo asks the demo authority whatever key or login this machine holds;
+  // without a key, the demo authority observes in shadow.
+  const authority = keyed ?? (await localAuthority(dependencies));
   demo = authority.demo;
   const egress = new GuardedFetch({
     policy: new EgressPolicy([
@@ -684,10 +811,7 @@ export async function runMcp(
   });
   // Every step of every governed call is a chained evidence line, on stderr.
   const audit = new AuditRecorder({
-    sink: new HashChainedAuditSink(
-      (line) => io.stderr(`${line}\n`),
-      new HashChain(EVIDENCE_STREAM),
-    ),
+    sink: new HashChainedAuditSink(log, new HashChain(EVIDENCE_STREAM)),
     failurePolicy: "REQUIRE_BEFORE_EXECUTION",
   });
   const actorId =
@@ -712,8 +836,7 @@ export async function runMcp(
     ...(presenceManaged
       ? { escalation: new EscalationResolver(MANAGED_ESCALATION, gate, audit, {}, null, gate) }
       : {}),
-    link: (fields) =>
-      events.link({ at: new Date().toISOString(), ...fields }, (line) => io.stderr(`${line}\n`)),
+    link: (fields) => events.link({ at: new Date().toISOString(), ...fields }, log),
   });
   const proxy = new McpProxy({
     mode,
@@ -723,7 +846,7 @@ export async function runMcp(
     ...(mode === "SHADOW" ? { shadow: new ShadowPipeline(gate, { audit }) } : {}),
     ...(subject === undefined ? {} : { session: { subject } }),
     serverInfo: { name: "agentsafe", version: packageVersion() },
-    onCall: (event) => io.stderr(`${JSON.stringify(event)}\n`),
+    onCall: (event) => log(JSON.stringify(event)),
   });
   // A call in flight when the agent closes its end is let finish: stopping
   // the upstream server under a dispatched call would make its outcome unknown.
@@ -740,11 +863,11 @@ export async function runMcp(
       }
     },
   });
-  io.stderr(
-    `${JSON.stringify({
+  log(
+    JSON.stringify({
       event: "MCP_STARTED",
       mode,
-      authority: authority.kind === "LOCAL" ? "local/demo" : "decionis",
+      authority: authority.demo === null ? "decionis" : "local/demo",
       upstream: serverName,
       upstreamTransport: demoRun
         ? "in-process"
@@ -754,7 +877,9 @@ export async function runMcp(
       governed: governedProfile.tools(),
       reads: [...reads],
       escalation: presenceManaged ? "MANAGED" : "NONE",
-    })}\n`,
+      // Absent from the line when there is none: JSON has no undefined.
+      evidenceFile,
+    }),
   );
   pipeLines(agent.input, front);
   agent.input.on("end", () => {

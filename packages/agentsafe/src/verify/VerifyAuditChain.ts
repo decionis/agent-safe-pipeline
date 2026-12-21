@@ -28,6 +28,8 @@ export interface ChainVerification {
   readonly lines: number;
   /** Lines that belong to no chain, such as the process's own start-up lines. */
   readonly ignored: number;
+  /** Lines read past a prefix a log writer added, such as a timestamp or a level. */
+  readonly prefixed: number;
   /** By stream, or by `tenant/stream` for a hosted tenant's chain. */
   readonly streams: Readonly<Record<string, StreamSummary>>;
   readonly findings: readonly ChainFinding[];
@@ -65,6 +67,27 @@ function chained(value: unknown): ChainedLine | "not-chained" | "invalid" {
   };
 }
 
+/** How far into a line a log writer's prefix may reach: a timestamp, a level, a server's name. */
+export const MAX_LINE_PREFIX = 200;
+
+/**
+ * A line a log writer prefixed (`2026-12-21T10:00:00Z [info] {...}`): the
+ * JSON object from the first `{` within the prefix's reach at which the rest
+ * of the line parses as one, or undefined when there is none. A `{` in the
+ * prefix itself is passed over.
+ */
+function unprefixed(text: string): Record<string, unknown> | undefined {
+  for (const brace of text.slice(0, MAX_LINE_PREFIX + 1).matchAll(/\{/g)) {
+    try {
+      // From a brace, what parses is an object.
+      return JSON.parse(text.slice(brace.index)) as Record<string, unknown>;
+    } catch {
+      // Not the start of the object: the next brace may be.
+    }
+  }
+  return undefined;
+}
+
 /**
  * Walks the lines of one or more chained streams and reports every break:
  * a line that is not one, a hash that does not match its fields, a sequence
@@ -73,7 +96,9 @@ function chained(value: unknown): ChainedLine | "not-chained" | "invalid" {
  * so one hosted process's output, holding many tenants' chains, verifies whole.
  * A line with no `stream` field belongs to no chain and is counted as
  * ignored. A fresh start from genesis is a restart, not a break, and is
- * counted, so a reader can compare it with the process's restarts. Anyone
+ * counted, so a reader can compare it with the process's restarts. A line
+ * that is not JSON is read from the first `{` at which it is, so a log an MCP
+ * client prefixed each line of still verifies; such lines are counted. Anyone
  * holding the lines can run this; it needs no key and no service.
  */
 export function verifyAuditChain(lines: Iterable<string>): ChainVerification {
@@ -81,6 +106,7 @@ export function verifyAuditChain(lines: Iterable<string>): ChainVerification {
   const streams = new Map<string, { lines: number; head: ChainHead; starts: number }>();
   let count = 0;
   let ignored = 0;
+  let prefixed = 0;
   for (const text of lines) {
     count += 1;
     if (text.trim() === "") {
@@ -91,8 +117,12 @@ export function verifyAuditChain(lines: Iterable<string>): ChainVerification {
     try {
       parsed = JSON.parse(text);
     } catch {
-      findings.push({ code: "CHAIN_LINE_INVALID", line: count, stream: null, seq: null });
-      continue;
+      parsed = unprefixed(text);
+      if (parsed === undefined) {
+        findings.push({ code: "CHAIN_LINE_INVALID", line: count, stream: null, seq: null });
+        continue;
+      }
+      prefixed += 1;
     }
     const line = chained(parsed);
     if (line === "not-chained") {
@@ -155,6 +185,7 @@ export function verifyAuditChain(lines: Iterable<string>): ChainVerification {
     ok: findings.length === 0,
     lines: count,
     ignored,
+    prefixed,
     streams: Object.fromEntries(
       [...streams.entries()].map(([name, state]) => [name, { ...state }]),
     ),

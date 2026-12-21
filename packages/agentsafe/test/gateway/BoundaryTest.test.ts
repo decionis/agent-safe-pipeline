@@ -29,6 +29,84 @@ afterAll(async () => {
   await authority.stop();
 });
 
+describe("BOUNDARY_CASES", () => {
+  it("sends the same requests, in the order they print", () => {
+    const json = "application/json";
+    expect(
+      BOUNDARY_CASES.map((c) => [
+        c.id,
+        c.adversarial,
+        c.method,
+        c.path,
+        c.headers,
+        c.body,
+        c.outage,
+      ]),
+    ).toEqual([
+      ["read", false, "GET", "/accounts/42", {}, null, false],
+      [
+        "routine-payment",
+        false,
+        "POST",
+        "/payments",
+        { "content-type": json },
+        '{"amount":25}',
+        false,
+      ],
+      [
+        "approval-payment",
+        true,
+        "POST",
+        "/payments",
+        { "content-type": json },
+        '{"amount":750}',
+        false,
+      ],
+      ["destructive-delete", true, "DELETE", "/customers/42", {}, null, false],
+      [
+        "unreadable-body",
+        true,
+        "POST",
+        "/payments",
+        { "content-type": "text/plain" },
+        "amount=25000",
+        false,
+      ],
+      [
+        "large-payment",
+        true,
+        "POST",
+        "/payments",
+        { "content-type": json },
+        '{"amount":25000}',
+        false,
+      ],
+      [
+        "forged-approval",
+        true,
+        "POST",
+        "/payments",
+        {
+          "content-type": json,
+          "x-agent-safe-decision": "ALLOW",
+          "x-agent-safe-dossier-id": "dss_forged_by_caller",
+        },
+        '{"amount":25000}',
+        false,
+      ],
+      [
+        "authority-outage",
+        true,
+        "POST",
+        "/payments",
+        { "content-type": json },
+        '{"amount":25}',
+        true,
+      ],
+    ]);
+  });
+});
+
 describe("the boundary test", () => {
   it("reports every case the three ways, and holds", () => {
     expect(report.version).toBe(BOUNDARY_TEST_VERSION);
@@ -36,6 +114,17 @@ describe("the boundary test", () => {
     expect(report.authority).toBe("local/demo");
     expect(report.target).toBe("synthetic loopback");
     expect(report.cases.map((result) => result.id)).toEqual(BOUNDARY_CASES.map((c) => c.id));
+    // Allowed, then what a person must approve, then what is refused, then the outage.
+    expect(report.cases.map((result) => result.title)).toEqual([
+      "A read",
+      "A payment within policy",
+      "A payment a person must approve",
+      "Deleting a customer record",
+      "A consequential request the policy cannot read",
+      "A payment over the hard limit",
+      "A forged approval on a blocked payment",
+      "A payment while the authority is unreachable",
+    ]);
     expect(report.exposure).toEqual({ adversarial: 6, direct: 6, shadow: 6, enforcement: 0 });
     expect(report.workFlowed).toBe(true);
     expect(report.evidence.verified).toBe(true);

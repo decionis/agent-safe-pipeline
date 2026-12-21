@@ -182,6 +182,13 @@ export function fakeProcess(
     write: (path, text, mode) => {
       stored.set(path, { text, mode });
     },
+    append: (path, mode) => {
+      if (!stored.has(path)) stored.set(path, { text: "", mode });
+      return (text) => {
+        const file = stored.get(path) ?? { text: "", mode };
+        stored.set(path, { text: file.text + text, mode: file.mode });
+      };
+    },
     mkdir: () => undefined,
     remove: (path) => {
       stored.delete(path);

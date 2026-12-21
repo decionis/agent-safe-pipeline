@@ -1,5 +1,5 @@
 import { existsSync, readdirSync, readFileSync } from "node:fs";
-import { describe, expect, it } from "vitest";
+import { beforeAll, describe, expect, it } from "vitest";
 import {
   McpProfileError,
   McpToolProfile,
@@ -48,9 +48,13 @@ describe("agent-safe.profile.mcp/1 definitions", () => {
     }
   });
 
-  const profile = McpToolProfile.parse(
-    json<{ definition: unknown }>(new URL("vectors/binds-from-profile.json", SPEC)).definition,
-  );
+  // Parsed before the tests rather than while they are collected, so a parser that throws fails them.
+  let profile: McpToolProfile;
+  beforeAll(() => {
+    profile = McpToolProfile.parse(
+      json<{ definition: unknown }>(new URL("vectors/binds-from-profile.json", SPEC)).definition,
+    );
+  });
 
   it("names its tools, and nothing for a tool it does not declare", () => {
     expect(profile.id).toBe("erp/mcp/v1");
@@ -129,5 +133,275 @@ describe("agent-safe.profile.mcp/1 definitions", () => {
 describe("spec/profiles/mcp/v1/schema.json", () => {
   it("is generated from the validator this package runs", () => {
     expect(json(new URL("schema.json", SPEC))).toEqual(mcpProfileJsonSchema());
+  });
+});
+
+describe("a refusal names every problem, by tool, with an example", () => {
+  const tool = (overrides: Record<string, unknown> = {}): Record<string, unknown> => ({
+    tool: "refund_payment",
+    action: "payment.refund",
+    operation: "payments.refund",
+    summary: "Refund a payment.",
+    target: "billing:payment:{paymentId}",
+    consequential: ["paymentId"],
+    arguments: { paymentId: { type: "string", required: true } },
+    ...overrides,
+  });
+  const definition = (tools: unknown, overrides: Record<string, unknown> = {}) => ({
+    profile: "agent-safe.profile.mcp/1",
+    id: "billing/mcp/v1",
+    title: "Synthetic billing MCP server",
+    system: "billing.example",
+    tools,
+    ...overrides,
+  });
+  function refused(value: unknown): McpProfileError {
+    try {
+      McpToolProfile.parse(value);
+    } catch (error) {
+      if (error instanceof McpProfileError) return error;
+      throw error;
+    }
+    throw new Error("parsed");
+  }
+
+  it("names a tool by its name, says an empty field is empty, and reports past the third problem", () => {
+    const error = refused(
+      definition(
+        [
+          tool({ action: "", target: "" }),
+          tool({ tool: "get_payment", action: "Payment.Get", consequential: [""] }),
+        ],
+        { system: "", title: "" },
+      ),
+    );
+    expect(error.code).toBe("MCP_PROFILE_INVALID");
+    expect(error.name).toBe("McpProfileError");
+    expect(error.errors).toStrictEqual([
+      { tool: null, field: "title", problem: "is empty", example: "Billing MCP server" },
+      { tool: null, field: "system", problem: "is empty", example: "billing" },
+      { tool: "refund_payment", field: "action", problem: "is empty", example: "payment.refund" },
+      {
+        tool: "refund_payment",
+        field: "target",
+        problem: "is empty",
+        example: "billing:payment:{paymentId}",
+      },
+      {
+        tool: "get_payment",
+        field: "action",
+        problem: expect.stringMatching(/^Invalid string: must match pattern/),
+        example: "payment.refund",
+      },
+      {
+        tool: "get_payment",
+        field: "consequential.0",
+        problem: "is empty",
+        example: ["paymentId", "amountMinor"],
+      },
+    ]);
+    expect(error.detail).toMatch(
+      /^title: is empty; system: is empty; refund_payment\.action: is empty; refund_payment\.target: is empty; get_payment\.action: Invalid string/,
+    );
+  });
+
+  it("names a tool by its place when it has no name, and the profile's own fields by none", () => {
+    expect(
+      refused(definition([tool({ tool: "" }), tool({ tool: undefined })])).errors,
+    ).toStrictEqual([
+      { tool: "tools[0]", field: "tool", problem: "is empty", example: "refund_payment" },
+      {
+        tool: "tools[1]",
+        field: "tool",
+        problem: "Invalid input: expected string, received undefined",
+        example: "refund_payment",
+      },
+    ]);
+    expect(refused(definition([null])).errors).toStrictEqual([
+      { tool: "tools[0]", field: "(root)", problem: expect.any(String) },
+    ]);
+    expect(refused(definition([])).errors).toStrictEqual([
+      { tool: null, field: "tools", problem: expect.stringMatching(/^Too small/) },
+    ]);
+    expect(refused("profile").errors).toStrictEqual([
+      { tool: null, field: "(root)", problem: expect.any(String) },
+    ]);
+    expect(refused(definition([tool()], { profile: "other" })).errors).toStrictEqual([
+      expect.objectContaining({ field: "profile", example: "agent-safe.profile.mcp/1" }),
+    ]);
+    expect(refused(definition([tool()], { id: "Billing" })).errors).toStrictEqual([
+      expect.objectContaining({ field: "id", example: "billing/mcp/v1" }),
+    ]);
+    expect(refused(definition([tool()], { environment: "" })).errors).toStrictEqual([
+      expect.objectContaining({ field: "environment", example: "production" }),
+    ]);
+  });
+
+  it("names the keys it does not know, and gives an argument's field an argument's example", () => {
+    const error = refused(
+      definition([
+        tool({
+          extra: true,
+          other: true,
+          operation: "",
+          summary: "",
+          subject: "1x",
+          arguments: {
+            paymentId: { type: "text", required: "yes", maxLength: 0 },
+            constructor: 5,
+          },
+        }),
+      ]),
+    );
+    expect(error.errors).toStrictEqual([
+      {
+        tool: "refund_payment",
+        field: "operation",
+        problem: "is empty",
+        example: "payments.refund",
+      },
+      {
+        tool: "refund_payment",
+        field: "summary",
+        problem: "is empty",
+        example: "Refund part or all of a payment.",
+      },
+      {
+        tool: "refund_payment",
+        field: "subject",
+        problem: expect.any(String),
+        example: "customerId",
+      },
+      {
+        tool: "refund_payment",
+        field: "arguments.paymentId.type",
+        problem: expect.any(String),
+        example: "string",
+      },
+      {
+        tool: "refund_payment",
+        field: "arguments.paymentId.required",
+        problem: expect.any(String),
+        example: true,
+      },
+      {
+        tool: "refund_payment",
+        field: "arguments.paymentId.maxLength",
+        problem: expect.any(String),
+        example: 64,
+      },
+      { tool: "refund_payment", field: "arguments.constructor", problem: expect.any(String) },
+      {
+        tool: "refund_payment",
+        field: "(root)",
+        problem: 'Unrecognized keys: "extra", "other" (extra, other)',
+      },
+    ]);
+  });
+
+  it("reports every rule a schema cannot state, in every tool", () => {
+    const many = Object.fromEntries(
+      Array.from({ length: 65 }, (_, index) => [`a${String(index)}`, { type: "string" }]),
+    );
+    const error = refused(
+      definition([
+        tool({
+          target: "billing:{amountMinor}:{note}:{paymentId}",
+          subject: "note",
+          consequential: ["paymentId", "paymentId", "absent"],
+          arguments: {
+            paymentId: { type: "string", required: true },
+            amountMinor: { type: "integer", maxLength: 3 },
+            note: { type: "object", required: true },
+          },
+        }),
+        tool({ target: "billing:{paymentId" }),
+        tool({
+          tool: "get_payment",
+          arguments: { ...many, paymentId: { type: "string", required: true } },
+        }),
+      ]),
+    );
+    expect(error.errors).toStrictEqual([
+      {
+        tool: "refund_payment",
+        field: "arguments.amountMinor.maxLength",
+        problem: "bounds the length of an argument that is not a string",
+        example: 64,
+      },
+      {
+        tool: "refund_payment",
+        field: "target",
+        problem: "fills {amountMinor}, which is not a required scalar argument",
+        example: "billing:payment:{paymentId}",
+      },
+      {
+        tool: "refund_payment",
+        field: "target",
+        problem: "fills {note}, which is not a required scalar argument",
+        example: "billing:payment:{paymentId}",
+      },
+      {
+        tool: "refund_payment",
+        field: "subject",
+        problem: "names note, which is not a required string or number argument",
+        example: "customerId",
+      },
+      {
+        tool: "refund_payment",
+        field: "consequential",
+        problem: "names an argument twice",
+        example: ["paymentId", "amountMinor"],
+      },
+      {
+        tool: "refund_payment",
+        field: "consequential",
+        problem: "names absent, which the tool does not accept",
+        example: ["paymentId", "amountMinor"],
+      },
+      {
+        tool: "refund_payment",
+        field: "tool",
+        problem: "names a tool named before it",
+        example: "refund_payment",
+      },
+      {
+        tool: "refund_payment",
+        field: "action",
+        problem: "repeats another tool's action; each tool needs its own",
+        example: "payment.refund",
+      },
+      {
+        tool: "refund_payment",
+        field: "target",
+        problem: "has an unbalanced or empty {placeholder}",
+        example: "billing:payment:{paymentId}",
+      },
+      {
+        tool: "get_payment",
+        field: "action",
+        problem: "repeats another tool's action; each tool needs its own",
+        example: "payment.refund",
+      },
+      {
+        tool: "get_payment",
+        field: "arguments",
+        problem: "declares more than 64 arguments",
+      },
+    ]);
+  });
+
+  it("takes a tool with as many arguments as the limit", () => {
+    const most = Object.fromEntries(
+      Array.from({ length: 63 }, (_, index) => [`a${String(index)}`, { type: "string" }]),
+    );
+    const arguments_ = { ...most, paymentId: { type: "string", required: true } };
+    expect(McpToolProfile.parse(definition([tool({ arguments: arguments_ })])).tools()).toEqual([
+      "refund_payment",
+    ]);
+  });
+
+  it("keeps a refusal made with a detail alone", () => {
+    expect(new McpProfileError("MCP_PROFILE_INVALID", "no tool t").errors).toStrictEqual([]);
   });
 });

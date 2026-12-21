@@ -127,7 +127,7 @@ exits; the workload joins once it has. Ports the workload publishes are publishe
 agentsafe intercept [--http-port 15001] [--https-port 15002] [--bind 127.0.0.1] [--json]
 agentsafe intercept --govern api.shopify.com,payments.internal --unlisted passthrough \
   --ca-cert /var/run/agent-safe/intercept/ca.crt --ca-key /var/run/agent-safe/intercept/ca.key \
-  [--mode shadow|enforcement] [--failure-policy failClosed|failOpen] [--authority decionis] [--config <file>]
+  [--mode SHADOW|ENFORCEMENT] [--failure-policy failClosed|failOpen] [--authority decionis] [--config <file>]
 ```
 
 | Setting                            | Meaning                                                                                   | Default       |

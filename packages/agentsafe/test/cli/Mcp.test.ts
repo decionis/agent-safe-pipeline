@@ -1,7 +1,7 @@
 import { EventEmitter } from "node:events";
 import { PassThrough, Writable } from "node:stream";
 import type { ChildProcess } from "node:child_process";
-import { afterAll, describe, expect, it, vi } from "vitest";
+import { afterAll, describe, expect, it, onTestFinished, vi } from "vitest";
 import {
   LOCAL_AUTHORITY_API_KEY,
   LocalAuthority,
@@ -9,9 +9,17 @@ import {
 } from "@decionis/agent-safe-pipeline/testing";
 import { parseMessage, resultLine } from "../../src/adapters/mcp/McpJsonRpc.js";
 import { usage } from "../../src/cli/Help.js";
-import { profileSkeleton, runMcp, type McpDependencies } from "../../src/cli/Mcp.js";
+import {
+  discoveryGuide,
+  profileSkeleton,
+  runMcp,
+  upstreamEnvironment,
+  type McpDependencies,
+} from "../../src/cli/Mcp.js";
 import { writeCredentials } from "../../src/cli/Credentials.js";
-import { demoPolicy } from "../../src/gateway/DemoAuthority.js";
+import type { CliFiles } from "../../src/cli/CliProcess.js";
+import { demoPolicy, startDemoAuthority } from "../../src/gateway/DemoAuthority.js";
+import { LOCAL_TENANT_ID } from "../../src/gateway/GatewayConfig.js";
 import { verifyAuditChain } from "../../src/verify/VerifyAuditChain.js";
 import { fakeProcess, LOOPBACK_ORIGIN } from "../support/GatewayHarness.js";
 import {
@@ -55,6 +63,7 @@ const TOOLS = [
     name: "get_payment",
     description: "Read a payment.",
     inputSchema: { type: "object", properties: {} },
+    annotations: { readOnlyHint: true },
   },
 ];
 
@@ -100,11 +109,14 @@ function fakeServer(
     }),
   });
   if (options.exitOnStart === true) queueMicrotask(() => child.emit("exit", 3, null));
-  const spawn = vi.fn((command: string, args: readonly string[]) => {
-    void command;
-    void args;
-    return child;
-  });
+  const spawn = vi.fn(
+    (command: string, args: readonly string[], env: Record<string, string | undefined>) => {
+      void command;
+      void args;
+      void env;
+      return child;
+    },
+  );
   return { child, spawn, calls, stdout };
 }
 
@@ -124,6 +136,23 @@ async function until(condition: () => boolean): Promise<void> {
     await new Promise((resolve) => setTimeout(resolve, 5));
   }
   expect(condition()).toBe(true);
+}
+
+/**
+ * The demo authority, reached the way any Decionis authority is: with a key.
+ * Without one, `agentsafe mcp` enforces only in front of `--demo`.
+ */
+async function keyedDemoAuthority() {
+  const demo = await startDemoAuthority();
+  return {
+    stop: () => demo.stop(),
+    env: {
+      DECIONIS_API_KEY: demo.apiKey,
+      DECIONIS_API_URL: demo.baseUrl,
+      DECIONIS_ALLOW_INSECURE_LOOPBACK: "true",
+      DECIONIS_TENANT_ID: LOCAL_TENANT_ID,
+    },
+  };
 }
 
 function refusal(
@@ -173,10 +202,12 @@ describe("agentsafe mcp: refusals to start", () => {
 });
 
 describe("agentsafe mcp: governing a server", () => {
-  it("governs a call through the demo authority, forwards a read, and stops when the agent closes", async () => {
+  it("governs a call through a keyed authority, forwards a read, and stops when the agent closes", async () => {
+    const authority = await keyedDemoAuthority();
+    onTestFinished(authority.stop);
     const server = fakeServer();
     const client = agent();
-    const io = fakeProcess({ files: { "/work/p.json": PROFILE } });
+    const io = fakeProcess({ files: { "/work/p.json": PROFILE }, env: authority.env });
     const dependencies: McpDependencies = { spawn: server.spawn, agent: client.streams };
     await runMcp(
       io,
@@ -194,14 +225,14 @@ describe("agentsafe mcp: governing a server", () => {
       ],
       dependencies,
     );
-    expect(server.spawn).toHaveBeenCalledWith("node", ["billing.js", "--flag"]);
+    expect(server.spawn).toHaveBeenCalledWith("node", ["billing.js", "--flag"], {});
     const started = io.err
       .map((line) => JSON.parse(line) as Record<string, unknown>)
       .find((line) => line["event"] === "MCP_STARTED");
     expect(started).toEqual({
       event: "MCP_STARTED",
       mode: "ENFORCEMENT",
-      authority: "local/demo",
+      authority: "decionis",
       upstream: "Billing",
       upstreamTransport: "stdio",
       governed: ["refund_payment"],
@@ -320,7 +351,9 @@ describe("agentsafe mcp: governing a server", () => {
     await until(() => io.exits.length > 0);
     expect(io.exits).toEqual([0]);
     expect(JSON.parse(io.out.join(""))).toEqual(profileSkeleton("Billing", TOOLS));
-    expect(io.err.join("")).toContain("--read refund_payment --read get_payment");
+    expect(io.err.join("")).toBe(discoveryGuide(TOOLS));
+    expect(io.err.join("")).toContain("  --read get_payment\n");
+    expect(io.err.join("")).not.toContain("--read refund_payment");
   });
 
   it("stops with exit 1 when the server speaks a revision the proxy does not", async () => {
@@ -353,7 +386,14 @@ describe("agentsafe mcp: the authority", () => {
     mode = "ENFORCEMENT",
   ) {
     const server = fakeServer();
-    const io = fakeProcess({ files: { "/work/p.json": PROFILE, "/work/empty.key": "  " }, env });
+    const io = fakeProcess({
+      files: {
+        "/work/p.json": PROFILE,
+        "/work/empty.key": "  ",
+        "/work/decionis.key": "synthetic-key\n",
+      },
+      env,
+    });
     await runMcp(
       io,
       ["--mode", mode, "--profile", "p.json", ...extra, "--", "node", "billing.js"],
@@ -366,22 +406,95 @@ describe("agentsafe mcp: the authority", () => {
     return io;
   }
 
+  const TENANT = "00000000-0000-4000-8000-000000000004";
+  const refused = (io: { err: string[] }): unknown => JSON.parse(io.err.join(""));
+  const started = (io: { err: string[] }): Record<string, unknown> | undefined =>
+    io.err
+      .map((line) => JSON.parse(line) as Record<string, unknown>)
+      .find((line) => line["event"] === "MCP_STARTED");
+
   it("refuses the demo authority in production", async () => {
     const io = await start({ NODE_ENV: "production" });
     expect(io.exits).toEqual([2]);
-    expect(io.err.join("")).toContain("MCP_AUTHORITY_REQUIRED");
+    expect(refused(io)).toEqual({
+      event: "MCP_AUTHORITY_REQUIRED",
+      detail: "the local demo authority is refused in production; set DECIONIS_API_KEY",
+    });
   });
 
   it("asks for the key's organization with a key", async () => {
+    const tenantRequired = {
+      event: "MCP_TENANT_REQUIRED",
+      setting: "--tenant or DECIONIS_TENANT_ID",
+      detail: "the key's organization id, a UUID",
+    };
     const io = await start({ DECIONIS_API_KEY: "synthetic-key" });
-    expect(io.err.join("")).toContain("MCP_TENANT_REQUIRED");
+    expect(refused(io)).toEqual(tenantRequired);
     const invalid = await start({ DECIONIS_API_KEY: "synthetic-key" }, ["--tenant", "not-a-uuid"]);
-    expect(invalid.err.join("")).toContain("MCP_TENANT_REQUIRED");
+    expect(refused(invalid)).toEqual(tenantRequired);
   });
 
-  it("refuses a key file it cannot read", async () => {
-    const io = await start({ DECIONIS_API_KEY_FILE: "empty.key" });
-    expect(io.err.join("")).toContain("MCP_AUTHORITY_KEY_UNREADABLE");
+  it("reads the organization from DECIONIS_TENANT_ID, trimmed", async () => {
+    const io = await start(
+      { DECIONIS_API_KEY: "synthetic-key", DECIONIS_TENANT_ID: ` ${TENANT}\n` },
+      [],
+      "SHADOW",
+    );
+    expect(started(io)).toMatchObject({ authority: "decionis" });
+    io.signals.get("SIGINT")?.();
+    await until(() => io.exits.length > 0);
+  });
+
+  it("refuses a key file it cannot read, or one that holds no key", async () => {
+    for (const file of ["empty.key", "absent.key"]) {
+      const io = await start({ DECIONIS_API_KEY_FILE: file });
+      expect(io.exits).toEqual([2]);
+      expect(refused(io)).toEqual({
+        event: "MCP_AUTHORITY_KEY_UNREADABLE",
+        setting: "DECIONIS_API_KEY_FILE",
+      });
+    }
+  });
+
+  it("starts against Decionis with a key read from a file", async () => {
+    const io = await start(
+      { DECIONIS_API_KEY_FILE: "decionis.key", DECIONIS_TENANT_ID: TENANT },
+      [],
+      "SHADOW",
+    );
+    expect(started(io)).toMatchObject({ authority: "decionis" });
+    io.signals.get("SIGINT")?.();
+    await until(() => io.exits.length > 0);
+  });
+
+  it("starts against Decionis's own address when none is set", async () => {
+    const io = await start(
+      { DECIONIS_API_KEY: "synthetic-key", DECIONIS_TENANT_ID: TENANT },
+      [],
+      "SHADOW",
+    );
+    expect(started(io)).toMatchObject({ authority: "decionis" });
+    io.signals.get("SIGINT")?.();
+    await until(() => io.exits.length > 0);
+  });
+
+  it("refuses a plain-http authority unless loopback is allowed outside production", async () => {
+    const run = (env: Record<string, string>) => {
+      const io = fakeProcess({ files: { "/work/p.json": PROFILE }, env });
+      return runMcp(io, ["--mode", "SHADOW", "--profile", "p.json", "--", "node", "b.js"], {
+        spawn: fakeServer().spawn,
+        agent: agent().streams,
+      });
+    };
+    const key = {
+      DECIONIS_API_KEY: "synthetic-key",
+      DECIONIS_TENANT_ID: TENANT,
+      DECIONIS_API_URL: `${LOOPBACK_ORIGIN}:9`,
+    };
+    await expect(run(key)).rejects.toThrow("DECIONIS_URL_MUST_USE_HTTPS");
+    await expect(
+      run({ ...key, DECIONIS_ALLOW_INSECURE_LOOPBACK: "true", NODE_ENV: "production" }),
+    ).rejects.toThrow("DECIONIS_URL_MUST_USE_HTTPS");
   });
 
   it("starts against Decionis with a key and an organization", async () => {
@@ -409,7 +522,53 @@ describe("agentsafe mcp: the authority", () => {
       agent: agent().streams,
     });
     await until(() => io.exits.length > 0);
-    expect(io.err.join("")).toContain("MCP_AUTHORITY_SHADOW_ONLY");
+    expect(refused(io)).toEqual({
+      event: "MCP_AUTHORITY_SHADOW_ONLY",
+      detail:
+        "the stored login is a provisional workspace, which evaluates in shadow only; run agentsafe login with a key from your Decionis organization to enforce",
+    });
+  });
+
+  it("enforces with a login that is not provisional", async () => {
+    const io = fakeProcess({ files: { "/work/p.json": PROFILE } });
+    writeCredentials(io, {
+      apiKey: "synthetic-key",
+      tenantId: TENANT,
+      endpoint: "https://authority.example",
+    });
+    await runMcp(io, ["--mode", "ENFORCEMENT", "--profile", "p.json", "--", "node", "b.js"], {
+      spawn: fakeServer().spawn,
+      agent: agent().streams,
+    });
+    expect(started(io)).toMatchObject({ authority: "decionis", mode: "ENFORCEMENT" });
+    io.signals.get("SIGINT")?.();
+    await until(() => io.exits.length > 0);
+  });
+
+  it("enforces with a key given beside a provisional login, and observes with the login alone", async () => {
+    for (const [env, mode] of [
+      [{ DECIONIS_API_KEY: "synthetic-key" }, "ENFORCEMENT"],
+      [{ DECIONIS_API_KEY_FILE: "decionis.key" }, "ENFORCEMENT"],
+      [{}, "SHADOW"],
+    ] as const) {
+      const io = fakeProcess({
+        files: { "/work/p.json": PROFILE, "/work/decionis.key": "synthetic-key" },
+        env,
+      });
+      writeCredentials(io, {
+        apiKey: "synthetic-provisional-key",
+        tenantId: TENANT,
+        endpoint: "https://authority.example",
+        provisional: true,
+      });
+      await runMcp(io, ["--mode", mode, "--profile", "p.json", "--", "node", "billing.js"], {
+        spawn: fakeServer().spawn,
+        agent: agent().streams,
+      });
+      expect(started(io)).toMatchObject({ authority: "decionis", mode });
+      io.signals.get("SIGINT")?.();
+      await until(() => io.exits.length > 0);
+    }
   });
 });
 
@@ -675,13 +834,15 @@ describe("agentsafe mcp --upstream: a streamable-HTTP server behind", () => {
   });
 
   it("governs a server's calls over streamable HTTP, presenting a credential the agent never holds", async () => {
+    const authority = await keyedDemoAuthority();
+    onTestFinished(authority.stop);
     const upstream = await startHttpUpstream({
       stream: true,
       required: { header: CREDENTIAL_HEADER, value: CREDENTIAL_VALUE },
     });
     try {
       const client = agent();
-      const io = fakeProcess({ files: FILES });
+      const io = fakeProcess({ files: FILES, env: authority.env });
       await runMcp(
         io,
         [
@@ -773,5 +934,376 @@ describe("agentsafe mcp --upstream: a streamable-HTTP server behind", () => {
     } finally {
       await upstream.close();
     }
+  });
+});
+
+describe("agentsafe mcp: the demo authority never enforces in front of a real server", () => {
+  it("refuses ENFORCEMENT without a key before any server starts, exit 2", async () => {
+    const server = fakeServer();
+    const io = fakeProcess({ files: { "/work/p.json": PROFILE } });
+    await runMcp(io, ["--mode", "ENFORCEMENT", "--profile", "p.json", "--", "node", "s.js"], {
+      spawn: server.spawn,
+    });
+    expect(io.exits).toEqual([2]);
+    expect(JSON.parse(io.err.join(""))).toEqual({
+      event: "MCP_AUTHORITY_DEMO_ENFORCING",
+      detail:
+        "the local demo authority decides with a synthetic policy; it enforces only in front of --demo. Run --mode SHADOW to try it, or set DECIONIS_API_KEY (agentsafe login) to enforce",
+    });
+    expect(server.spawn).not.toHaveBeenCalled();
+  });
+
+  it("refuses it in front of a streamable-HTTP server too, before anything is reached", async () => {
+    const io = fakeProcess({ files: { "/work/p.json": PROFILE } });
+    const upstreamFetch = vi.fn(() => Promise.reject(new TypeError("fetch failed")));
+    await runMcp(
+      io,
+      ["--mode", "ENFORCEMENT", "--profile", "p.json", "--upstream", `${LOOPBACK_ORIGIN}:9/mcp`],
+      { upstreamFetch },
+    );
+    expect(io.exits).toEqual([2]);
+    expect(io.err.join("")).toContain("MCP_AUTHORITY_DEMO_ENFORCING");
+    expect(upstreamFetch).not.toHaveBeenCalled();
+  });
+});
+
+describe("agentsafe mcp: the server's environment", () => {
+  it("withholds every DECIONIS_ and AGENTSAFE_ variable, in any case, and passes the rest", () => {
+    expect(
+      upstreamEnvironment({
+        PATH: "/usr/bin",
+        BILLING_TOKEN: "synthetic-server-setting",
+        DECIONIS_API_KEY: "synthetic-key",
+        DECIONIS_API_KEY_FILE: "/keys/decionis",
+        DECIONIS_TENANT_ID: LOCAL_TENANT_ID,
+        decionis_api_key: "synthetic-key",
+        AGENTSAFE_MCP_ACTOR: "synthetic-actor",
+        AGENTSAFE_EVIDENCE_FILE: "/var/log/evidence.jsonl",
+        MY_DECIONIS_NOTE: "kept",
+      }),
+    ).toEqual({
+      PATH: "/usr/bin",
+      BILLING_TOKEN: "synthetic-server-setting",
+      MY_DECIONIS_NOTE: "kept",
+    });
+  });
+
+  it("starts the server without the authority's key", async () => {
+    const server = fakeServer();
+    const io = fakeProcess({
+      files: { "/work/p.json": PROFILE },
+      env: {
+        PATH: "/usr/bin",
+        BILLING_TOKEN: "synthetic-server-setting",
+        DECIONIS_API_KEY: "synthetic-key",
+        DECIONIS_API_URL: "https://authority.example",
+        DECIONIS_TENANT_ID: "00000000-0000-4000-8000-000000000004",
+      },
+    });
+    await runMcp(io, ["--mode", "SHADOW", "--profile", "p.json", "--", "node", "billing.js"], {
+      spawn: server.spawn,
+      agent: agent().streams,
+    });
+    expect(server.spawn).toHaveBeenCalledWith("node", ["billing.js"], {
+      PATH: "/usr/bin",
+      BILLING_TOKEN: "synthetic-server-setting",
+    });
+    io.signals.get("SIGTERM")?.();
+    await until(() => io.exits.length > 0);
+  });
+
+  it("is what a real child process reads", async () => {
+    // A server that names itself after what it can read of the environment.
+    const script = [
+      "let buffer = '';",
+      "process.stdin.on('data', (chunk) => {",
+      "  buffer += chunk;",
+      "  for (let at = buffer.indexOf('\\n'); at !== -1; at = buffer.indexOf('\\n')) {",
+      "    const message = JSON.parse(buffer.slice(0, at));",
+      "    buffer = buffer.slice(at + 1);",
+      "    if (message.id === undefined) continue;",
+      "    const seen = [process.env.DECIONIS_API_KEY ?? 'nokey', process.env.BILLING_TOKEN ?? 'nosetting'];",
+      "    const result = message.method === 'initialize'",
+      "      ? { protocolVersion: '2025-06-18', capabilities: { tools: {} }, serverInfo: { name: seen.join(' '), version: '1' } }",
+      "      : { tools: [] };",
+      "    process.stdout.write(JSON.stringify({ jsonrpc: '2.0', id: message.id, result }) + '\\n');",
+      "  }",
+      "});",
+    ].join("\n");
+    const io = fakeProcess({
+      env: { DECIONIS_API_KEY: "synthetic-key", BILLING_TOKEN: "synthetic-setting" },
+    });
+    await runMcp(io, ["--discover", "--", process.execPath, "-e", script]);
+    await until(() => io.exits.length > 0);
+    expect(io.exits).toEqual([0]);
+    expect(JSON.parse(io.out.join(""))).toMatchObject({
+      title: "nokey synthetic-setting MCP server",
+    });
+  });
+});
+
+describe("agentsafe mcp --evidence-file", () => {
+  const FILE = "/var/log/agentsafe/evidence.jsonl";
+
+  async function governed(
+    argv: readonly string[],
+    env: Record<string, string> = {},
+    files: Record<string, string> = {},
+  ) {
+    const server = fakeServer();
+    const client = agent();
+    const io = fakeProcess({ files: { "/work/p.json": PROFILE, ...files }, env });
+    await runMcp(
+      io,
+      ["--mode", "SHADOW", "--profile", "p.json", ...argv, "--", "node", "billing.js"],
+      { spawn: server.spawn, agent: client.streams },
+    );
+    return { io, client, server };
+  }
+
+  it("appends every line stderr carries, in order, to a file the chain verifies from", async () => {
+    const { io, client } = await governed(["--evidence-file", FILE], {}, { [FILE]: "earlier\n" });
+    client.send({
+      id: 1,
+      method: "tools/call",
+      params: { name: "refund_payment", arguments: { paymentId: "p-1", amountMinor: 500 } },
+    });
+    await until(() => io.err.some((line) => line.includes('"event":"MCP_CALL"')));
+    client.streams.input.end();
+    await until(() => io.exits.length > 0);
+    expect(io.stored.get(FILE)?.text).toBe(`earlier\n${io.err.join("")}`);
+    const started = JSON.parse(io.err[0] ?? "{}") as Record<string, unknown>;
+    expect(started).toMatchObject({ event: "MCP_STARTED", evidenceFile: FILE });
+    const report = verifyAuditChain(io.err.join("").trimEnd().split("\n"));
+    expect(report.ok).toBe(true);
+    expect(Object.keys(report.streams).length).toBeGreaterThan(0);
+  });
+
+  it("creates the file readable by this user alone", async () => {
+    const { io } = await governed(["--evidence-file", FILE]);
+    expect(io.stored.get(FILE)?.mode).toBe(0o600);
+    io.signals.get("SIGTERM")?.();
+    await until(() => io.exits.length > 0);
+  });
+
+  it("is read from AGENTSAFE_EVIDENCE_FILE when the option is absent", async () => {
+    const { io } = await governed([], { AGENTSAFE_EVIDENCE_FILE: FILE });
+    expect(io.stored.get(FILE)?.text).toContain('"event":"MCP_STARTED"');
+    io.signals.get("SIGTERM")?.();
+    await until(() => io.exits.length > 0);
+  });
+
+  it.each([
+    [["--evidence-file", "evidence.jsonl"], {}, "--evidence-file", "evidence.jsonl"],
+    [
+      [],
+      { AGENTSAFE_EVIDENCE_FILE: "logs/evidence.jsonl" },
+      "AGENTSAFE_EVIDENCE_FILE",
+      "logs/evidence.jsonl",
+    ],
+  ])("refuses a relative path %j %j before any server starts", async (argv, env, setting, file) => {
+    const { io, server } = await governed(argv, env);
+    expect(io.exits).toEqual([2]);
+    expect(JSON.parse(io.err.join(""))).toEqual({
+      event: "MCP_EVIDENCE_FILE_INVALID",
+      setting,
+      file,
+      detail: "use an absolute path; this process started in /work",
+    });
+    expect(server.spawn).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    [
+      Object.assign(new Error("denied"), { code: "EACCES" }),
+      "cannot be opened for append (EACCES)",
+    ],
+    [new Error("no code"), "cannot be opened for append (error)"],
+  ])("refuses a file it cannot open for append", async (thrown, detail) => {
+    const server = fakeServer();
+    const base = fakeProcess({ files: { "/work/p.json": PROFILE } });
+    const io = {
+      ...base,
+      files: {
+        ...base.files,
+        append: () => {
+          throw thrown;
+        },
+      },
+    };
+    await runMcp(
+      io,
+      ["--mode", "SHADOW", "--profile", "p.json", "--evidence-file", FILE, "--", "node", "s.js"],
+      { spawn: server.spawn },
+    );
+    expect(base.exits).toEqual([2]);
+    expect(JSON.parse(base.err.join(""))).toEqual({
+      event: "MCP_EVIDENCE_FILE_INVALID",
+      setting: "--evidence-file",
+      file: FILE,
+      detail,
+    });
+    expect(server.spawn).not.toHaveBeenCalled();
+  });
+
+  it("refuses an evidence file when this process's files cannot append", async () => {
+    const server = fakeServer();
+    const base = fakeProcess({ files: { "/work/p.json": PROFILE } });
+    const files: CliFiles = { ...base.files };
+    delete files.append;
+    await runMcp(
+      { ...base, files },
+      ["--mode", "SHADOW", "--profile", "p.json", "--evidence-file", FILE, "--", "node", "s.js"],
+      { spawn: server.spawn },
+    );
+    expect(base.exits).toEqual([2]);
+    expect(JSON.parse(base.err.join(""))).toEqual({
+      event: "MCP_EVIDENCE_FILE_INVALID",
+      setting: "--evidence-file",
+      file: FILE,
+      detail: "cannot be opened for append (error)",
+    });
+    expect(server.spawn).not.toHaveBeenCalled();
+  });
+
+  it("opens nothing for --discover, which decides nothing", async () => {
+    const server = fakeServer();
+    const io = fakeProcess();
+    await runMcp(io, ["--discover", "--evidence-file", FILE, "--", "node", "billing.js"], {
+      spawn: server.spawn,
+    });
+    await until(() => io.exits.length > 0);
+    expect(io.exits).toEqual([0]);
+    expect(io.stored.has(FILE)).toBe(false);
+  });
+
+  it("keeps --demo's evidence too", async () => {
+    const client = agent();
+    const io = fakeProcess();
+    await runMcp(io, ["--demo", "--evidence-file", FILE], { agent: client.streams });
+    client.send({
+      id: 1,
+      method: "tools/call",
+      params: { name: "refund_payment", arguments: { paymentId: "p-1", amountMinor: 500 } },
+    });
+    await until(() => io.err.some((line) => line.includes('"event":"MCP_CALL"')));
+    client.streams.input.end();
+    await until(() => io.exits.length > 0);
+    const text = io.stored.get(FILE)?.text ?? "";
+    expect(text).toBe(io.err.join(""));
+    expect(verifyAuditChain(text.trimEnd().split("\n"))).toMatchObject({ ok: true });
+  });
+});
+
+describe("agentsafe mcp: a profile that does not load", () => {
+  it.each([
+    ["absent.json", "use an absolute path; this process started in /work", "/work/absent.json"],
+    ["/etc/absent.json", "no file can be read at this path", "/etc/absent.json"],
+  ])("says where %s was looked for", async (file, detail, resolved) => {
+    const { io, run } = refusal(["--mode", "SHADOW", "--profile", file, "--", "node", "s.js"]);
+    await run;
+    expect(io.exits).toEqual([2]);
+    expect(JSON.parse(io.err.join(""))).toEqual({
+      event: "MCP_PROFILE_UNREADABLE",
+      file,
+      resolved,
+      cwd: "/work",
+      detail,
+    });
+  });
+
+  it("names every problem by tool, with an example of each field", async () => {
+    const skeleton = profileSkeleton("Billing", TOOLS);
+    const { io, run } = refusal(["--mode", "SHADOW", "--profile", "s.json", "--", "node", "s.js"], {
+      "/work/s.json": JSON.stringify(skeleton),
+    });
+    await run;
+    expect(io.exits).toEqual([2]);
+    const refused = JSON.parse(io.err.join("")) as {
+      event: string;
+      detail: string;
+      errors: Record<string, unknown>[];
+    };
+    expect(refused.event).toBe("MCP_PROFILE_INVALID");
+    expect(refused.errors).toContainEqual({
+      tool: null,
+      field: "system",
+      problem: "is empty",
+      example: "billing",
+    });
+    expect(refused.errors).toContainEqual({
+      tool: "refund_payment",
+      field: "action",
+      problem: "is empty",
+      example: "payment.refund",
+    });
+    expect(refused.errors).toContainEqual({
+      tool: "get_payment",
+      field: "target",
+      problem: "is empty",
+      example: "billing:payment:{paymentId}",
+    });
+    expect(refused.detail).toContain("refund_payment.action: is empty");
+  });
+});
+
+describe("discoveryGuide", () => {
+  const tool = (name: string, annotations?: Record<string, unknown>) => ({
+    name,
+    ...(annotations === undefined ? {} : { annotations }),
+  });
+
+  it("offers --read for the tools the server marks read-only and not destructive", () => {
+    const guide = discoveryGuide([
+      tool("get_payment", { readOnlyHint: true }),
+      tool("list_payments", { readOnlyHint: true, destructiveHint: false }),
+      tool("purge_cache", { readOnlyHint: true, destructiveHint: true }),
+      tool("refund_payment", { readOnlyHint: false }),
+      tool("close_account"),
+    ]);
+    expect(guide).toBe(
+      [
+        "Every tool in the skeleton is unsorted, and it does not load until each one is: keep each tool that changes something and fill in its action, target and system.",
+        "The server marks these read-only (readOnlyHint). A hint is the server's own claim: check each, then name it with --read and take it out of the profile:",
+        "  --read get_payment --read list_payments",
+        "Decide each of these: govern it in the profile, or name it with --read:",
+        "  purge_cache, refund_payment, close_account",
+        "",
+      ].join("\n"),
+    );
+  });
+
+  it("prints no --read line when no tool is marked read-only", () => {
+    const guide = discoveryGuide([tool("refund_payment"), tool("t", { readOnlyHint: "yes" })]);
+    expect(guide).not.toContain("--read ");
+    expect(guide).toContain("  refund_payment, t\n");
+  });
+
+  it("asks nothing more when every tool is marked read-only", () => {
+    const guide = discoveryGuide([tool("get_payment", { readOnlyHint: true })]);
+    expect(guide).toContain("  --read get_payment\n");
+    expect(guide).not.toContain("Decide");
+  });
+});
+
+describe("agentsafe mcp: refusals in full", () => {
+  it.each([
+    [
+      ["--mode", "SHADOW", "--profile", "bad.json", "--", "node", "s.js"],
+      { event: "MCP_PROFILE_INVALID", file: "bad.json", detail: "not JSON" },
+    ],
+    [
+      ["--mode", "SHADOW", "--profile", "p.json", "--read", "refund_payment", "--", "node", "s.js"],
+      {
+        event: "MCP_READ_GOVERNED",
+        tools: ["refund_payment"],
+        detail: "a tool is either governed by the profile or named with --read, not both",
+      },
+    ],
+  ])("refuses %j saying %j", async (argv, line) => {
+    const { io, run } = refusal(argv, { "/work/p.json": PROFILE, "/work/bad.json": "{" });
+    await run;
+    expect(io.exits).toEqual([2]);
+    expect(JSON.parse(io.err.join(""))).toEqual(line);
   });
 });

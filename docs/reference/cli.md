@@ -2,7 +2,9 @@
 
 One binary, `agentsafe`, in every distribution. Commands exit `0` on success, `1` when the command
 ran and found something wrong (a failed check, a refusal to start), and `2` when the arguments or
-the configuration could not be read.
+the configuration could not be read. `agentsafe <command> --help` (or `-h`, or
+`agentsafe help <command>`) prints that command's lines of the usage and exits `0`; a `--help` after
+`--` belongs to the server command it follows.
 
 ## Gateway commands
 
@@ -81,7 +83,8 @@ The agent sees the tools the profile governs and the tools named with `--read`, 
 server's own names and schemas. A governed call is decided before it runs and forwarded once on
 `ALLOW`; a read is forwarded; any other tool is neither listed nor run (`MCP_TOOL_NOT_BOUND`). In
 `SHADOW` every governed call is forwarded and its decision recorded. stdout is the MCP transport:
-every line for the operator (`MCP_STARTED`, `MCP_CALL`, the evidence chain) is JSON on stderr.
+every line for the operator (`MCP_STARTED`, `MCP_CALL`, the evidence chain) is JSON on stderr, and,
+with `--evidence-file`, appended to that file as well.
 
 | Option                                  | Meaning                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            |
 | --------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -91,14 +94,24 @@ every line for the operator (`MCP_STARTED`, `MCP_CALL`, the evidence chain) is J
 | `--actor <id>`                          | the intent's actor; else `AGENTSAFE_MCP_ACTOR`, else `mcp-agent`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                   |
 | `--tenant <uuid>`                       | the Decionis organization when a key is set; else `DECIONIS_TENANT_ID`, else the stored login's                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                    |
 | `--subject <id>`                        | the session subject a governed tool's subject argument must name                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                   |
-| `--discover`                            | list the upstream server's tools, print a profile skeleton (stdout) and a `--read` line (stderr), exit `0`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                         |
+| `--discover`                            | list the upstream server's tools, print a profile skeleton (stdout) and how to sort them (stderr), exit `0`: a `--read` line for the tools the server marks read-only (`readOnlyHint` true, `destructiveHint` not true), and every other tool to decide; no `--read` line when none is marked. A hint is the server's own claim: check it. The skeleton does not load until every tool is sorted                                                                                                                                                                                                   |
+| `--evidence-file <path>`                | append every line stderr carries, the evidence chain included, to this file as well, in the same order, each synced before the next; else `AGENTSAFE_EVIDENCE_FILE`. An absolute path; the file is created readable by this user alone (`0600`). A relative path, or a file that cannot be opened for append, refuses to start (`MCP_EVIDENCE_FILE_INVALID`). `agentsafe verify chain <path>` checks it                                                                                                                                                                                            |
 | `--upstream <url>`                      | the upstream server's streamable-HTTP endpoint, instead of `-- <command>`: https, or plain http on loopback (`MCP_UPSTREAM_INVALID`); naming both is `MCP_UPSTREAM_AMBIGUOUS`                                                                                                                                                                                                                                                                                                                                                                                                                      |
 | `--upstream-credential <header>=<file>` | with `--upstream` only: a header AgentSafe presents to the server, its value read from the file at each request, so the agent never holds it. The header follows the gateway's [upstream credential](../gateway/configuration.md#the-upstream) rule; a file that is missing or holds no header value refuses to start (`MCP_UPSTREAM_CREDENTIAL_UNREADABLE`, `MCP_UPSTREAM_CREDENTIAL_INVALID`)                                                                                                                                                                                                    |
 | `--presence-managed`                    | hold a call the authority answers `ESCALATE`, and, when the agent makes the same call again (same tool, same canonical arguments, same subject), ask Decionis about the held intent instead of capturing a new one: still waiting, refused, or the held arguments forwarded once on a fresh `ALLOW`. Else `AGENTSAFE_PRESENCE_MANAGED` (`true` or `false`). `ENFORCEMENT` with a Decionis key only, refused with `MCP_PRESENCE_INVALID` in `SHADOW`, under the demo authority or with another value; the policy names who approves ([page](../authority/mcp-server.md#when-a-call-needs-a-person)) |
 
 With a key (`DECIONIS_API_KEY`, `DECIONIS_API_KEY_FILE` or a login) Decionis decides; a provisional
 workspace's key refuses `ENFORCEMENT` (`MCP_AUTHORITY_SHADOW_ONLY`). With none, the local demo
-authority decides, and `NODE_ENV=production` refuses it (`MCP_AUTHORITY_REQUIRED`). Without
+authority decides in `SHADOW` only: its policy is synthetic, so it enforces only in front of
+`--demo`, and `--mode ENFORCEMENT` without a key is refused before the server starts
+(`MCP_AUTHORITY_DEMO_ENFORCING`); `NODE_ENV=production` refuses it altogether
+(`MCP_AUTHORITY_REQUIRED`). A server started after `--` gets this process's environment less every
+`DECIONIS_` and `AGENTSAFE_` variable, so it never holds the authority's key; it keeps `PATH` and its
+own variables. A profile that cannot be read is `MCP_PROFILE_UNREADABLE`, with the path tried
+(`resolved`), the directory the process started in (`cwd`) and, for a relative path, the advice to
+use an absolute one: an MCP client starts the process in a directory of its own choosing. A profile
+that does not load is `MCP_PROFILE_INVALID`, with every problem in `errors`, each naming the tool by
+its name, the field, the problem and, for a field people fill in, an `example`. Without
 `--presence-managed`, an `ESCALATE` is not held, and the model is told no approval can resume it
 here (`retry: "never"`, `ESCALATION_NOT_RESUMABLE`). A refusal to
 start is exit `2`; the upstream server exiting, being unreachable or turning `initialize` away
@@ -139,9 +152,11 @@ Run in a terminal, it plays an agent against itself: it lists the tools, reads a
 refunds of 5000, 50000 and 500000 minor units and calls `delete_customer`, then prints what
 AgentSafe did with each call, what the server received, how many evidence lines were chained and
 whether they verify, and the configuration above. In `ENFORCEMENT` the server receives the read and
-the 5000 refund and nothing else; the 50000 refund is held for a person, whom the demo authority
-does not have (with a Decionis key, a person approves it with Presence); the 500000 refund is
-refused. In `SHADOW` every refund reaches the server and the summary says what would have been
+the 5000 refund and nothing else; the 50000 refund stops for a person's approval, which the demo
+authority cannot give (with a Decionis key, a person approves it with Presence); the 500000 refund
+is refused. Each call says "as expected" or "UNEXPECTED" in words, amounts show in minor units and
+in USD, and the report fits the terminal's width (80 columns when piped), stacking each call under
+its name when a table would not fit. In `SHADOW` every refund reaches the server and the summary says what would have been
 decided. Exit `0` when every call went where it should, `1` otherwise.
 
 ### `agentsafe connector`, `agentsafe tunnel`
@@ -393,7 +408,11 @@ Prints the version. `--version` and `-v` do the same.
 ### `agentsafe verify chain [file]`
 
 Walks the chained lines of a file, or of standard input, and exits `1` on any break. Also spelled
-`agentsafe verify-chain`. The gateway's `evidence.jsonl` and the executor's log are both inputs.
+`agentsafe verify-chain`. The gateway's `evidence.jsonl`, the executor's log and an `agentsafe mcp`
+evidence file are all inputs. A line that is not JSON is read from the first `{` (within 200
+characters) at which the rest of it is, so an MCP client's log that put a timestamp or a level in
+front of each line still verifies; the report counts such lines as `prefixed`. A line with no JSON
+object in it is still `CHAIN_LINE_INVALID`.
 
 ### `agentsafe verify bundle <dir>`
 

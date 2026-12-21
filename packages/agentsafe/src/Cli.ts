@@ -32,7 +32,7 @@ import { runProfile } from "./cli/Profile.js";
 import { runRecords } from "./cli/Records.js";
 import { runEdge } from "./cli/Edge.js";
 import { runVerifyAcceptance } from "./cli/VerifyAcceptance.js";
-import { usage } from "./cli/Help.js";
+import { helpFor, usage } from "./cli/Help.js";
 import { runVerifyIntent } from "./cli/VerifyIntent.js";
 import { runTcpBroker } from "./cli/TcpBrokerCli.js";
 import { runConnector, runTunnel } from "./cli/TcpClientCli.js";
@@ -97,7 +97,15 @@ async function main(): Promise<void> {
     rest = rest.slice(1);
   }
 
-  if (command === undefined) {
+  // `agentsafe <command> --help` prints that command's lines; connector and tunnel answer their own.
+  const help =
+    command === undefined || command === "connector" || command === "tunnel"
+      ? null
+      : helpFor(packageVersion(), command, rest);
+  if (help !== null) {
+    process.stdout.write(help);
+    process.exit(0);
+  } else if (command === undefined) {
     // No command is a refusal, as it always was, with the usage beside the code.
     process.stderr.write(usage(packageVersion()));
     process.exit(2);

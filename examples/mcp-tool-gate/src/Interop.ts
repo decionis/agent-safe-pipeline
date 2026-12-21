@@ -8,13 +8,17 @@ import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js";
 import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
 import type { Transport } from "@modelcontextprotocol/sdk/shared/transport.js";
+import { LOCAL_TENANT_ID, startDemoAuthority } from "@decionis/agentsafe";
 import { LOOPBACK_ORIGIN, startHttpBilling } from "./UpstreamHttp.js";
 
 /**
  * Interoperability: the MCP SDK's own clients and servers on both sides of
- * AgentSafe, on every transport it speaks. No key is set, so the local demo
- * authority decides: ALLOW up to 10000 minor units, ESCALATE up to 100000,
- * BLOCK above. Exits non-zero on any mismatch.
+ * AgentSafe, on every transport it speaks. The demo authority decides:
+ * ALLOW up to 10000 minor units, ESCALATE up to 100000, BLOCK above.
+ * `agentsafe mcp` enforces only with a key (without one, the demo authority
+ * observes in shadow, and enforces only in front of `--demo`), so its
+ * enforcing sessions reach the demo authority started here with its key, as
+ * they would reach Decionis. Exits non-zero on any mismatch.
  *
  * 1. stdio in front, stdio behind: the SDK's stdio client to `agentsafe mcp`,
  *    an SDK server its child.
@@ -44,7 +48,18 @@ interface Called {
   readonly content?: unknown;
 }
 
-/** No key and a fresh home: the local demo authority, never a stored login. */
+/** The demo authority, reached with a key as Decionis is. */
+const authority = await startDemoAuthority();
+function keyed(): Record<string, string> {
+  return {
+    DECIONIS_API_KEY: authority.apiKey,
+    DECIONIS_API_URL: authority.baseUrl,
+    DECIONIS_ALLOW_INSECURE_LOOPBACK: "true",
+    DECIONIS_TENANT_ID: LOCAL_TENANT_ID,
+  };
+}
+
+/** A fresh home and no key unless one is given: never a stored login. */
 function environment(extra: Record<string, string> = {}): Record<string, string> {
   const inherited: Record<string, string> = {};
   for (const name of ["PATH", "SYSTEMROOT"]) {
@@ -57,6 +72,7 @@ function environment(extra: Record<string, string> = {}): Record<string, string>
 async function session(
   mode: "SHADOW" | "ENFORCEMENT",
   upstreamArgs: readonly string[] | null = null,
+  extraArgs: readonly string[] = [],
 ): Promise<{ client: Client; calls: string }> {
   const calls = join(work, `${mode}.calls.jsonl`);
   writeFileSync(calls, "");
@@ -71,9 +87,10 @@ async function session(
       profile,
       "--read",
       "get_payment",
+      ...extraArgs,
       ...(upstreamArgs ?? ["--", process.execPath, upstream]),
     ],
-    env: environment({ UPSTREAM_CALLS: calls }),
+    env: environment({ UPSTREAM_CALLS: calls, ...(mode === "ENFORCEMENT" ? keyed() : {}) }),
     stderr: "ignore",
   });
   const client = new Client({ name: "interop-client", version: "0.1.0" });
@@ -211,9 +228,35 @@ async function gateway(
 const CREDENTIAL_HEADER = "x-billing-credential";
 const CREDENTIAL_VALUE = "synthetic-billing-credential";
 
+/** The CLI run to its end: its exit code, and what it wrote to stdout and stderr. */
+async function run(
+  args: readonly string[],
+  env: Record<string, string>,
+): Promise<{ code: number | null; stdout: string; stderr: string }> {
+  const child = spawn(process.execPath, [cli, ...args], { env, stdio: ["ignore", "pipe", "pipe"] });
+  let stdout = "";
+  let stderr = "";
+  child.stdout.on("data", (chunk: Buffer) => (stdout += chunk.toString("utf8")));
+  child.stderr.on("data", (chunk: Buffer) => (stderr += chunk.toString("utf8")));
+  const code = await new Promise<number | null>((resolve) => child.on("close", resolve));
+  return { code, stdout, stderr };
+}
+
 try {
-  // 1. stdio in front, stdio behind.
-  const enforce = await session("ENFORCEMENT");
+  // 0. Without a key, the demo authority does not enforce in front of a real server.
+  const unkeyed = await run(
+    ["mcp", "--mode", "ENFORCEMENT", "--profile", profile, "--", process.execPath, upstream],
+    environment(),
+  );
+  check(
+    "stdio ENFORCEMENT without a key: refused before the server starts",
+    unkeyed.code === 2 && unkeyed.stderr.includes('"event":"MCP_AUTHORITY_DEMO_ENFORCING"'),
+    unkeyed,
+  );
+
+  // 1. stdio in front, stdio behind, every evidence line kept in a file as well.
+  const evidence = join(work, "evidence.jsonl");
+  const enforce = await session("ENFORCEMENT", null, ["--evidence-file", evidence]);
   await enforcement(enforce.client, "stdio/stdio", true);
   await enforce.client.close();
   const enforced = reached(enforce.calls);
@@ -221,6 +264,27 @@ try {
     "stdio/stdio ENFORCEMENT: only the read and the allowed call reached the server",
     JSON.stringify(enforced) === JSON.stringify(["get_payment", "refund_payment"]),
     enforced,
+  );
+  const verified = await run(["verify", "chain", evidence], environment());
+  check(
+    "stdio/stdio --evidence-file: the file's chains verify",
+    verified.code === 0 &&
+      Object.keys((JSON.parse(verified.stdout) as { streams: object }).streams).length > 0,
+    verified,
+  );
+
+  // The server's own hints sort its tools: only the read-only one is offered as --read.
+  const discovered = await run(
+    ["mcp", "--discover", "--", process.execPath, upstream],
+    environment(),
+  );
+  check(
+    "stdio --discover: --read offered for the tool marked read-only, and no other",
+    discovered.code === 0 &&
+      discovered.stderr.includes("  --read get_payment\n") &&
+      !discovered.stderr.includes("--read refund_payment") &&
+      !discovered.stderr.includes("--read close_account"),
+    discovered,
   );
 
   const shadow = await session("SHADOW");
@@ -297,6 +361,7 @@ try {
     await upstreamHttp.close();
   }
 } finally {
+  await authority.stop();
   rmSync(work, { recursive: true, force: true });
 }
 

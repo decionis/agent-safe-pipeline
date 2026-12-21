@@ -27,6 +27,13 @@ Security-boundary changes must include negative tests and document their fail-op
 
 Do not add secrets, production policy data, customer fixtures, generated dependency directories, or claims that an endpoint/package is live without verifying it. Use synthetic identifiers and values in examples.
 
+Fixtures use synthetic identities and loopback or reserved domains only, and every
+fixture-bearing file needs an entry in [`fixtures/manifest.json`](./fixtures/manifest.json) in the
+same change. Build loopback URLs from `const LOOPBACK_ORIGIN = "http://127.0.0.1"` plus the port,
+not a template literal. [`FIXTURE-PROVENANCE.md`](./FIXTURE-PROVENANCE.md) has the rules. Test
+escalations locally with `LocalPresence` and `LocalAuthority` from
+`@decionis/agent-safe-pipeline/testing` ([docs/local-testing.md](./docs/local-testing.md)).
+
 Contributions to the active AgentSafe workspace are licensed under Apache-2.0. By submitting a
 contribution, you represent that you have the right to license it on those terms. The released
 Commerce Gate runtime retains its Apache-2.0 license and its historical Claude Desktop wrapper

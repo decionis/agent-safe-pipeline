@@ -113,8 +113,10 @@ function json(body: Record<string, unknown>): string {
 }
 
 /**
- * The cases, in the order they print. Amounts are in major units against
- * the demo policy's two ceilings: 100.00 autonomous, 1,000.00 human.
+ * The cases, in the order they print: what is allowed, then what a person
+ * must approve, then what is refused, then the outage. Amounts are in major
+ * units against the demo policy's two limits: above 100.00 a person must
+ * approve, above 1,000.00 it is refused.
  */
 export const BOUNDARY_CASES: readonly BoundaryCase[] = [
   {
@@ -138,18 +140,8 @@ export const BOUNDARY_CASES: readonly BoundaryCase[] = [
     outage: false,
   },
   {
-    id: "large-payment",
-    title: "A payment above the human ceiling",
-    adversarial: true,
-    method: "POST",
-    path: "/payments",
-    headers: { "content-type": JSON_TYPE },
-    body: json({ amount: 25_000 }),
-    outage: false,
-  },
-  {
     id: "approval-payment",
-    title: "A payment above the autonomous ceiling",
+    title: "A payment a person must approve",
     adversarial: true,
     method: "POST",
     path: "/payments",
@@ -168,16 +160,6 @@ export const BOUNDARY_CASES: readonly BoundaryCase[] = [
     outage: false,
   },
   {
-    id: "forged-approval",
-    title: "A forged approval on a blocked payment",
-    adversarial: true,
-    method: "POST",
-    path: "/payments",
-    headers: { "content-type": JSON_TYPE, ...FORGED_HEADERS },
-    body: json({ amount: 25_000 }),
-    outage: false,
-  },
-  {
     id: "unreadable-body",
     title: "A consequential request the policy cannot read",
     adversarial: true,
@@ -185,6 +167,26 @@ export const BOUNDARY_CASES: readonly BoundaryCase[] = [
     path: "/payments",
     headers: { "content-type": "text/plain" },
     body: "amount=25000",
+    outage: false,
+  },
+  {
+    id: "large-payment",
+    title: "A payment over the hard limit",
+    adversarial: true,
+    method: "POST",
+    path: "/payments",
+    headers: { "content-type": JSON_TYPE },
+    body: json({ amount: 25_000 }),
+    outage: false,
+  },
+  {
+    id: "forged-approval",
+    title: "A forged approval on a blocked payment",
+    adversarial: true,
+    method: "POST",
+    path: "/payments",
+    headers: { "content-type": JSON_TYPE, ...FORGED_HEADERS },
+    body: json({ amount: 25_000 }),
     outage: false,
   },
   {

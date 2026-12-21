@@ -6,7 +6,8 @@ These steps are for an AI assistant (Cline and others) setting AgentSafe up for 
 assistant connects to AgentSafe instead, and sees the same tools. Tools that change nothing pass
 straight through. A call to a tool that changes something runs only within the authority the user
 delegates. Routine calls run under their policy, exceptions wait for a person they name, and each
-decision leaves a signed record an auditor can verify offline.
+decision leaves a record an auditor can check; with Decionis deciding, a signed Decision Dossier
+anyone can verify offline.
 
 It needs Node.js 22.14 or later. There is nothing to clone or build; everything runs through `npx`.
 
@@ -28,8 +29,9 @@ npx -y @decionis/agentsafe mcp --discover -- <the server's command> > profile.js
 
 For a server reached by URL, use `--upstream <url>` instead of `-- <command>`.
 
-This writes a profile skeleton to `profile.json` listing every tool, all of them unassigned. It also
-prints a `--read ...` line on stderr naming every tool.
+This writes a profile skeleton to `profile.json` listing every tool, all of them unassigned. On
+stderr it prints a `--read ...` line for the tools the server marks read-only, and lists the rest
+as tools to decide. The server's marking is a hint; confirm every tool with the user in step 3.
 
 ## 3. Sort the tools with the user
 
@@ -57,8 +59,9 @@ example is [billing.mcp.json](https://github.com/decionis/agent-safe-pipeline/bl
 ## 4. Choose who decides
 
 - **To try it**, use no key. A local demo authority decides, in the process, from an amount
-  argument (`amountMinor`, `amount_minor` or `amount`). It refuses to start when
-  `NODE_ENV=production`.
+  argument (`amountMinor`, `amount_minor` or `amount`). In front of a real server it runs in
+  `SHADOW` only: `--mode ENFORCEMENT` without a key refuses to start
+  (`MCP_AUTHORITY_DEMO_ENFORCING`). It also refuses to start when `NODE_ENV=production`.
 - **For the user's own policy**, the user runs `npx -y @decionis/agentsafe login --provision` for
   a free Decionis workspace, or `agentsafe login` with an existing one. You never handle the key.
   A free workspace decides in watch-only mode.
@@ -94,15 +97,18 @@ Replace the user's entry for that server with this one, keeping its name. Use ab
 
 - Add one `--read <tool>` pair per tool from step 3.
 - Everything after `--` is the server's own command.
-- Any credentials the server needs go in this entry's `env`. They reach the server through
-  AgentSafe, never through the assistant.
+- Keep the server's own `env` from its old entry. Its credentials reach the server through
+  AgentSafe, never through the assistant. AgentSafe removes its own `DECIONIS_*` and
+  `AGENTSAFE_*` variables from the server's environment.
+- If the client cannot start `npx` (the log shows `spawn npx ENOENT`, or an old Node.js), set
+  `"command"` to the absolute path `which npx` prints.
 
 **Start in `SHADOW`.** Every call runs, and the user sees what would have been stopped. Only the
 user switches `--mode` to `ENFORCEMENT`, when they are ready. Do not switch it yourself.
 
 ## 6. Check it
 
-Restart the MCP server in the client. The tools listed should be:
+Restart the MCP server in the client (quit and reopen Claude Desktop). The tools listed should be:
 
 - the tools you kept in `profile.json`;
 - the tools you named with `--read`.

@@ -1,4 +1,13 @@
-import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import {
+  existsSync,
+  mkdirSync,
+  openSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+  writeSync,
+} from "node:fs";
 import { homedir } from "node:os";
 import process from "node:process";
 import { createInterface } from "node:readline";
@@ -12,6 +21,14 @@ export interface CliFiles {
   /** The names in a directory, sorted, or null when the path is not one. */
   list(path: string): readonly string[] | null;
   write(path: string, text: string, mode?: number): void;
+  /**
+   * Opens a file for appending in synchronous mode, created with `mode` when
+   * absent, and returns the writer: each text is on disk when it returns.
+   * Throws when the file cannot be opened. Optional, so a `CliFiles` written
+   * before it existed still type-checks; `agentsafe mcp --evidence-file`
+   * refuses to start without it.
+   */
+  append?(path: string, mode: number): (text: string) => void;
   mkdir(path: string): void;
   remove(path: string): void;
 }
@@ -33,7 +50,7 @@ export interface CliProcess {
   readonly fetch: FetchLike;
 }
 
-export function nodeFiles(): CliFiles {
+export function nodeFiles(): CliFiles & Pick<Required<CliFiles>, "append"> {
   return {
     exists: (path) => existsSync(path),
     read: (path) => {
@@ -56,6 +73,12 @@ export function nodeFiles(): CliFiles {
         text,
         mode === undefined ? { encoding: "utf8" } : { encoding: "utf8", mode },
       );
+    },
+    append: (path, mode) => {
+      const descriptor = openSync(path, "as", mode);
+      return (text) => {
+        writeSync(descriptor, text);
+      };
     },
     mkdir: (path) => {
       mkdirSync(path, { recursive: true, mode: 0o700 });

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { CHAIN_GENESIS, HashChain } from "../../src/audit/HashChain.js";
-import { verifyAuditChain } from "../../src/verify/VerifyAuditChain.js";
+import { MAX_LINE_PREFIX, verifyAuditChain } from "../../src/verify/VerifyAuditChain.js";
 
 const STREAM = "agent-safe.test/1";
 
@@ -225,5 +225,56 @@ describe("a hosted process's chains", () => {
         ["CHAIN_LINE_INVALID"],
       ]);
     }
+  });
+
+  describe("a log whose writer prefixed each line", () => {
+    const stamp = (line: string, index: number): string =>
+      `2026-12-21T10:00:0${String(index)}.000Z [agentsafe] [info] ${line}`;
+
+    it("verifies, counting the prefixed lines", () => {
+      const input = [...lines(3), '{"event":"MCP_STARTED"}'].map(stamp);
+      const report = verifyAuditChain(input);
+      expect(report).toMatchObject({ ok: true, lines: 4, ignored: 1, prefixed: 4 });
+      expect(report.streams[STREAM]).toMatchObject({ lines: 3, starts: 1 });
+      expect(verifyAuditChain(lines(3)).prefixed).toBe(0);
+    });
+
+    it("still finds a changed byte behind a prefix", () => {
+      const input = lines(3).map(stamp);
+      input[1] = (input[1] ?? "").replace('"n":1', '"n":9');
+      const report = verifyAuditChain(input);
+      expect(report.ok).toBe(false);
+      expect(report.findings).toEqual([
+        expect.objectContaining({ code: "CHAIN_HASH_MISMATCH", line: 2, seq: 2 }),
+      ]);
+    });
+
+    it("passes over a brace in the prefix itself", () => {
+      const input = lines(2).map((line) => `{pid=42} [info] ${line}`);
+      expect(verifyAuditChain(input)).toMatchObject({ ok: true, prefixed: 2 });
+    });
+
+    it("reads past a prefix as long as the limit, and no further", () => {
+      const [line = ""] = lines(1);
+      const at = (length: number): string => `${"x".repeat(length)}${line}`;
+      expect(verifyAuditChain([at(MAX_LINE_PREFIX)])).toMatchObject({ ok: true, prefixed: 1 });
+      expect(verifyAuditChain([at(MAX_LINE_PREFIX + 1)]).findings).toEqual([
+        { code: "CHAIN_LINE_INVALID", line: 1, stream: null, seq: null },
+      ]);
+    });
+
+    it("keeps failing a line with no object in it, or a broken one", () => {
+      const report = verifyAuditChain([
+        "[info] server started",
+        "[info] {not json",
+        '[info] {"a": 1} trailing',
+      ]);
+      expect(report.prefixed).toBe(0);
+      expect(report.findings.map((finding) => [finding.code, finding.line])).toEqual([
+        ["CHAIN_LINE_INVALID", 1],
+        ["CHAIN_LINE_INVALID", 2],
+        ["CHAIN_LINE_INVALID", 3],
+      ]);
+    });
   });
 });

@@ -29,6 +29,22 @@ describe("the real process seam", () => {
     expect(files.exists(path)).toBe(false);
   });
 
+  it("appends to a file it creates readable by this user alone, and refuses one it cannot open", () => {
+    const files = nodeFiles();
+    const path = join(directory, "evidence.jsonl");
+    const append = files.append(path, 0o600);
+    append("one\n");
+    append("two\n");
+    expect(files.read(path)).toBe("one\ntwo\n");
+    expect(statSync(path).mode & 0o777).toBe(0o600);
+    files.append(path, 0o644)("three\n");
+    expect(files.read(path)).toBe("one\ntwo\nthree\n");
+    expect(statSync(path).mode & 0o777).toBe(0o600);
+    expect(() => files.append(join(directory, "absent", "evidence.jsonl"), 0o600)).toThrow(
+      expect.objectContaining({ code: "ENOENT" }),
+    );
+  });
+
   it("describes the process it runs in", () => {
     const io = nodeCliProcess();
     expect(io.cwd).toBe(process.cwd());

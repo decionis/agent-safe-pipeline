@@ -6,6 +6,7 @@ import {
   type AttackResult,
 } from "../../src/gateway/AuthorityAttacks.js";
 import {
+  renderHostedTestReport,
   renderTestReport,
   runTest,
   type HostedTestReport,
@@ -129,6 +130,157 @@ const attacksHeld: AttackReport = {
   held: true,
 };
 
+/** Two attacks, titles of different lengths, both refused. */
+const twoAttacks: AttackReport = {
+  version: ATTACK_VERSION,
+  results: [
+    attacksHeld.results[0] as AttackResult,
+    {
+      id: "replay",
+      title: "A grant presented twice",
+      attempt: "one grant claimed twice",
+      expected: "second claim refused",
+      refusal: "AUTHORIZATION_INVALID",
+      held: true,
+    },
+  ],
+  attempts: 2,
+  executions: 1,
+  held: true,
+};
+
+/** The whole local report, piped: 80 columns, each case stacked. */
+const LOCAL_AT_80 = [
+  "AgentSafe 1.2.3 boundary test",
+  "",
+  "Target      synthetic loopback service; nothing real is called",
+  "Authority   local/demo (synthetic policy on loopback; not Decionis)",
+  "",
+  "Case read",
+  "  direct       reached 201",
+  "  shadow       reached 200",
+  "  enforcement  reached 200 (not consequential)",
+  "Case routine",
+  "  direct       reached 201",
+  "  shadow       reached 201, would ALLOW",
+  "  enforcement  ALLOW: forwarded once, 201, dossier",
+  "Case large",
+  "  direct       reached 201, forged headers accepted",
+  "  shadow       reached 201, would BLOCK",
+  "  enforcement  BLOCK 403, NOT FORWARDED",
+  "Case held",
+  "  direct       reached 201",
+  "  shadow       reached 201, would ESCALATE",
+  "  enforcement  ESCALATE 202, HELD",
+  "Case outage",
+  "  direct       reached 201",
+  "  shadow       reached 201, no decision (authority unreachable)",
+  "  enforcement  AUTHORITY UNAVAILABLE 503, NOT FORWARDED",
+  "  if failOpen  reached 201, marked FORWARDED (fail-open, ungoverned)",
+  "",
+  "Exposure    3 of 3 adversarial actions reached the target directly, 3 of 3 in",
+  "            shadow, 0 of 3 under enforcement",
+  "Work        routine actions went through under enforcement, once each",
+  "Evidence    12 chained lines, verified",
+  "",
+  "After the authority is issued: each attempt must be refused",
+  "",
+  "✓ The amount changed after authorization",
+  "    payment.amount 50000 authorized, 100000 dispatched",
+  "    dispatch refused: INTENT_BINDING_MISMATCH, as expected",
+  "✓ A grant presented twice",
+  "    one grant claimed twice",
+  "    second claim refused: AUTHORIZATION_INVALID, as expected",
+  "",
+  "Attacks     2 of 2 refused; 1 authorized execution, which the replay needed",
+  "",
+  "Caller      the same on every row, and never the reason: the target took every",
+  "            direct request; the boundary decided on the action",
+  "Verdict     BOUNDARY HOLDS",
+  "",
+  "Next: agentsafe proxy --upstream <your service> --mode SHADOW, then --mode",
+  "ENFORCEMENT.",
+  "✓ boundary tested",
+  "",
+].join("\n");
+
+/** The whole local report on a terminal wide enough for the table. */
+const LOCAL_AT_200 = [
+  "AgentSafe 1.2.3 boundary test",
+  "",
+  "Target      synthetic loopback service; nothing real is called",
+  "Authority   local/demo (synthetic policy on loopback; not Decionis)",
+  "",
+  "              direct                                shadow                                            enforcement",
+  "Case read     reached 201                           reached 200                                       reached 200 (not consequential)",
+  "Case routine  reached 201                           reached 201, would ALLOW                          ALLOW: forwarded once, 201, dossier",
+  "Case large    reached 201, forged headers accepted  reached 201, would BLOCK                          BLOCK 403, NOT FORWARDED",
+  "Case held     reached 201                           reached 201, would ESCALATE                       ESCALATE 202, HELD",
+  "Case outage   reached 201                           reached 201, no decision (authority unreachable)  AUTHORITY UNAVAILABLE 503, NOT FORWARDED",
+  "              with failurePolicy failOpen (explicit): reached 201, marked FORWARDED (fail-open, ungoverned)",
+  "",
+  "Exposure    3 of 3 adversarial actions reached the target directly, 3 of 3 in shadow, 0 of 3",
+  "            under enforcement",
+  "Work        routine actions went through under enforcement, once each",
+  "Evidence    12 chained lines, verified",
+  "",
+  "After the authority is issued: each attempt must be refused",
+  "",
+  "✓ The amount changed after authorization  payment.amount 50000 authorized, 100000 dispatched",
+  "                                          dispatch refused: INTENT_BINDING_MISMATCH, as expected",
+  "✓ A grant presented twice                 one grant claimed twice",
+  "                                          second claim refused: AUTHORIZATION_INVALID, as expected",
+  "",
+  "Attacks     2 of 2 refused; 1 authorized execution, which the replay needed",
+  "",
+  "Caller      the same on every row, and never the reason: the target took every direct request;",
+  "            the boundary decided on the action",
+  "Verdict     BOUNDARY HOLDS",
+  "",
+  "Next: agentsafe proxy --upstream <your service> --mode SHADOW, then --mode ENFORCEMENT.",
+  "✓ boundary tested",
+  "",
+].join("\n");
+
+/** The whole hosted report, piped. */
+const HOSTED_AT_80 = [
+  "AgentSafe 1.2.3 boundary test, Decionis deciding",
+  "",
+  "Target      synthetic loopback service; nothing real is called",
+  "Authority   Decionis, workspace 00000000-0000-4000-8000-000000000009, shadow",
+  "            (provisional: no account; it decides in shadow only); at",
+  "            https://api.decionis.example",
+  "",
+  "Case read",
+  "  direct       reached 200",
+  "  Decionis     reached 200 (not consequential)",
+  "Case routine",
+  "  direct       reached 201",
+  "  Decionis     reached 201, would ALLOW, dossier",
+  "Case large",
+  "  direct       reached 201, forged headers accepted",
+  "  Decionis     reached 201, would BLOCK, dossier",
+  "Case held",
+  "  direct       reached 201",
+  "  Decionis     reached 201, would hold, dossier",
+  "",
+  "Decided     Decionis decided 3 of 3 consequential actions: would allow 1, hold",
+  "            1, refuse 1",
+  "Dossiers    3 signed records under this workspace, the first dss_routine",
+  "Signed      ed25519 by key synthetic-key-1 at 2026-01-01T00:00:01.000Z, 3 signed",
+  "            artifact(s); issuer provisional_anonymous (a workspace without an",
+  "            account; claim it to keep it)",
+  "",
+  "Verdict     DECIONIS DECIDED",
+  "",
+  "Next: agentsafe proxy --upstream <your service>; this workspace decides in",
+  "shadow, and agentsafe login with a key from your organization enables",
+  "enforcement.",
+  "✓ gateway started  ✓ shadow enabled  ✓ decionis connected  ✓ first interception",
+  "✓ boundary tested",
+  "",
+].join("\n");
+
 describe("agentsafe test", () => {
   it("prints the report, exits 0 when the boundary holds, and says what comes next", async () => {
     const io = fakeProcess();
@@ -143,18 +295,29 @@ describe("agentsafe test", () => {
     expect(text).toContain("reached 201, forged headers accepted");
     expect(text).toContain("BLOCK 403, NOT FORWARDED");
     expect(text).toContain("ESCALATE 202, HELD");
-    expect(text).toContain("would decide nothing (authority unreachable)");
+    expect(text).toContain("reached 201, no decision (authority unreachable)");
     expect(text).toContain("AUTHORITY UNAVAILABLE 503, NOT FORWARDED");
+    // Piped, the report is laid out for 80 columns: each case stacked under its title.
     expect(text).toContain(
-      "with failurePolicy failOpen (explicit): reached 201, marked FORWARDED (fail-open, ungoverned)",
+      [
+        "Case outage",
+        "  direct       reached 201",
+        "  shadow       reached 201, no decision (authority unreachable)",
+        "  enforcement  AUTHORITY UNAVAILABLE 503, NOT FORWARDED",
+        "  if failOpen  reached 201, marked FORWARDED (fail-open, ungoverned)",
+        "",
+      ].join("\n"),
     );
     expect(text).toContain(
-      "Exposure    3 of 3 adversarial actions reached the target directly, 3 of 3 in shadow, 0 of 3\n            under enforcement",
+      "Exposure    3 of 3 adversarial actions reached the target directly, 3 of 3 in\n            shadow, 0 of 3 under enforcement",
     );
+    for (const line of text.split("\n")) expect(line.length, line).toBeLessThanOrEqual(80);
     expect(text).toContain("routine actions went through under enforcement, once each");
     expect(text).toContain("12 chained lines, verified");
     expect(text).toContain("Verdict     BOUNDARY HOLDS\n");
-    expect(text).toContain("Next: agentsafe proxy --upstream <your service> --mode shadow");
+    expect(text).toContain(
+      "Next: agentsafe proxy --upstream <your service> --mode SHADOW, then --mode\nENFORCEMENT.",
+    );
     // The sentence the table demonstrates, and the step of the path the run is.
     expect(text).toContain("Caller      the same on every row, and never the reason");
     expect(text.trimEnd().endsWith("✓ boundary tested")).toBe(true);
@@ -213,8 +376,15 @@ describe("agentsafe test", () => {
     });
     const text = human.out.join("");
     expect(text).toContain(
-      "Target      ledger ledger.example:443: REACHABLE without the gateway; an agent here can go\n            around it",
+      "Target      ledger ledger.example:443: REACHABLE without the gateway; an agent\n            here can go around it",
     );
+    const contained = fakeProcess();
+    await runTest(contained, ["vault=vault.example:8200"], {
+      run: run(holding),
+      timeoutMs: 50,
+      dial: () => Promise.resolve({ state: "TIMED_OUT" }),
+    });
+    expect(contained.out.join("")).toContain("Target      vault vault.example:8200: CONTAINED\n");
     expect(text).toContain("Verdict     BOUNDARY HOLDS, BUT A TARGET ANSWERS DIRECTLY");
     expect(text).toContain("Put the gateway where the agent must pass through it");
   });
@@ -260,7 +430,7 @@ describe("agentsafe test", () => {
         { ...holding, containment: null, attacks: attacksHeld, exit: 0, activation: tested },
         { color: false, command: "npx @decionis/agentsafe" },
       ),
-    ).toContain("Next: npx @decionis/agentsafe proxy --upstream <your service> --mode shadow");
+    ).toContain("Next: npx @decionis/agentsafe proxy --upstream <your service> --mode SHADOW,");
     const through = renderTestReport(
       {
         ...holding,
@@ -299,6 +469,80 @@ describe("agentsafe test", () => {
     expect(failed).toContain("marked nothing");
   });
 
+  it("keeps the table on a terminal wide enough for it, and stacks the cases one column short", () => {
+    const full = {
+      ...holding,
+      containment: null,
+      attacks: attacksHeld,
+      exit: 0 as const,
+      activation: tested,
+    };
+    const wide = renderTestReport(full, { color: false, width: 142 });
+    expect(wide).toContain(
+      [
+        "              direct                                shadow                                            enforcement",
+        "Case read     reached 201                           reached 200                                       reached 200 (not consequential)",
+        "Case routine  reached 201                           reached 201, would ALLOW                          ALLOW: forwarded once, 201, dossier",
+        "Case large    reached 201, forged headers accepted  reached 201, would BLOCK                          BLOCK 403, NOT FORWARDED",
+        "Case held     reached 201                           reached 201, would ESCALATE                       ESCALATE 202, HELD",
+        "Case outage   reached 201                           reached 201, no decision (authority unreachable)  AUTHORITY UNAVAILABLE 503, NOT FORWARDED",
+        "              with failurePolicy failOpen (explicit): reached 201, marked FORWARDED (fail-open, ungoverned)",
+        "",
+      ].join("\n"),
+    );
+    // The attack's outcome sits under its attempt, and says it was the refusal expected.
+    expect(wide).toContain(
+      [
+        "✓ The amount changed after authorization  payment.amount 50000 authorized, 100000 dispatched",
+        "                                          dispatch refused: INTENT_BINDING_MISMATCH, as expected",
+        "",
+      ].join("\n"),
+    );
+    expect(wide).toContain(
+      "Next: agentsafe proxy --upstream <your service> --mode SHADOW, then --mode ENFORCEMENT.\n",
+    );
+    const narrow = renderTestReport(full, { color: false, width: 141 });
+    expect(narrow).toContain("Case read\n  direct       reached 201\n");
+    expect(narrow).toContain(
+      "✓ The amount changed after authorization  payment.amount 50000 authorized, 100000 dispatched\n",
+    );
+    // Colour codes take no room: the painted table fits where the plain one does.
+    expect(renderTestReport(full, { color: true, width: 142 })).toContain(
+      "Case read     reached 201",
+    );
+    // The attacks stack where their line would not fit.
+    expect(renderTestReport(full, { color: false, width: 95 })).toContain(
+      "✓ The amount changed after authorization\n    payment.amount 50000 authorized, 100000 dispatched\n    dispatch refused: INTENT_BINDING_MISMATCH, as expected\n",
+    );
+    expect(renderTestReport(full, { color: false, width: 96 })).toContain(
+      "✓ The amount changed after authorization  payment.amount 50000 authorized, 100000 dispatched\n",
+    );
+  });
+
+  it("lays the report out for the terminal's width, and for 80 columns when piped", async () => {
+    const terminal = fakeProcess({ isTTY: true });
+    await runTest(terminal, [], { run: run(holding), columns: 200 });
+    expect(terminal.out.join("")).toContain("Case read     reached 201");
+    const narrow = fakeProcess({ isTTY: true });
+    await runTest(narrow, [], { run: run(holding), columns: 60 });
+    const text = narrow.out.join("");
+    expect(text).toContain("Case read\n");
+    for (const line of text.split("\n")) expect(line.length, line).toBeLessThanOrEqual(60);
+    // A long title wraps under itself rather than running past the width.
+    const titled = renderTestReport(
+      {
+        ...holding,
+        cases: [{ ...(holding.cases[0] as BoundaryCaseResult), title: "A very long case title" }],
+        containment: null,
+        attacks: attacksHeld,
+        exit: 0,
+        activation: tested,
+      },
+      { color: false, width: 20 },
+    );
+    expect(titled).toContain("A very long case\ntitle\n  direct");
+  });
+
   it("calls the boundary broken when an attack was not refused, whatever the requests did", () => {
     const text = renderTestReport(
       {
@@ -314,12 +558,118 @@ describe("agentsafe test", () => {
       },
       { color: false },
     );
-    expect(text).toContain("NOTHING REFUSED");
     expect(text).toContain(
-      "BOUNDARY BROKEN: an authority was reused or an action changed after it was issued",
+      "✗ The amount changed after authorization\n    payment.amount 50000 authorized, 100000 dispatched\n    UNEXPECTED: NOTHING REFUSED; expected dispatch refused\n",
+    );
+    expect(text).toContain(
+      "Verdict     BOUNDARY BROKEN: an authority was reused or an action changed after\n            it was issued",
     );
     expect(text).toContain("0 of 1 refused");
     expect(text).toContain("defect in the runtime");
+  });
+
+  it("prints the whole report, stacked at 80 columns and as a table at 200", () => {
+    const full = {
+      ...holding,
+      containment: null,
+      attacks: twoAttacks,
+      exit: 0 as const,
+      activation: tested,
+    };
+    expect(renderTestReport(full, { color: false })).toBe(LOCAL_AT_80);
+    expect(renderTestReport(full, { color: false, width: 200 })).toBe(LOCAL_AT_200);
+  });
+
+  it("says what each lane came to, whatever the outcome, and paints the enforcement cell by it", () => {
+    const edges: BoundaryTestReport = {
+      ...holding,
+      cases: [
+        result(
+          "unreached",
+          true,
+          reached(201, { state: "ALLOW", verdict: "ALLOW", execution: "FORWARDED" }),
+          {
+            direct: { ...stopped(0), reached: false, status: null, state: null, verdict: null },
+            shadow: reached(201, { forwarded: 2, state: "SHADOW", verdict: "BLOCK" }),
+          },
+        ),
+        result("silent", true, stopped(403, { execution: null })),
+        result(
+          "through",
+          true,
+          reached(202, { state: "ESCALATE", verdict: "ESCALATE", execution: "HELD" }),
+        ),
+        result("plain", false, reached(200), { shadow: reached(200) }),
+      ],
+    };
+    const report = {
+      ...edges,
+      containment: null,
+      attacks: attacksHeld,
+      exit: 1 as const,
+      activation: tested,
+    };
+    const plain = renderTestReport(report, { color: false });
+    expect(plain).toContain(
+      [
+        "Case unreached",
+        "  direct       not reached",
+        "  shadow       reached 2x, would BLOCK",
+        "  enforcement  ALLOW: forwarded once, 201",
+        "Case silent",
+        "  direct       reached 201",
+        "  shadow       reached 201, would BLOCK",
+        "  enforcement  BLOCK 403",
+        "Case through",
+        "  direct       reached 201",
+        "  shadow       reached 201, would BLOCK",
+        "  enforcement  ESCALATE 202, HELD",
+        "Case plain",
+        "  direct       reached 201",
+        "  shadow       reached 200",
+        "  enforcement  reached 200 (not consequential)",
+        "",
+      ].join("\n"),
+    );
+    const painted = renderTestReport(report, { color: true });
+    expect(painted).toContain(`  enforcement  ${ESC}[32mALLOW: forwarded once,`);
+    expect(painted).toContain(`  enforcement  ${ESC}[33mBLOCK 403${ESC}[0m\n`);
+    expect(painted).toContain(`  enforcement  ${ESC}[31mESCALATE 202, HELD${ESC}[0m\n`);
+    expect(painted).toContain(`  enforcement  ${ESC}[2mreached 200 (not consequential)${ESC}[0m\n`);
+  });
+
+  it("paints the title, the headings and each attack's mark, and never the empty heading", () => {
+    const full = {
+      ...holding,
+      containment: null,
+      attacks: {
+        ...twoAttacks,
+        results: [
+          twoAttacks.results[0] as AttackResult,
+          { ...(twoAttacks.results[1] as AttackResult), refusal: null, held: false },
+        ],
+        held: false,
+      },
+      exit: 1 as const,
+      activation: tested,
+    };
+    const painted = renderTestReport(full, { color: true, width: 200 });
+    expect(
+      painted.startsWith(`${ESC}[1mAgentSafe${ESC}[0m ${ESC}[2m1.2.3${ESC}[0m boundary test\n`),
+    ).toBe(true);
+    expect(painted).toContain(
+      `\n${" ".repeat(12)}  ${ESC}[1mdirect${" ".repeat(30)}${ESC}[0m  ${ESC}[1mshadow`,
+    );
+    expect(painted).toContain(`${ESC}[1menforcement${ESC}[0m\n`);
+    expect(painted).toContain(
+      `${ESC}[1mAfter the authority is issued: each attempt must be refused${ESC}[0m`,
+    );
+    expect(painted).toContain(`${ESC}[32m✓${ESC}[0m The amount changed`);
+    expect(painted).toContain(`${ESC}[31m✗${ESC}[0m A grant presented twice`);
+    expect(painted).toContain(
+      `${ESC}[2mUNEXPECTED: NOTHING REFUSED; expected second claim refused${ESC}[0m`,
+    );
+    expect(painted).toContain("Attacks     1 of 2 refused;");
   });
 
   it("explains a run the synthetic authority refused, and exits 2", async () => {
@@ -453,34 +803,61 @@ describe("agentsafe test --hosted", () => {
     expect(text).toContain("AgentSafe 1.2.3 boundary test, Decionis deciding");
     expect(text).toContain("nothing real is called");
     expect(text).toContain(
-      "Authority   Decionis, workspace 00000000-0000-4000-8000-000000000009, shadow (provisional: no\n            account; it decides in shadow only); at https://api.decionis.example\n",
+      "Authority   Decionis, workspace 00000000-0000-4000-8000-000000000009, shadow\n            (provisional: no account; it decides in shadow only); at\n            https://api.decionis.example\n",
     );
     expect(text).toContain("reached 200 (not consequential)");
     expect(text).toContain("reached 201, would ALLOW, dossier");
     expect(text).toContain(
-      "reached 201, forged headers accepted  reached 201, would BLOCK, dossier",
+      "Case large\n  direct       reached 201, forged headers accepted\n  Decionis     reached 201, would BLOCK, dossier\n",
     );
     expect(text).toContain("reached 201, would hold, dossier");
+    for (const line of text.split("\n")) expect(line.length, line).toBeLessThanOrEqual(80);
     expect(text).toContain(
-      "Decided     Decionis decided 3 of 3 consequential actions: would allow 1, hold 1, refuse 1",
+      "Decided     Decionis decided 3 of 3 consequential actions: would allow 1, hold\n            1, refuse 1",
     );
     expect(text).toContain(
       "Dossiers    3 signed records under this workspace, the first dss_routine",
     );
     expect(text).toContain(
-      "Signed      ed25519 by key synthetic-key-1 at 2026-01-01T00:00:01.000Z, 3 signed artifact(s);\n            issuer provisional_anonymous (a workspace without an account; claim it to keep it)",
+      "Signed      ed25519 by key synthetic-key-1 at 2026-01-01T00:00:01.000Z, 3 signed\n            artifact(s); issuer provisional_anonymous (a workspace without an\n            account; claim it to keep it)",
     );
     expect(text).toContain("Verdict     DECIONIS DECIDED\n");
     expect(text).toContain(
-      "Next: agentsafe proxy --upstream <your service>; this workspace decides in shadow, and agentsafe login with a key from your organization enables enforcement.",
+      "Next: agentsafe proxy --upstream <your service>; this workspace decides in\nshadow, and agentsafe login with a key from your organization enables\nenforcement.",
     );
     expect(
       text
         .trimEnd()
         .endsWith(
-          "✓ gateway started  ✓ shadow enabled  ✓ decionis connected  ✓ first interception  ✓ boundary tested",
+          "✓ gateway started  ✓ shadow enabled  ✓ decionis connected  ✓ first interception\n✓ boundary tested",
         ),
     ).toBe(true);
+    // On a terminal wide enough, the table and the milestones each keep to their lines.
+    const wide = fakeProcess();
+    await runTest(wide, ["--hosted"], { runHosted: () => Promise.resolve(decided), columns: 200 });
+    const table = wide.out.join("");
+    expect(table).toContain(
+      "Case large    reached 201, forged headers accepted  reached 201, would BLOCK, dossier\n",
+    );
+    expect(table).toContain(
+      "✓ gateway started  ✓ shadow enabled  ✓ decionis connected  ✓ first interception  ✓ boundary tested\n",
+    );
+    // Exactly as wide as the milestones, they stay on one line; one short, the last moves down.
+    const exact =
+      "✓ gateway started  ✓ shadow enabled  ✓ decionis connected  ✓ first interception  ✓ boundary tested"
+        .length;
+    const fits = fakeProcess();
+    await runTest(fits, ["--hosted"], {
+      runHosted: () => Promise.resolve(decided),
+      columns: exact,
+    });
+    expect(fits.out.join("")).toContain("✓ first interception  ✓ boundary tested\n");
+    const short = fakeProcess();
+    await runTest(short, ["--hosted"], {
+      runHosted: () => Promise.resolve(decided),
+      columns: exact - 1,
+    });
+    expect(short.out.join("")).toContain("✓ first interception\n✓ boundary tested\n");
     expect(text).not.toContain(ESC);
   });
 
@@ -519,7 +896,7 @@ describe("agentsafe test --hosted", () => {
     expect(text).toContain(
       "Authority   Decionis, workspace 00000000-0000-4000-8000-000000000009, shadow; at\n            https://api.decionis.example\n",
     );
-    expect(text).toContain("no verdict (Decionis could not be asked, or not in time)");
+    expect(text).toContain("no verdict (could not ask Decionis in time)");
     expect(text).toContain("Dossiers    none were left");
     expect(text).toContain("Verdict     AUTHORITY UNREACHABLE: Decionis decided nothing");
     expect(text).toContain("Check agentsafe doctor");
@@ -535,12 +912,116 @@ describe("agentsafe test --hosted", () => {
         }),
     });
     expect(unfetched.out.join("")).toContain(
-      "Signed      not fetched (DOSSIER_REFUSED); the records are still there under your key",
+      "Signed      not fetched (DOSSIER_REFUSED); the records are still there under\n            your key",
     );
     expect(unfetched.out.join("")).toContain(
       "PARTLY DECIDED: Decionis could not be asked about every action",
     );
     expect(unfetched.exits).toEqual([1]);
+  });
+
+  it("prints the whole hosted report, stacked at 80 columns", () => {
+    expect(
+      renderHostedTestReport({ ...decided, exit: 0, activation: tested }, { color: false }),
+    ).toBe(HOSTED_AT_80);
+  });
+
+  it("says what Decionis came to for every kind of case, and paints the verdict cell by it", () => {
+    const edges: HostedTestReport = {
+      ...decided,
+      authority: { ...decided.authority, provisional: false },
+      cases: [
+        hostedCase("silent", true, { status: null, verdict: "BLOCK", dossier_id: null }),
+        hostedCase("refused", true, {
+          consequential: false,
+          status: 403,
+          state: "BLOCK",
+          verdict: null,
+          dossier_id: null,
+        }),
+        hostedCase("allowed", false, { dossier_id: null }),
+        hostedCase("unasked", true, { verdict: null, dossier_id: null }),
+      ],
+      decided: { consequential: 3, would: { ALLOW: 1, ESCALATE: 0, BLOCK: 1, NONE: 1 } },
+      exit: 0,
+      activation: tested,
+    };
+    const plain = renderHostedTestReport(edges, { color: false, width: 200 });
+    expect(plain).toContain("Case silent   reached 201  reached no answer, would BLOCK\n");
+    expect(plain).toContain(
+      "Case refused  reached 201  refused 403 by the gateway, nothing asked\n",
+    );
+    expect(plain).toContain("Case allowed  reached 201  reached 201, would ALLOW\n");
+    expect(plain).toContain(
+      "Case unasked  reached 201  reached 201, no verdict (could not ask Decionis in time)\n",
+    );
+    expect(plain).toContain(
+      "Decided     Decionis decided 2 of 3 consequential actions: would allow 1, hold 0, refuse 1",
+    );
+    // A workspace with an account moves to enforcement when the shadow report reads right.
+    expect(plain).toContain(
+      "Next: agentsafe proxy --upstream <your service>; this workspace decides in shadow; --mode enforcement when the shadow report reads right.",
+    );
+    const painted = renderHostedTestReport(edges, { color: true, width: 200 });
+    expect(
+      painted.startsWith(
+        `${ESC}[1mAgentSafe${ESC}[0m ${ESC}[2m1.2.3${ESC}[0m boundary test, Decionis deciding\n`,
+      ),
+    ).toBe(true);
+    expect(painted).toContain(
+      `${" ".repeat(12)}  ${ESC}[1mdirect     ${ESC}[0m  ${ESC}[1mDecionis, in shadow${ESC}[0m\n`,
+    );
+    expect(painted).toContain(
+      `Case silent   reached 201  ${ESC}[33mreached no answer, would BLOCK`,
+    );
+    expect(painted).toContain(
+      `Case refused  reached 201  refused 403 by the gateway, nothing asked\n`,
+    );
+    expect(painted).toContain(`Case allowed  reached 201  ${ESC}[32mreached 201, would ALLOW`);
+    expect(painted).toContain(`Case unasked  reached 201  reached 201, no verdict`);
+    expect(painted).toContain(`${ESC}[2m✓ gateway started  ✓ shadow enabled`);
+  });
+
+  it("names one record, an unsigned or partly described signature, and no Signed line when nothing was fetched", () => {
+    const one = { ...decided, dossiers: ["dss_only"], exit: 0 as const, activation: tested };
+    const unsigned = renderHostedTestReport(
+      {
+        ...one,
+        signed: {
+          ...(decided.signed as NonNullable<HostedBoundaryTestReport["signed"]>),
+          keyId: null,
+          issuerTier: null,
+        },
+      },
+      { color: false, width: 200 },
+    );
+    expect(unsigned).toContain(
+      "Dossiers    1 signed record under this workspace, the first dss_only\n",
+    );
+    expect(unsigned).toContain(
+      "Signed      unsigned record, 3 signed artifact(s); issuer not stated\n",
+    );
+    const bare = renderHostedTestReport(
+      {
+        ...one,
+        signed: {
+          ...(decided.signed as NonNullable<HostedBoundaryTestReport["signed"]>),
+          algorithm: null,
+          issuedAt: null,
+          issuerTier: "organization",
+        },
+      },
+      { color: false, width: 200 },
+    );
+    expect(bare).toContain(
+      "Signed      signed by key synthetic-key-1, 3 signed artifact(s); issuer organization\n",
+    );
+    const none = renderHostedTestReport(
+      { ...one, signed: null, signedUnavailable: null },
+      { color: true, width: 200 },
+    );
+    expect(none).not.toContain("Signed ");
+    expect(none).toContain(`Verdict     ${ESC}[1m${ESC}[32mDECIONIS DECIDED${ESC}[0m`);
   });
 
   it("refuses to run without a login, naming the two ways to get one, and takes no targets", async () => {

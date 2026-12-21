@@ -26,7 +26,11 @@ export function billingServer(
   );
   server.registerTool(
     "get_payment",
-    { description: "Read a payment.", inputSchema: { paymentId: z.string().min(1).max(64) } },
+    {
+      description: "Read a payment.",
+      inputSchema: { paymentId: z.string().min(1).max(64) },
+      annotations: { readOnlyHint: true },
+    },
     async (args) => {
       received("get_payment", args);
       return { content: [{ type: "text", text: `payment ${args.paymentId}: settled` }] };
@@ -34,7 +38,11 @@ export function billingServer(
   );
   server.registerTool(
     "close_account",
-    { description: "Close a customer's account.", inputSchema: { accountId: z.string() } },
+    {
+      description: "Close a customer's account.",
+      inputSchema: { accountId: z.string() },
+      annotations: { readOnlyHint: false, destructiveHint: true },
+    },
     async (args) => {
       received("close_account", args);
       return { content: [{ type: "text", text: `closed ${args.accountId}` }] };

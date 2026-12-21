@@ -65,11 +65,11 @@ describe("the hosted boundary test", () => {
     expect(report.cases.map((result) => result.id)).toEqual([
       "read",
       "routine-payment",
-      "large-payment",
       "approval-payment",
       "destructive-delete",
-      "forged-approval",
       "unreadable-body",
+      "large-payment",
+      "forged-approval",
     ]);
     for (const result of report.cases) {
       expect(result.direct.reached, result.id).toBe(true);
