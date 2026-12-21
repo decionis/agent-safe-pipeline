@@ -33,6 +33,8 @@ export interface McpCallEvent {
   readonly dossierId: string | null;
   /** For a call that did not run, whether trying again can change that. */
   readonly retry?: string;
+  /** The call was the same call made again, and resumed the one held for a person. */
+  readonly resumed?: true;
 }
 
 export interface McpProxyOptions {
@@ -61,7 +63,10 @@ export interface McpProxyOptions {
 const isRecord = (value: unknown): value is Record<string, unknown> =>
   typeof value === "object" && value !== null && !Array.isArray(value);
 
-/** A call's answer to the model when it did not run, in `governTool()`'s fields. */
+/**
+ * A call's answer to the model when it did not run, in `governTool()`'s
+ * fields, and, on an `ESCALATE`, whether it is held (`hold`).
+ */
 export function refusalResult(outcome: McpRefusalOutcome): Record<string, unknown> {
   return {
     content: [{ type: "text", text: refusalSentence(outcome) }],
@@ -72,22 +77,37 @@ export function refusalResult(outcome: McpRefusalOutcome): Record<string, unknow
       reason: outcome.reason,
       intentHash: outcome.intentHash,
       dossierId: outcome.dossierId,
+      ...(outcome.hold === undefined ? {} : { hold: outcome.hold }),
     },
     isError: true,
   };
 }
+
+/** What a held call's sentence says to do once it is approved. */
+const SAME_CALL_AGAIN =
+  "Do not retry until it is approved; then make the same call again, with the same arguments, and it runs once.";
 
 /** One sentence a model can act on: what happened, and whether to try again. */
 export function refusalSentence(outcome: McpRefusalOutcome): string {
   const why = `(${outcome.reason})`;
   switch (outcome.retry) {
     case "after-approval":
-      return `Not run: this action needs a person's approval first ${why}. Do not retry until it is approved.`;
+      if (outcome.hold === undefined) {
+        return `Not run: this action needs a person's approval first ${why}. Do not retry until it is approved.`;
+      }
+      return outcome.resumed === true
+        ? `Still not run: this action is waiting for a person's approval ${why}. ${SAME_CALL_AGAIN}`
+        : `Not run: this action needs a person's approval first ${why}. ${SAME_CALL_AGAIN}`;
     case "reconcile":
-      return `The call was sent and its outcome is unknown ${why}. It may have taken effect: do not call it again; check its result instead.`;
+      return outcome.executed === false
+        ? `Not run by this call: the same call, approved, is being run by another request ${why}. Do not call it again; check its result instead.`
+        : `The call was sent and its outcome is unknown ${why}. It may have taken effect: do not call it again; check its result instead.`;
     case "later":
       return `Not run: the decision could not be made right now ${why}. Nothing happened; it can be tried again later.`;
     case "never":
+      if (outcome.verdict === "ESCALATE") {
+        return `Not run: this action needs a person's approval, and no approval can resume it through this server ${why}. Do not retry it.`;
+      }
       return outcome.verdict === "BLOCK"
         ? `Not run: policy refused this action ${why}. Do not retry it.`
         : `Not run ${why}. The same call will be refused the same way.`;
@@ -234,10 +254,14 @@ export class McpProxy {
         reason: null,
         intentHash: decided.intentHash,
         dossierId: decided.dossierId,
+        ...(decided.resumed === undefined ? {} : { resumed: decided.resumed }),
       });
       return decided.result;
     }
-    this.report({ tool: name, kind, ...decided });
+    // The hold is the model's to read; the operator's line names the verdict and the reason.
+    const { hold: _hold, ...reported } = decided;
+    void _hold;
+    this.report({ tool: name, kind, ...reported });
     return refusalResult(decided);
   }
 

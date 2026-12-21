@@ -1,7 +1,10 @@
 /**
- * Renders the README's flow diagram, docs/images/flow/{light,dark}.svg, from
- * one layout so the two themes cannot drift. No dependency: the SVG is
- * written by hand. Run after changing the layout or the words:
+ * Renders the README's flow diagram, docs/images/flow/{light,dark}.svg, and
+ * its portrait form for narrow screens, {light,dark}-narrow.svg, so the two
+ * themes cannot drift. The portrait form is drawn at about the width a phone
+ * gives a README (360), so its words stay readable instead of shrinking with
+ * a 1000-wide drawing. No dependency: the SVG is written by hand. Run after
+ * changing the layout or the words:
  *
  *   node scripts/docs/RenderFlowDiagram.mjs
  */
@@ -158,6 +161,65 @@ function render(colors) {
 `;
 }
 
+/** The portrait form: the same story top to bottom, at a phone's width. */
+function renderNarrow(colors) {
+  const markers = ["line", "allow", "escalate"]
+    .map(
+      (name) =>
+        `<marker id="${name}" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="${colors[name]}"/></marker>`,
+    )
+    .join("\n    ");
+  const tall = (x, y, width, height, title, subtitle, { strong = false, titleFont = font } = {}) =>
+    [
+      `<rect x="${x}" y="${y}" width="${width}" height="${height}" rx="10" fill="${colors.fill}" stroke="${strong ? colors.accent : colors.stroke}" stroke-width="${strong ? 2 : 1.5}"/>`,
+      `<text x="${x + width / 2}" y="${y + height / 2 - 3}" text-anchor="middle" font-family="${titleFont}" font-size="16" font-weight="600" fill="${colors.text}">${title}</text>`,
+      `<text x="${x + width / 2}" y="${y + height / 2 + 16}" text-anchor="middle" font-family="${font}" font-size="13" fill="${colors.muted}">${subtitle}</text>`,
+    ].join("\n  ");
+  const down = (y1, y2, words) =>
+    [
+      arrow(
+        [
+          [180, y1],
+          [180, y2],
+        ],
+        colors.line,
+        "line",
+      ),
+      label(190, (y1 + y2) / 2 + 4, words, colors.muted, "start", 12),
+    ].join("\n  ");
+  /** A verdict on the spine: the pill, then its words, one line under the other. */
+  const branch = (y, name, color, lines) =>
+    [
+      `<polyline points="40,${y} 56,${y}" fill="none" stroke="${colors[color]}" stroke-width="1.75"/>`,
+      `<rect x="56" y="${y - 11}" width="88" height="22" rx="11" fill="${colors.fill}" stroke="${colors[color]}" stroke-width="1.25"/>`,
+      label(100, y + 4, name, colors[color], "middle", 11, 700, mono),
+      ...lines.map((line, index) => label(156, y + 4 + index * 18, line, colors.text, "start", 13)),
+    ].join("\n  ");
+  return `<svg xmlns="http://www.w3.org/2000/svg" width="360" height="560" viewBox="0 0 360 560" role="img" aria-labelledby="title desc">
+  <title id="title">How AgentSafe sits between an agent and an API</title>
+  <desc id="desc">An agent sends its request to agentsafe proxy instead of the API. The gateway captures the exact action and asks Decionis, which decides under the organization's policy. Allowed: the exact request is forwarded once, on a single-use grant. Escalated: it is held until a verified person approves that exact action, then forwarded once. Blocked: it is refused and nothing reaches the API. Every outcome leaves chained evidence, a signed Decision Dossier.</desc>
+  <defs>
+    ${markers}
+  </defs>
+  ${tall(20, 10, 320, 56, "Agent", "workflow or pipeline")}
+  ${down(66, 102, "request")}
+  ${tall(20, 106, 320, 60, "agentsafe proxy", "captures the exact action", { strong: true, titleFont: mono })}
+  ${down(166, 202, "intent")}
+  ${tall(20, 206, 320, 56, "Decionis", "decides under your policy")}
+  ${down(262, 296, "decision")}
+  <polyline points="180,296 40,296 40,452" fill="none" stroke="${colors.line}" stroke-width="1.75"/>
+  ${branch(324, "ALLOW", "allow", ["forwarded once, on a", "single-use grant, to your API"])}
+  ${branch(380, "ESCALATE", "escalate", ["held until a verified person", "approves that exact action,", "then forwarded once"])}
+  ${branch(452, "BLOCK", "block", ["refused; nothing reaches", "the API"])}
+  <line x1="20" y1="500" x2="340" y2="500" stroke="${colors.stroke}" stroke-width="1.25" stroke-dasharray="2 3"/>
+  ${label(180, 524, "Every outcome leaves chained evidence:", colors.muted, "middle", 13)}
+  ${label(180, 544, "a signed Decision Dossier", colors.text, "middle", 13, 600)}
+</svg>
+`;
+}
+
 mkdirSync(out, { recursive: true });
-for (const [name, colors] of Object.entries(themes))
+for (const [name, colors] of Object.entries(themes)) {
   writeFileSync(join(out, `${name}.svg`), render(colors));
+  writeFileSync(join(out, `${name}-narrow.svg`), renderNarrow(colors));
+}

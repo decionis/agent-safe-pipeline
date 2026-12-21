@@ -100,7 +100,7 @@ profile version (section 8).
 
 ## 4. What the provider receives
 
-The executor's own reference for what it sends is `packages/agentsafe/README.md`, "Downstream
+The executor's own reference for what it sends is `docs/reference/executor.md`, "Downstream
 credentials". For a dispatch:
 
 | Header                           | Value                                                                                               | Covered                     |

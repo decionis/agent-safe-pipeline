@@ -83,25 +83,66 @@ server's own names and schemas. A governed call is decided before it runs and fo
 `SHADOW` every governed call is forwarded and its decision recorded. stdout is the MCP transport:
 every line for the operator (`MCP_STARTED`, `MCP_CALL`, the evidence chain) is JSON on stderr.
 
-| Option                                  | Meaning                                                                                                                                                                                                                                                                                                                                                                                         |
-| --------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `--mode <m>`                            | `SHADOW` or `ENFORCEMENT`; required, no default                                                                                                                                                                                                                                                                                                                                                 |
-| `--profile <f>`                         | the `agent-safe.profile.mcp/1` profile of the governed tools; required                                                                                                                                                                                                                                                                                                                          |
-| `--read <tool>`                         | forward this tool without a decision; repeat for each; a governed tool is refused (`MCP_READ_GOVERNED`)                                                                                                                                                                                                                                                                                         |
-| `--actor <id>`                          | the intent's actor; else `AGENTSAFE_MCP_ACTOR`, else `mcp-agent`                                                                                                                                                                                                                                                                                                                                |
-| `--tenant <uuid>`                       | the Decionis organization when a key is set; else `DECIONIS_TENANT_ID`, else the stored login's                                                                                                                                                                                                                                                                                                 |
-| `--subject <id>`                        | the session subject a governed tool's subject argument must name                                                                                                                                                                                                                                                                                                                                |
-| `--discover`                            | list the upstream server's tools, print a profile skeleton (stdout) and a `--read` line (stderr), exit `0`                                                                                                                                                                                                                                                                                      |
-| `--upstream <url>`                      | the upstream server's streamable-HTTP endpoint, instead of `-- <command>`: https, or plain http on loopback (`MCP_UPSTREAM_INVALID`); naming both is `MCP_UPSTREAM_AMBIGUOUS`                                                                                                                                                                                                                   |
-| `--upstream-credential <header>=<file>` | with `--upstream` only: a header AgentSafe presents to the server, its value read from the file at each request, so the agent never holds it. The header follows the gateway's [upstream credential](../gateway/configuration.md#the-upstream) rule; a file that is missing or holds no header value refuses to start (`MCP_UPSTREAM_CREDENTIAL_UNREADABLE`, `MCP_UPSTREAM_CREDENTIAL_INVALID`) |
+| Option                                  | Meaning                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            |
+| --------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `--mode <m>`                            | `SHADOW` or `ENFORCEMENT`; required, no default                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                    |
+| `--profile <f>`                         | the `agent-safe.profile.mcp/1` profile of the governed tools; required                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                             |
+| `--read <tool>`                         | forward this tool without a decision; repeat for each; a governed tool is refused (`MCP_READ_GOVERNED`)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            |
+| `--actor <id>`                          | the intent's actor; else `AGENTSAFE_MCP_ACTOR`, else `mcp-agent`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                   |
+| `--tenant <uuid>`                       | the Decionis organization when a key is set; else `DECIONIS_TENANT_ID`, else the stored login's                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                    |
+| `--subject <id>`                        | the session subject a governed tool's subject argument must name                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                   |
+| `--discover`                            | list the upstream server's tools, print a profile skeleton (stdout) and a `--read` line (stderr), exit `0`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                         |
+| `--upstream <url>`                      | the upstream server's streamable-HTTP endpoint, instead of `-- <command>`: https, or plain http on loopback (`MCP_UPSTREAM_INVALID`); naming both is `MCP_UPSTREAM_AMBIGUOUS`                                                                                                                                                                                                                                                                                                                                                                                                                      |
+| `--upstream-credential <header>=<file>` | with `--upstream` only: a header AgentSafe presents to the server, its value read from the file at each request, so the agent never holds it. The header follows the gateway's [upstream credential](../gateway/configuration.md#the-upstream) rule; a file that is missing or holds no header value refuses to start (`MCP_UPSTREAM_CREDENTIAL_UNREADABLE`, `MCP_UPSTREAM_CREDENTIAL_INVALID`)                                                                                                                                                                                                    |
+| `--presence-managed`                    | hold a call the authority answers `ESCALATE`, and, when the agent makes the same call again (same tool, same canonical arguments, same subject), ask Decionis about the held intent instead of capturing a new one: still waiting, refused, or the held arguments forwarded once on a fresh `ALLOW`. Else `AGENTSAFE_PRESENCE_MANAGED` (`true` or `false`). `ENFORCEMENT` with a Decionis key only, refused with `MCP_PRESENCE_INVALID` in `SHADOW`, under the demo authority or with another value; the policy names who approves ([page](../authority/mcp-server.md#when-a-call-needs-a-person)) |
 
 With a key (`DECIONIS_API_KEY`, `DECIONIS_API_KEY_FILE` or a login) Decionis decides; a provisional
 workspace's key refuses `ENFORCEMENT` (`MCP_AUTHORITY_SHADOW_ONLY`). With none, the local demo
-authority decides, and `NODE_ENV=production` refuses it (`MCP_AUTHORITY_REQUIRED`). A refusal to
+authority decides, and `NODE_ENV=production` refuses it (`MCP_AUTHORITY_REQUIRED`). Without
+`--presence-managed`, an `ESCALATE` is not held, and the model is told no approval can resume it
+here (`retry: "never"`, `ESCALATION_NOT_RESUMABLE`). A refusal to
 start is exit `2`; the upstream server exiting, being unreachable or turning `initialize` away
 (`MCP_UPSTREAM_UNAVAILABLE`, with the reason), or speaking an MCP revision the proxy does not
 (`MCP_UPSTREAM_PROTOCOL`), is exit `1`; the agent closing stdin, `SIGTERM` or `SIGINT` is exit `0`,
 after the calls in flight have answered.
+
+### `agentsafe mcp --demo [--mode <m>] [--actor <id>]`
+
+The MCP server with nothing to set up: a built-in synthetic billing MCP server runs in the same
+process, behind the same proxy, guard and evidence chain, governed by the profile in
+[`examples/mcp-tool-gate/billing.mcp.json`](../../examples/mcp-tool-gate/billing.mcp.json).
+`refund_payment` is governed, `get_payment` is a read, and `delete_customer` is in neither, so it is
+hidden and refused. The local demo authority always decides, whatever key or login the machine
+holds, and `NODE_ENV=production` refuses it (`MCP_AUTHORITY_REQUIRED`). `--mode` defaults to
+`ENFORCEMENT`; `--mode SHADOW` and `--actor` are accepted. Any other option, or a server command
+after `--`, is refused with `MCP_DEMO_EXCLUSIVE`, naming the option, exit `2`.
+
+When an MCP client starts it (stdout is not a terminal), it serves MCP on stdio like any
+`agentsafe mcp`, and the `MCP_CALL` and evidence lines go to stderr. `MCP_STARTED` says
+`"authority": "local/demo"` and `"upstreamTransport": "in-process"`, and names the upstream
+`synthetic-billing (built into agentsafe mcp --demo; nothing real)`. The client configuration:
+
+```json
+{
+  "mcpServers": {
+    "agentsafe-demo": {
+      "command": "npx",
+      "args": ["-y", "@decionis/agentsafe", "mcp", "--demo"]
+    }
+  }
+}
+```
+
+or `claude mcp add agentsafe-demo -- npx -y @decionis/agentsafe mcp --demo`.
+
+Run in a terminal, it plays an agent against itself: it lists the tools, reads a payment, asks for
+refunds of 5000, 50000 and 500000 minor units and calls `delete_customer`, then prints what
+AgentSafe did with each call, what the server received, how many evidence lines were chained and
+whether they verify, and the configuration above. In `ENFORCEMENT` the server receives the read and
+the 5000 refund and nothing else; the 50000 refund is held for a person, whom the demo authority
+does not have (with a Decionis key, a person approves it with Presence); the 500000 refund is
+refused. In `SHADOW` every refund reaches the server and the summary says what would have been
+decided. Exit `0` when every call went where it should, `1` otherwise.
 
 ### `agentsafe connector`, `agentsafe tunnel`
 
@@ -400,7 +441,7 @@ Decision Dossiers are verified with `@decionis/verify`, which uses only Node's b
 ### `agentsafe serve`
 
 Runs the proposal executor from the environment, with the reference forwarding handler: the wire
-contract in the [package README](../../packages/agentsafe/README.md), the configuration in its
+contract in the [executor reference](./executor.md), the configuration in its
 `Configuration` section, the deployment in the [kit](../../deploy/README.md). Unchanged by the
 gateway.
 

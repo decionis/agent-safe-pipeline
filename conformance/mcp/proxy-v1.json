@@ -1,5 +1,5 @@
 {
-  "description": "agentsafe mcp, step 2 of ADR 0013: what the proxy answers an agent's MCP client, message by message. Synthetic: a billing server whose refund is governed, whose read is forwarded and whose third tool is unsorted. Every exchange names the verdict the authority gives; structuredContent is matched on the fields that do not depend on the run (intentHash and dossierId do).",
+  "description": "agentsafe mcp, step 2 of ADR 0013: what the proxy answers an agent's MCP client, message by message. Synthetic: a billing server whose refund is governed, whose read is forwarded and whose third tool is unsorted. Every exchange names the verdict the authority gives; an exchange that names `escalation` is made under a managed escalation, and one that names `resume` is the same call made twice, the second answered after the person's decision (`PENDING`, `ALLOW` or `BLOCK`), whose answer is the response; structuredContent is matched on the fields that do not depend on the run (intentHash and dossierId do).",
   "protocolVersions": ["2025-11-25", "2025-06-18", "2025-03-26", "2024-11-05"],
   "negotiation": [
     { "requested": "2025-11-25", "answered": "2025-11-25" },
@@ -151,7 +151,7 @@
       "response": { "result": "upstreamResult" }
     },
     {
-      "description": "an escalated call is not forwarded, and the model is told to wait for approval",
+      "description": "without managed escalation, an escalated call is not forwarded, and the model is told no approval can resume it here",
       "mode": "ENFORCEMENT",
       "authority": "ESCALATE",
       "request": {
@@ -168,7 +168,103 @@
           "structuredContent": {
             "verdict": "ESCALATE",
             "executed": false,
-            "retry": "after-approval"
+            "retry": "never",
+            "reason": "ESCALATION_NOT_RESUMABLE",
+            "hold": { "resumable": false, "expiresAt": null, "approvalUrl": null }
+          }
+        }
+      }
+    },
+    {
+      "description": "with managed escalation, an escalated call is held, not forwarded, and the model is told to make the same call again once it is approved",
+      "mode": "ENFORCEMENT",
+      "authority": "ESCALATE",
+      "escalation": "MANAGED",
+      "request": {
+        "method": "tools/call",
+        "params": {
+          "name": "refund_payment",
+          "arguments": { "paymentId": "synthetic-payment-1", "amountMinor": 50000 }
+        }
+      },
+      "upstreamCalls": 0,
+      "response": {
+        "result": {
+          "isError": true,
+          "structuredContent": {
+            "verdict": "ESCALATE",
+            "executed": false,
+            "retry": "after-approval",
+            "hold": { "resumable": true, "approvalUrl": null }
+          }
+        }
+      }
+    },
+    {
+      "description": "the same call made again while the person has not approved is still held, and not forwarded",
+      "mode": "ENFORCEMENT",
+      "authority": "ESCALATE",
+      "escalation": "MANAGED",
+      "resume": "PENDING",
+      "request": {
+        "method": "tools/call",
+        "params": {
+          "name": "refund_payment",
+          "arguments": { "paymentId": "synthetic-payment-1", "amountMinor": 50000 }
+        }
+      },
+      "upstreamCalls": 0,
+      "response": {
+        "result": {
+          "isError": true,
+          "structuredContent": {
+            "verdict": "ESCALATE",
+            "executed": false,
+            "retry": "after-approval",
+            "reason": "PRESENCE_PENDING",
+            "hold": { "resumable": true, "reasonCodes": ["PRESENCE_PENDING"] }
+          }
+        }
+      }
+    },
+    {
+      "description": "the same call made again once the person approved is forwarded once, with the arguments that were held, and its answer returned unchanged",
+      "mode": "ENFORCEMENT",
+      "authority": "ESCALATE",
+      "escalation": "MANAGED",
+      "resume": "ALLOW",
+      "request": {
+        "method": "tools/call",
+        "params": {
+          "name": "refund_payment",
+          "arguments": { "paymentId": "synthetic-payment-1", "amountMinor": 50000 }
+        }
+      },
+      "upstreamCalls": 1,
+      "response": { "result": "upstreamResult" }
+    },
+    {
+      "description": "the same call made again once the person refused is not forwarded, and is not to be retried",
+      "mode": "ENFORCEMENT",
+      "authority": "ESCALATE",
+      "escalation": "MANAGED",
+      "resume": "BLOCK",
+      "request": {
+        "method": "tools/call",
+        "params": {
+          "name": "refund_payment",
+          "arguments": { "paymentId": "synthetic-payment-1", "amountMinor": 50000 }
+        }
+      },
+      "upstreamCalls": 0,
+      "response": {
+        "result": {
+          "isError": true,
+          "structuredContent": {
+            "verdict": "BLOCK",
+            "executed": false,
+            "retry": "never",
+            "reason": "REJECTED"
           }
         }
       }

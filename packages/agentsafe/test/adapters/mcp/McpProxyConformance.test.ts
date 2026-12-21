@@ -7,12 +7,15 @@ import {
 } from "../../../src/adapters/mcp/McpJsonRpc.js";
 import { McpRpcError } from "../../../src/adapters/mcp/McpPeer.js";
 import type { McpProxyMode } from "../../../src/adapters/mcp/McpProxy.js";
-import { fakeUpstream, proxyOver } from "./McpFakeUpstream.js";
+import { escalationDouble, fakeUpstream, pendingResolution, proxyOver } from "./McpFakeUpstream.js";
 
 interface Exchange {
   readonly description: string;
   readonly mode: McpProxyMode;
   readonly authority?: "ALLOW" | "BLOCK" | "ESCALATE";
+  readonly escalation?: "MANAGED";
+  /** What the person decided before the same call was made again. */
+  readonly resume?: "PENDING" | "ALLOW" | "BLOCK";
   readonly request: { readonly method: string; readonly params?: Record<string, unknown> };
   readonly upstreamCalls: number;
   readonly response: { readonly result?: unknown; readonly error?: { readonly code: number } };
@@ -81,16 +84,35 @@ describe("agentsafe mcp conformance vectors (conformance/mcp/proxy-v1.json)", ()
         ? { result: { tools: VECTORS.upstreamTools } }
         : { result: VECTORS.upstreamResult },
     );
+    // Once the person approves, the authority decides the same intent again, and allows it.
+    let approved = false;
     const { proxy } = proxyOver({
       profile: VECTORS.profile,
       reads: VECTORS.reads,
       mode: vector.mode,
       upstream: upstream.peer,
-      verdict: () => vector.authority ?? "ALLOW",
+      verdict: () => (approved ? "ALLOW" : (vector.authority ?? "ALLOW")),
+      ...(vector.escalation === undefined
+        ? {}
+        : {
+            escalation: (authority) =>
+              escalationDouble(authority, async (captured, presented) => {
+                if (vector.resume === "ALLOW") {
+                  approved = true;
+                  return { kind: "DECISION", decision: await authority.evaluate(captured) };
+                }
+                if (vector.resume === "BLOCK") {
+                  return { kind: "REFUSED", reasonCodes: ["REJECTED"], failClosed: false };
+                }
+                return pendingResolution()(captured, presented);
+              }),
+          }),
     });
+    const ask = async () => await proxy.handle(vector.request.method, vector.request.params);
     let answer: { result?: unknown; error?: { code: number } };
     try {
-      answer = { result: await proxy.handle(vector.request.method, vector.request.params) };
+      if (vector.resume !== undefined) await ask();
+      answer = { result: await ask() };
     } catch (error) {
       if (!(error instanceof McpRpcError)) throw error;
       answer = { error: { code: error.code } };

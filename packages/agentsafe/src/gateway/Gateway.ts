@@ -730,6 +730,16 @@ export class Gateway {
         },
         boundaryId: this.boundary.boundaryId,
         ...(this.workload?.digest === undefined ? {} : { workloadDigest: this.workload.digest }),
+        // A held call is resumed, within its session, by the same call made
+        // again, through the resolver that resumes the gateway's own holds;
+        // only enforcement, which always has one, escalates other than NONE.
+        ...(this.config.escalation.mode === "NONE"
+          ? {}
+          : { escalation: this.resolver as EscalationResolver }),
+        link: (fields) => {
+          this.link(fields);
+        },
+        clock: this.clock,
       });
       const proxy = new McpProxy({
         mode: this.config.authority.mode,

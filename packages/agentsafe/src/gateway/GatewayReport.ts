@@ -168,6 +168,8 @@ export interface McpCallReport {
   readonly intentHash: string | null;
   readonly dossierId: string | null;
   readonly retry?: string;
+  /** The same call made again, which resumed the one held for a person. */
+  readonly resumed?: true;
 }
 
 export type GatewayReport =
@@ -294,6 +296,7 @@ export function renderHuman(report: GatewayReport, options: RenderOptions): stri
         report.mode === "SHADOW" && report.kind === "governed" ? "would decide " : "",
         outcome,
         `, ${ran}`,
+        report.resumed === true ? " on resume" : "",
         report.reason === null ? "" : ` (${report.reason})`,
       ].join("");
       return `${row("MCP", report.tool)} ${dim(detail)}\n`;

@@ -45,7 +45,7 @@ the provider refuses by keeping the grant id for the length of the lease. What i
 make the authority attest to something it did not claim, because the attestation key is not in
 the executor. The [Verifying Provider Profile](./authority/verifying-provider.md) is the full
 verification procedure stated normatively, with vectors any implementation runs to claim it;
-`packages/agentsafe/README.md` carries the executor's side of it, and the offline proof's strict
+`docs/reference/executor.md` carries the executor's side of it, and the offline proof's strict
 provider double runs it against nothing but the authority's public keys. A provider at the
 profile's VP-3 also answers with its own signed receipt of the effect, which the executor forwards
 and the authority records: the first row of the table then holds in both directions, the provider

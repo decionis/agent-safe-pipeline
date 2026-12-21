@@ -90,6 +90,37 @@ const RED = `${ESC}[31m`;
 const GREEN = `${ESC}[32m`;
 const YELLOW = `${ESC}[33m`;
 
+/** How wide a summary line may run before its value wraps under itself. */
+export const SUMMARY_WIDTH = 96;
+
+/** The width a terminal shows, without the colour codes. */
+function visibleLength(text: string): number {
+  return text.replace(new RegExp(`${ESC}\\[[0-9;]*m`, "g"), "").length;
+}
+
+/**
+ * One summary line, its label in a column of `labelWidth`, the value wrapped
+ * at word boundaries under itself, so no line runs past `SUMMARY_WIDTH` and a
+ * README can quote the run as it prints.
+ */
+export function summaryRow(label: string, value: string, labelWidth = 11): string {
+  const indent = " ".repeat(labelWidth + 1);
+  const room = SUMMARY_WIDTH - indent.length;
+  const lines: string[] = [];
+  let current = "";
+  for (const word of value.split(" ")) {
+    const candidate = current === "" ? word : `${current} ${word}`;
+    if (current !== "" && visibleLength(candidate) > room) {
+      lines.push(current);
+      current = word;
+    } else {
+      current = candidate;
+    }
+  }
+  lines.push(current);
+  return `${label.padEnd(labelWidth)} ${lines.join(`\n${indent}`)}`;
+}
+
 function status(outcome: PassOutcome): string {
   return outcome.status === null ? "no answer" : String(outcome.status);
 }
@@ -145,7 +176,7 @@ export function renderTestReport(
   const command = options.command ?? INSTALLED_COMMAND;
   const bold = (text: string): string => (options.color ? `${BOLD}${text}${RESET}` : text);
   const dim = (text: string): string => (options.color ? `${DIM}${text}${RESET}` : text);
-  const row = (label: string, value: string): string => `${label.padEnd(11)} ${value}`;
+  const row = (label: string, value: string): string => summaryRow(label, value);
   // The columns are as wide as their widest cell, so nothing runs into its neighbour.
   const cells = report.cases.map((result) => [
     result.title,
@@ -301,7 +332,7 @@ export function renderHostedTestReport(
   const bold = (text: string): string => (options.color ? `${BOLD}${text}${RESET}` : text);
   const dim = (text: string): string => (options.color ? `${DIM}${text}${RESET}` : text);
   const command = options.command ?? INSTALLED_COMMAND;
-  const row = (label: string, value: string): string => `${label.padEnd(11)} ${value}`;
+  const row = (label: string, value: string): string => summaryRow(label, value);
   const cells = report.cases.map((result) => [
     result.title,
     directColumn(result as unknown as BoundaryCaseResult),

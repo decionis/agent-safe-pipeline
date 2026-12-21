@@ -40,10 +40,15 @@ describe("the MCP Registry entry", () => {
     const required = named
       .filter((argument) => argument.isRequired)
       .map((argument) => argument.name);
-    assert.deepEqual(required, ["--mode", "--profile"]);
+    // A registry form cannot express a child process after `--`, so the entry
+    // fronts a server by its URL, and `--upstream` is required.
+    assert.deepEqual(required, ["--mode", "--profile", "--upstream"]);
     const mode = named.find((argument) => argument.name === "--mode");
     assert.deepEqual(mode.choices, ["SHADOW", "ENFORCEMENT"]);
-    assert.equal(mode.default, "SHADOW");
+    // The command refuses a missing mode (MCP_MODE_REQUIRED), so the entry declares no default.
+    assert.equal(mode.default, undefined);
+    assert.match(command, /there is no default/);
+    assert.ok(named.some((argument) => argument.name === "--upstream-credential"));
     const key = npm.environmentVariables.find((variable) => variable.name === "DECIONIS_API_KEY");
     assert.equal(key.isSecret, true);
     assert.notEqual(key.isRequired, true, "without a key, the demo authority decides");

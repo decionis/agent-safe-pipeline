@@ -501,7 +501,7 @@ timeout bounds an individual call, not the complete action; human approval adds 
 Readiness alone does not prove the authority is available, the policy is right or bypass is denied.
 
 For the joint Koard card flow, use `agentsafe serve` and the
-[card executor contracts](../../packages/agentsafe/README.md#the-cards-family), with separate proposer and
+[card executor contracts](../reference/executor.md#the-cards-family), with separate proposer and
 issuer/operator principals. Koard verification happens before card submission; the issuer hook
 matches and claims a held grant, then the issuer makes and reports the final card decision.
 Redirecting arbitrary card traffic through the generic proxy does not install that processor

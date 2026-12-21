@@ -2,7 +2,7 @@
 
 How a bank puts AgentSafe between an agent's card purchase and the issuer's authorization, and how
 the cardholder's tap through a presence provider such as Koard resumes a held purchase. The
-executor's own reference is the [package README](../../packages/agentsafe/README.md); this page
+executor's own reference is the [executor reference](../reference/executor.md); this page
 walks the flow in the order the parties meet it and names what each one owns.
 
 ## The split

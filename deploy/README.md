@@ -195,7 +195,7 @@ refuses to start unless the host holds the posture the manifest declares: a non-
 read-only root filesystem, no service-account token, no proxy or trust-anchor or inspector
 injection, secret files it alone can read, and no ability to read or write outside the application,
 the mounts and the journal directory, or to spawn a process. Remove one of those from the manifest and the pod does not start; the
-refusal names the check. The [package README](../packages/agentsafe/README.md) lists every check.
+refusal names the check. The [executor reference](../docs/reference/executor.md#host-posture) lists every check.
 
 What the process adds to that on its own: it writes every attempt to its journal before the
 provider is touched and reconciles what it finds there at start, read-only; it stops taking work

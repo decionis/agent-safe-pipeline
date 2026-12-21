@@ -2,7 +2,7 @@
 
 Every variable the gateway and its commands read. A variable wins over the file and loses to a
 flag; one that cannot be parsed is a refusal that names it. The trusted executor (`agentsafe
-serve`) reads its own, larger set, listed in the [package README](../../packages/agentsafe/README.md#configuration).
+serve`) reads its own, larger set, listed in the [executor reference](./executor.md#configuration).
 
 ## Gateway
 

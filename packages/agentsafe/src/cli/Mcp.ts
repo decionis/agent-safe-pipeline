@@ -36,16 +36,20 @@ import { HashChain } from "../audit/HashChain.js";
 import { EVIDENCE_STREAM, HashChainedAuditSink } from "../audit/HashChainedAuditSink.js";
 import { EgressPolicy } from "../egress/EgressPolicy.js";
 import { GuardedFetch } from "../egress/GuardedFetch.js";
+import type { EscalationConfig } from "../config/ExecutorConfig.js";
 import { startDemoAuthority, type DemoAuthorityHandle } from "../gateway/DemoAuthority.js";
+import { GATEWAY_STREAM } from "../gateway/Gateway.js";
 import {
   DEFAULT_AUTHORITY_ENDPOINT,
   GatewayConfigError,
   LOCAL_TENANT_ID,
   checkedUpstreamUrl,
   credentialHeaderAllowed,
+  parseBoolean,
 } from "../gateway/GatewayConfig.js";
 import { Upstream } from "../gateway/Upstream.js";
 import { SecurityEvents } from "../incident/SecurityEvents.js";
+import { EscalationResolver } from "../service/EscalationResolver.js";
 import { packageVersion } from "../Version.js";
 import {
   ArgumentError,
@@ -56,6 +60,14 @@ import {
 } from "./Arguments.js";
 import type { CliProcess } from "./CliProcess.js";
 import { readCredentials } from "./Credentials.js";
+import { invocationCommand } from "./Invocation.js";
+import {
+  DEMO_PROFILE,
+  DEMO_READS,
+  DemoBillingServer,
+  demoExclusiveOption,
+  runDemoSession,
+} from "./McpDemo.js";
 
 export const MCP_ARGUMENTS = {
   valued: [
@@ -68,8 +80,23 @@ export const MCP_ARGUMENTS = {
     "upstream",
     "upstream-credential",
   ],
-  flags: ["discover"],
+  flags: ["discover", "demo", "presence-managed"],
 } as const;
+
+/** The variable that turns managed escalation on, as it does for the gateway. */
+export const PRESENCE_MANAGED_VARIABLE = "AGENTSAFE_PRESENCE_MANAGED";
+
+/**
+ * Managed escalation as a hosted gateway runs it with `presence: { managed:
+ * true }` and nothing else: Decionis orchestrates the approval with the
+ * approvers the policy names, and this process holds no Presence credential.
+ */
+export const MANAGED_ESCALATION: EscalationConfig = {
+  mode: "MANAGED",
+  approverId: null,
+  approverRole: null,
+  requirements: { methods: ["WEBAUTHN"], level: "STANDARD" },
+};
 
 /** The actor an intent names when `--actor` and `AGENTSAFE_MCP_ACTOR` say nothing. */
 export const DEFAULT_MCP_ACTOR = "mcp-agent";
@@ -99,6 +126,8 @@ export interface McpDependencies {
   readonly authorityFetch?: typeof fetch;
   /** The transport under the guarded egress to a `--upstream` server; `node:http(s)` when absent. */
   readonly upstreamFetch?: typeof fetch;
+  /** The built-in server `--demo` fronts; a new one when absent. */
+  readonly demoServer?: () => DemoBillingServer;
 }
 
 /** `--upstream-credential <header>=<file>`, checked: the header and the file its value is read from. */
@@ -135,6 +164,7 @@ async function resolveAuthority(
   io: CliProcess,
   parsed: ParsedArguments,
   mode: McpProxyMode,
+  presenceManaged: boolean,
   dependencies: McpDependencies,
 ): Promise<ResolvedAuthority> {
   const credentials = readCredentials(io);
@@ -153,15 +183,13 @@ async function resolveAuthority(
         detail: "the local demo authority is refused in production; set DECIONIS_API_KEY",
       });
     }
-    const demo = await (dependencies.demoAuthority ?? startDemoAuthority)();
-    return {
-      kind: "LOCAL",
-      baseUrl: demo.baseUrl,
-      apiKey: demo.apiKey,
-      tenantId: LOCAL_TENANT_ID,
-      allowInsecureLoopback: true,
-      demo,
-    };
+    if (presenceManaged) {
+      throw new McpStartRefusal("MCP_PRESENCE_INVALID", {
+        setting: "--presence-managed",
+        detail: "the demo authority holds; it orchestrates nothing; set DECIONIS_API_KEY",
+      });
+    }
+    return await localAuthority(dependencies);
   }
   const fromLogin = keyFromEnvironment === undefined && keyFromFile === undefined;
   if (fromLogin && credentials?.provisional === true && mode === "ENFORCEMENT") {
@@ -187,6 +215,19 @@ async function resolveAuthority(
     tenantId,
     allowInsecureLoopback,
     demo: null,
+  };
+}
+
+/** The demo authority on loopback, with its synthetic policy. */
+async function localAuthority(dependencies: McpDependencies): Promise<ResolvedAuthority> {
+  const demo = await (dependencies.demoAuthority ?? startDemoAuthority)();
+  return {
+    kind: "LOCAL",
+    baseUrl: demo.baseUrl,
+    apiKey: demo.apiKey,
+    tenantId: LOCAL_TENANT_ID,
+    allowInsecureLoopback: true,
+    demo,
   };
 }
 
@@ -301,6 +342,11 @@ function upstreamCredential(
  * MCP server: started as a child process, or reached over streamable HTTP
  * with `--upstream` (ADR 0013). stdout is the MCP transport, so every line
  * for the operator goes to stderr.
+ *
+ * `--demo` puts the built-in synthetic server and its profile in place of
+ * both, and the local demo authority in place of any key or login; run in a
+ * terminal, it plays an agent against itself and prints a summary
+ * (`McpDemo.ts`).
  */
 export async function runMcp(
   io: CliProcess,
@@ -321,9 +367,27 @@ export async function runMcp(
     }
     throw error;
   }
+  const demoRun = parsed.options.get("demo") === true;
+  if (demoRun) {
+    const option = demoExclusiveOption(parsed);
+    if (option !== null) {
+      refuse("MCP_DEMO_EXCLUSIVE", {
+        option,
+        detail:
+          "--demo brings its own server, profile and authority; it takes --mode and --actor only",
+      });
+      return;
+    }
+    if (io.env["NODE_ENV"] === "production") {
+      refuse("MCP_AUTHORITY_REQUIRED", {
+        detail: "--demo runs the local demo authority, which is refused in production",
+      });
+      return;
+    }
+  }
   const [command, ...commandArgs] = parsed.positionals;
   const upstreamRaw = optionValue(parsed, "upstream");
-  if (command === undefined && upstreamRaw === undefined) {
+  if (!demoRun && command === undefined && upstreamRaw === undefined) {
     refuse("MCP_UPSTREAM_REQUIRED", {
       detail:
         "name the server after --: agentsafe mcp ... -- node server.js, or with --upstream <url>",
@@ -360,18 +424,61 @@ export async function runMcp(
     return;
   }
   const discover = parsed.options.get("discover") === true;
-  const modeValue = optionValue(parsed, "mode")?.toUpperCase();
+  // Nothing real is behind the demo, and its refusals are the point: it enforces unless told not to.
+  const modeValue = (
+    optionValue(parsed, "mode") ?? (demoRun ? "ENFORCEMENT" : undefined)
+  )?.toUpperCase();
   if (!discover && modeValue !== "SHADOW" && modeValue !== "ENFORCEMENT") {
     refuse("MCP_MODE_REQUIRED", {
-      detail: "--mode SHADOW or --mode ENFORCEMENT; there is no default",
+      detail: demoRun
+        ? "--mode SHADOW or --mode ENFORCEMENT; with --demo, ENFORCEMENT when none is given"
+        : "--mode SHADOW or --mode ENFORCEMENT; there is no default",
     });
     return;
   }
   const mode: McpProxyMode = modeValue === "ENFORCEMENT" ? "ENFORCEMENT" : "SHADOW";
-  const reads = new Set(optionValues(parsed, "read"));
+  // Managed escalation, read as the gateway reads it. The demo ignores the
+  // variable, as it ignores any key: its authority orchestrates nothing.
+  let presenceManaged = false;
+  if (!demoRun && !discover) {
+    try {
+      presenceManaged =
+        parsed.options.get("presence-managed") === true ||
+        parseBoolean(io.env[PRESENCE_MANAGED_VARIABLE], PRESENCE_MANAGED_VARIABLE) === true;
+    } catch {
+      // A value other than true or false, refused as the gateway refuses it.
+      refuse("MCP_PRESENCE_INVALID", {
+        setting: PRESENCE_MANAGED_VARIABLE,
+        detail: "true or false",
+      });
+      return;
+    }
+    if (presenceManaged && mode === "SHADOW") {
+      refuse("MCP_PRESENCE_INVALID", {
+        setting: "--presence-managed",
+        detail: "shadow never escalates",
+      });
+      return;
+    }
+  }
+  if (demoRun && io.isTTY) {
+    // A person at a terminal: the same command, serving an agent in this process.
+    await runDemoSession(io, {
+      mode,
+      runtime: packageVersion(),
+      command: invocationCommand(io.env),
+      server: dependencies.demoServer?.() ?? new DemoBillingServer(),
+      serve: async (served, agent, server) =>
+        await runMcp(served, argv, { ...dependencies, agent, demoServer: () => server }),
+    });
+    return;
+  }
+  const reads = new Set(demoRun ? DEMO_READS : optionValues(parsed, "read"));
   let profile: McpToolProfile | null = null;
   const profileFile = optionValue(parsed, "profile");
-  if (!discover) {
+  if (demoRun) {
+    profile = McpToolProfile.parse(DEMO_PROFILE);
+  } else if (!discover) {
     if (profileFile === undefined) {
       refuse("MCP_PROFILE_REQUIRED", { detail: "--profile <agent-safe.profile.mcp/1 file>" });
       return;
@@ -416,7 +523,10 @@ export async function runMcp(
   let child: ChildProcess | null = null;
   let upstream: McpClient;
   let upstreamEgress: GuardedFetch | null = null;
-  if (upstreamUrl !== null) {
+  if (demoRun) {
+    // The built-in synthetic server, in this process.
+    upstream = (dependencies.demoServer?.() ?? new DemoBillingServer()).client;
+  } else if (upstreamUrl !== null) {
     // A streamable-HTTP server, through the guarded egress sealed to its one origin.
     upstreamEgress = new GuardedFetch({
       policy: new EgressPolicy([
@@ -501,10 +611,11 @@ export async function runMcp(
     pipeLines(child.stdout, peer);
   }
 
-  let serverName = command ?? new URL(upstreamUrl as string).host;
+  // The name the server gives itself, else how it was reached; the demo's always names itself.
+  let serverName: string;
   try {
     const opened = await initializeUpstream(upstream, packageVersion());
-    if (opened.serverName !== null) serverName = opened.serverName;
+    serverName = opened.serverName ?? command ?? new URL(upstreamUrl as string).host;
   } catch (error) {
     if (error instanceof McpUpstreamRefused && error.message === "MCP_UPSTREAM_PROTOCOL") {
       io.stderr(
@@ -537,7 +648,10 @@ export async function runMcp(
 
   let authority: ResolvedAuthority;
   try {
-    authority = await resolveAuthority(io, parsed, mode, dependencies);
+    // The demo asks the demo authority whatever key or login this machine holds.
+    authority = demoRun
+      ? await localAuthority(dependencies)
+      : await resolveAuthority(io, parsed, mode, presenceManaged, dependencies);
   } catch (error) {
     if (error instanceof McpStartRefusal) {
       io.stderr(`${JSON.stringify({ event: error.event, ...error.detail })}\n`);
@@ -580,6 +694,9 @@ export async function runMcp(
     optionValue(parsed, "actor") ?? io.env["AGENTSAFE_MCP_ACTOR"] ?? DEFAULT_MCP_ACTOR;
   const subject = optionValue(parsed, "subject");
   const governedProfile = profile as McpToolProfile;
+  // What the audit contract has no event for (a hold, a refused resume), on
+  // the chain a gateway keeps for the same lines.
+  const events = new HashChain(GATEWAY_STREAM);
   const guard = new McpGuard({
     tools: governedProfile.tools().map((tool) => ({
       tool,
@@ -591,6 +708,12 @@ export async function runMcp(
     tenantId: authority.tenantId,
     actor: { id: actorId, type: "AI_AGENT", runtime: "mcp" },
     audit,
+    // With managed escalation, a held call is resumed when the agent makes it again.
+    ...(presenceManaged
+      ? { escalation: new EscalationResolver(MANAGED_ESCALATION, gate, audit, {}, null, gate) }
+      : {}),
+    link: (fields) =>
+      events.link({ at: new Date().toISOString(), ...fields }, (line) => io.stderr(`${line}\n`)),
   });
   const proxy = new McpProxy({
     mode,
@@ -623,9 +746,14 @@ export async function runMcp(
       mode,
       authority: authority.kind === "LOCAL" ? "local/demo" : "decionis",
       upstream: serverName,
-      upstreamTransport: upstreamUrl === null ? "stdio" : "streamable-http",
+      upstreamTransport: demoRun
+        ? "in-process"
+        : upstreamUrl === null
+          ? "stdio"
+          : "streamable-http",
       governed: governedProfile.tools(),
       reads: [...reads],
+      escalation: presenceManaged ? "MANAGED" : "NONE",
     })}\n`,
   );
   pipeLines(agent.input, front);

@@ -10,6 +10,8 @@ import {
   runTest,
   type HostedTestReport,
   type TestReport,
+  SUMMARY_WIDTH,
+  summaryRow,
 } from "../../src/cli/TestCommand.js";
 import type {
   BoundaryCaseResult,
@@ -147,7 +149,7 @@ describe("agentsafe test", () => {
       "with failurePolicy failOpen (explicit): reached 201, marked FORWARDED (fail-open, ungoverned)",
     );
     expect(text).toContain(
-      "3 of 3 adversarial actions reached the target directly, 3 of 3 in shadow, 0 of 3 under enforcement",
+      "Exposure    3 of 3 adversarial actions reached the target directly, 3 of 3 in shadow, 0 of 3\n            under enforcement",
     );
     expect(text).toContain("routine actions went through under enforcement, once each");
     expect(text).toContain("12 chained lines, verified");
@@ -211,7 +213,7 @@ describe("agentsafe test", () => {
     });
     const text = human.out.join("");
     expect(text).toContain(
-      "Target      ledger ledger.example:443: REACHABLE without the gateway; an agent here can go around it",
+      "Target      ledger ledger.example:443: REACHABLE without the gateway; an agent here can go\n            around it",
     );
     expect(text).toContain("Verdict     BOUNDARY HOLDS, BUT A TARGET ANSWERS DIRECTLY");
     expect(text).toContain("Put the gateway where the agent must pass through it");
@@ -451,7 +453,7 @@ describe("agentsafe test --hosted", () => {
     expect(text).toContain("AgentSafe 1.2.3 boundary test, Decionis deciding");
     expect(text).toContain("nothing real is called");
     expect(text).toContain(
-      "Authority   Decionis, workspace 00000000-0000-4000-8000-000000000009, shadow (provisional: no account; it decides in shadow only); at https://api.decionis.example\n",
+      "Authority   Decionis, workspace 00000000-0000-4000-8000-000000000009, shadow (provisional: no\n            account; it decides in shadow only); at https://api.decionis.example\n",
     );
     expect(text).toContain("reached 200 (not consequential)");
     expect(text).toContain("reached 201, would ALLOW, dossier");
@@ -466,7 +468,7 @@ describe("agentsafe test --hosted", () => {
       "Dossiers    3 signed records under this workspace, the first dss_routine",
     );
     expect(text).toContain(
-      "Signed      ed25519 by key synthetic-key-1 at 2026-01-01T00:00:01.000Z, 3 signed artifact(s); issuer provisional_anonymous (a workspace without an account; claim it to keep it)",
+      "Signed      ed25519 by key synthetic-key-1 at 2026-01-01T00:00:01.000Z, 3 signed artifact(s);\n            issuer provisional_anonymous (a workspace without an account; claim it to keep it)",
     );
     expect(text).toContain("Verdict     DECIONIS DECIDED\n");
     expect(text).toContain(
@@ -515,7 +517,7 @@ describe("agentsafe test --hosted", () => {
     await runTest(human, ["--hosted"], { runHosted: () => Promise.resolve(unreachable) });
     const text = human.out.join("");
     expect(text).toContain(
-      "Authority   Decionis, workspace 00000000-0000-4000-8000-000000000009, shadow; at https://api.decionis.example\n",
+      "Authority   Decionis, workspace 00000000-0000-4000-8000-000000000009, shadow; at\n            https://api.decionis.example\n",
     );
     expect(text).toContain("no verdict (Decionis could not be asked, or not in time)");
     expect(text).toContain("Dossiers    none were left");
@@ -574,5 +576,46 @@ describe("agentsafe test --hosted", () => {
     expect(targets.exits).toEqual([2]);
     expect(targets.err.join("")).toContain("--hosted takes no targets");
     expect(ran).toBe(0);
+  });
+});
+
+describe("summaryRow", () => {
+  it("keeps a short value on the label's line", () => {
+    expect(summaryRow("Verdict", "BOUNDARY HOLDS")).toBe("Verdict     BOUNDARY HOLDS");
+  });
+
+  it("wraps a long value at a word, under itself, within SUMMARY_WIDTH", () => {
+    const value = Array.from({ length: 30 }, (_, index) => `word${String(index)}`).join(" ");
+    const lines = summaryRow("Caller", value).split("\n");
+    expect(lines.length).toBeGreaterThan(1);
+    expect(lines[0]?.startsWith("Caller      word0 ")).toBe(true);
+    for (const line of lines) expect(line.length).toBeLessThanOrEqual(SUMMARY_WIDTH);
+    for (const line of lines.slice(1)) expect(line.startsWith(" ".repeat(12) + "word")).toBe(true);
+    expect(lines.join(" ").replace(/\s+/g, " ")).toBe(`Caller ${value}`);
+  });
+
+  it("fills each line to the width before it wraps", () => {
+    // 84 characters fit beside the label; the 85th wraps.
+    expect(summaryRow("X", "a".repeat(84))).toBe(`X           ${"a".repeat(84)}`);
+    expect(summaryRow("X", `${"a".repeat(82)} bb`)).toBe(
+      `X           ${"a".repeat(82)}\n            bb`,
+    );
+    expect(summaryRow("X", `${"a".repeat(81)} bb`)).toBe(`X           ${"a".repeat(81)} bb`);
+  });
+
+  it("does not count colour codes toward the width", () => {
+    const escape = String.fromCharCode(27);
+    const painted = `${escape}[1m${escape}[32m${"a".repeat(80)} bb${escape}[0m`;
+    expect(summaryRow("X", painted).includes("\n")).toBe(false);
+  });
+
+  it("starts a value whose first word is wider than the line on the label's line", () => {
+    expect(summaryRow("X", "b".repeat(90))).toBe(`X           ${"b".repeat(90)}`);
+  });
+
+  it("keeps a word longer than the width whole, on its own line", () => {
+    expect(summaryRow("X", `a ${"b".repeat(90)}`)).toBe(
+      `X           a\n            ${"b".repeat(90)}`,
+    );
   });
 });

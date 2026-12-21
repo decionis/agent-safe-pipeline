@@ -20,7 +20,7 @@ Two files are the whole of an adopter's process:
 - [`src/Handlers.ts`](./src/Handlers.ts) is the seam. It exports the handler registration the
   executor seals at startup; the reference registration from the package forwards the verified
   parameters to one configured downstream endpoint, and you replace it with the handlers for your
-  own provider, keeping the shape the [package README](../../packages/agentsafe/README.md)
+  own provider, keeping the shape the [executor reference](../../docs/reference/executor.md)
   describes: a strict parameter schema, the side effect inside `dispatch.run`, and a read-only
   `reconcile`.
 - [`src/Serve.ts`](./src/Serve.ts) is the process: `serve(handlers)`, with the configuration read

@@ -1,7 +1,8 @@
 /** The commands, one line each; the reference page carries the rest. */
 export function usage(version: string): string {
   return [
-    `agentsafe ${version}: put an authority boundary in front of any agent or API.`,
+    `agentsafe ${version}`,
+    "Your agents act only within the authority you delegate, and every decision leaves a record an auditor can check.",
     "",
     "Usage: agentsafe <command> [options]",
     "",
@@ -14,7 +15,10 @@ export function usage(version: string): string {
     "  mcp                  Govern an MCP server's tools: an MCP server on stdio in front of it",
     "                       (--mode SHADOW|ENFORCEMENT --profile FILE [--read TOOL]... -- <server command>,",
     "                       or --upstream URL [--upstream-credential HEADER=FILE] for streamable HTTP;",
-    "                       --discover prints a profile skeleton of the server's tools)",
+    "                       --presence-managed holds a call a person must approve, and runs it once approved",
+    "                       when the agent makes the same call again;",
+    "                       --discover prints a profile skeleton of the server's tools;",
+    "                       --demo fronts a built-in synthetic server: nothing to install or configure)",
     "  connector            Connect one fixed TCP resource outbound (--gateway URL, --route ID, --target IP:port, --credential-file FILE)",
     "  tunnel               Open a TCP resource on 127.0.0.1 (--gateway URL, --route ID, --target IP:port, --credential-file FILE, --port N)",
     "  tcp-broker           Run the internal hosted TCP rendezvous broker (operator only)",

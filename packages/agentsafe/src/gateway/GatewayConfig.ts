@@ -887,7 +887,8 @@ export function parseListen(value: string, setting: string): { host: string; por
   return { host: host === "" ? "0.0.0.0" : host, port };
 }
 
-function parseBoolean(value: string | undefined, setting: string): boolean | undefined {
+/** A boolean setting as every variable is read: true, 1 or yes; false, 0 or no; anything else refused. */
+export function parseBoolean(value: string | undefined, setting: string): boolean | undefined {
   if (value === undefined) return undefined;
   const lower = value.trim().toLowerCase();
   if (lower === "true" || lower === "1" || lower === "yes") return true;

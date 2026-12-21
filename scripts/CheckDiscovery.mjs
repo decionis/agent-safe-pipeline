@@ -149,6 +149,30 @@ for (const directory of exampleDirectories) {
   }
 }
 
+// The npm-facing READMEs render on npmjs.com, which stores at most 65,536
+// characters of a README and silently cuts the rest, mid-word. Keep each one
+// well under that, and free of repository-relative links, which resolve
+// nowhere off the repository.
+{
+  const NPM_README_LIMIT = 60_000;
+  const problems = [];
+  for (const file of ["packages/pipeline/README.md", "packages/agentsafe/README.md"]) {
+    const text = await read(file);
+    const bytes = Buffer.byteLength(text, "utf8");
+    if (bytes > NPM_README_LIMIT) {
+      problems.push(
+        `${file} is ${bytes} bytes; npm cuts a README at 65,536 characters (keep it under ${NPM_README_LIMIT})`,
+      );
+    }
+    for (const match of text.matchAll(/\]\((\.\.?\/[^)]*)\)/g)) {
+      problems.push(
+        `${file} links ${match[1]}, which does not resolve on npm; use an absolute URL`,
+      );
+    }
+  }
+  if (problems.length > 0) throw new Error(`npm README check failed:\n- ${problems.join("\n- ")}`);
+}
+
 if (process.argv.includes("--check-links")) {
   const trimTrailingPunctuation = (value) => {
     let end = value.length;

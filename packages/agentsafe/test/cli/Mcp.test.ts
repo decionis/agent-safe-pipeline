@@ -1,11 +1,18 @@
 import { EventEmitter } from "node:events";
 import { PassThrough, Writable } from "node:stream";
 import type { ChildProcess } from "node:child_process";
-import { describe, expect, it, vi } from "vitest";
+import { afterAll, describe, expect, it, vi } from "vitest";
+import {
+  LOCAL_AUTHORITY_API_KEY,
+  LocalAuthority,
+  LocalPresence,
+} from "@decionis/agent-safe-pipeline/testing";
 import { parseMessage, resultLine } from "../../src/adapters/mcp/McpJsonRpc.js";
 import { usage } from "../../src/cli/Help.js";
 import { profileSkeleton, runMcp, type McpDependencies } from "../../src/cli/Mcp.js";
 import { writeCredentials } from "../../src/cli/Credentials.js";
+import { demoPolicy } from "../../src/gateway/DemoAuthority.js";
+import { verifyAuditChain } from "../../src/verify/VerifyAuditChain.js";
 import { fakeProcess, LOOPBACK_ORIGIN } from "../support/GatewayHarness.js";
 import {
   HTTP_TOOLS,
@@ -199,6 +206,7 @@ describe("agentsafe mcp: governing a server", () => {
       upstreamTransport: "stdio",
       governed: ["refund_payment"],
       reads: ["get_payment"],
+      escalation: "NONE",
     });
     client.send({ id: 1, method: "initialize", params: { protocolVersion: "2024-11-05" } });
     client.send({ id: 2, method: "tools/list" });
@@ -403,6 +411,159 @@ describe("agentsafe mcp: the authority", () => {
     await until(() => io.exits.length > 0);
     expect(io.err.join("")).toContain("MCP_AUTHORITY_SHADOW_ONLY");
   });
+});
+
+describe("agentsafe mcp --presence-managed: a held call resumed when the agent makes it again", () => {
+  const TENANT = "00000000-0000-4000-8000-000000000004";
+  const presence = new LocalPresence({
+    pendingLookups: 1,
+    roles: { "synthetic-policy-approver": "FINANCE_LEAD" },
+  });
+  const authority = new LocalAuthority({
+    presence,
+    policy: demoPolicy,
+    managedApproverId: "synthetic-policy-approver",
+  });
+  afterAll(async () => {
+    await authority.stop();
+    await presence.stop();
+  });
+
+  it.each([
+    [
+      ["--mode", "SHADOW", "--presence-managed"],
+      {},
+      "--presence-managed",
+      "shadow never escalates",
+    ],
+    [
+      ["--mode", "SHADOW"],
+      { AGENTSAFE_PRESENCE_MANAGED: "true" },
+      "--presence-managed",
+      "shadow never escalates",
+    ],
+    [
+      ["--mode", "ENFORCEMENT"],
+      { AGENTSAFE_PRESENCE_MANAGED: "maybe" },
+      "AGENTSAFE_PRESENCE_MANAGED",
+      "true or false",
+    ],
+  ])("refuses %j with %j before any server starts", async (argv, env, setting, detail) => {
+    const { io, run } = refusal(
+      [...argv, "--profile", "p.json", "--", "node", "s.js"],
+      { "/work/p.json": PROFILE },
+      env,
+    );
+    await run;
+    expect(io.exits).toEqual([2]);
+    expect(JSON.parse(io.err.join(""))).toEqual({ event: "MCP_PRESENCE_INVALID", setting, detail });
+  });
+
+  it("refuses managed escalation under the demo authority, which holds and orchestrates nothing", async () => {
+    const server = fakeServer();
+    const io = fakeProcess({ files: { "/work/p.json": PROFILE } });
+    await runMcp(
+      io,
+      ["--mode", "ENFORCEMENT", "--presence-managed", "--profile", "p.json", "--", "node", "b.js"],
+      { spawn: server.spawn, agent: agent().streams },
+    );
+    await until(() => io.exits.length > 0);
+    expect(io.exits).toEqual([2]);
+    expect(JSON.parse(io.err.join(""))).toEqual({
+      event: "MCP_PRESENCE_INVALID",
+      setting: "--presence-managed",
+      detail: "the demo authority holds; it orchestrates nothing; set DECIONIS_API_KEY",
+    });
+  });
+
+  it("discovers a server whatever the variable says, since nothing is decided", async () => {
+    const server = fakeServer();
+    const io = fakeProcess({ env: { AGENTSAFE_PRESENCE_MANAGED: "true" } });
+    await runMcp(io, ["--discover", "--", "node", "billing.js"], { spawn: server.spawn });
+    await until(() => io.exits.length > 0);
+    expect(io.exits).toEqual([0]);
+  });
+
+  it("holds an escalated call, and runs it once, as held, when the same call is made after approval", async () => {
+    await presence.start();
+    await authority.start();
+    const server = fakeServer();
+    const client = agent();
+    const io = fakeProcess({
+      files: { "/work/p.json": PROFILE },
+      env: {
+        DECIONIS_API_KEY: LOCAL_AUTHORITY_API_KEY,
+        DECIONIS_API_URL: authority.baseUrl,
+        DECIONIS_ALLOW_INSECURE_LOOPBACK: "true",
+        DECIONIS_TENANT_ID: TENANT,
+        AGENTSAFE_PRESENCE_MANAGED: "true",
+      },
+    });
+    await runMcp(io, ["--mode", "ENFORCEMENT", "--profile", "p.json", "--", "node", "b.js"], {
+      spawn: server.spawn,
+      agent: client.streams,
+    });
+    const lines = () => io.err.map((line) => JSON.parse(line) as Record<string, unknown>);
+    expect(lines().find((line) => line["event"] === "MCP_STARTED")).toMatchObject({
+      authority: "decionis",
+      escalation: "MANAGED",
+    });
+    const call = { name: "refund_payment", arguments: { paymentId: "p-9", amountMinor: 50_000 } };
+    let id = 0;
+    const ask = async (): Promise<Record<string, unknown>> => {
+      id += 1;
+      const sent = id;
+      client.send({ id: sent, method: "tools/call", params: call });
+      await until(() => client.lines.some((line) => line.includes(`"id":${String(sent)},`)));
+      const line = client.lines.find((entry) => entry.includes(`"id":${String(sent)},`)) ?? "{}";
+      return (JSON.parse(line) as { result: Record<string, unknown> }).result;
+    };
+    const held = await ask();
+    expect(held).toMatchObject({
+      isError: true,
+      structuredContent: {
+        verdict: "ESCALATE",
+        retry: "after-approval",
+        hold: { resumable: true, approvalUrl: null },
+      },
+    });
+    // The authority was asked to orchestrate, leaving who approves to the policy.
+    const asked = authority.requests.find(
+      (entry) => (entry.body as { escalation?: unknown } | null)?.escalation !== undefined,
+    );
+    expect((asked?.body as { escalation: unknown }).escalation).toEqual({
+      mode: "MANAGED",
+      verification_requirements: { methods: ["WEBAUTHN"], level: "STANDARD" },
+    });
+    let answer = held;
+    for (let attempt = 0; attempt < 8 && answer["isError"] === true; attempt += 1) {
+      await new Promise((resolve) => setTimeout(resolve, 30));
+      answer = await ask();
+      if (answer["isError"] === true) {
+        expect(answer).toMatchObject({
+          structuredContent: { verdict: "ESCALATE", retry: "after-approval" },
+        });
+      }
+    }
+    expect(answer).toEqual({ content: [{ type: "text", text: "done" }] });
+    expect(server.calls).toEqual([call]);
+    const calls = lines().filter((line) => line["event"] === "MCP_CALL");
+    // At least one resume found the person still deciding.
+    expect(calls.some((line) => line["resumed"] === true && line["verdict"] === "ESCALATE")).toBe(
+      true,
+    );
+    expect(calls.at(-1)).toMatchObject({ verdict: "ALLOW", executed: true, resumed: true });
+    expect(calls.at(-1)?.["intentHash"]).toBe(calls[0]?.["intentHash"]);
+    expect(lines().find((line) => line["event"] === "ESCALATION_HELD")).toMatchObject({
+      stream: "agent-safe.gateway-events/1",
+      resumable: true,
+      held: true,
+    });
+    expect(verifyAuditChain(io.err.map((line) => line.trimEnd())).ok).toBe(true);
+    client.streams.input.end();
+    await until(() => io.exits.length > 0);
+    expect(io.exits).toEqual([0]);
+  }, 30_000);
 });
 
 describe("profileSkeleton", () => {

@@ -11,6 +11,7 @@ import {
   type GovernedToolRetry,
   type IntentActor,
   type JsonObject,
+  type JsonValue,
   type McpToolProfile,
   type SafeExecutionResult,
   type ShadowObservation,
@@ -19,6 +20,8 @@ import {
 } from "@decionis/agent-safe-pipeline";
 import { dispatchActionHandler } from "../DispatchActionHandler.js";
 import { jcsDigest } from "../JcsDigest.js";
+import { MemoryHoldStore } from "../../gateway/HoldStore.js";
+import type { EscalationResolver, EscalationState } from "../../service/EscalationResolver.js";
 import type { GuardrailCheck } from "../../guardrail/GuardrailCheck.js";
 import { GuardrailText } from "../../guardrail/GuardrailContent.js";
 import {
@@ -26,6 +29,7 @@ import {
   bindMcpInvocation,
   bindingFor,
   profiledBinding,
+  type BoundMcpInvocation,
 } from "./McpIntentBinder.js";
 import type { McpInvocation, McpToolBinding } from "./McpInvocation.js";
 import { McpToolExecutor } from "./McpToolExecutor.js";
@@ -77,6 +81,17 @@ export interface McpGuardOptions {
   readonly boundaryId?: string;
   readonly workloadDigest?: string;
   readonly createIdempotencyKey?: (invocation: McpInvocation) => string;
+  /**
+   * Resolves an `ESCALATE`: with it, `decide` holds an escalated call and
+   * resumes it when the same call is made again. It also makes the first
+   * evaluation, so a managed escalation is asked for there. Without it, an
+   * escalated call cannot be resumed here, and the model is told so.
+   */
+  readonly escalation?: Pick<EscalationResolver, "evaluate" | "handoff" | "resume">;
+  /** Links a hold's steps (`ESCALATION_HELD`, `ESCALATION_REFUSED`) to the operator's chain. */
+  readonly link?: (fields: Readonly<Record<string, JsonValue>>) => void;
+  /** When holds lapse against; `Date.now` when absent. */
+  readonly clock?: () => number;
 }
 
 export type McpRefusal = McpBindingError["code"] | "MCP_ARGUMENTS_MISMATCH" | string;
@@ -125,6 +140,25 @@ export interface McpRefusalOutcome {
   readonly intentHash: string | null;
   readonly dossierId: string | null;
   readonly retry: GovernedToolRetry;
+  /** On an `ESCALATE`: whether the call is held, and what resumes it. */
+  readonly hold?: McpHoldState;
+  /** The call resumed a held one rather than being decided afresh. */
+  readonly resumed?: true;
+}
+
+/**
+ * What a model is told about a held call. Never authority: only a fresh
+ * `ALLOW` with a grant, asked for when the same call is made again, runs it.
+ */
+export interface McpHoldState {
+  /** Whether making the same call again, once a person approves, runs it. */
+  readonly resumable: boolean;
+  /** Why it is held and, when it cannot be resumed, why not. */
+  readonly reasonCodes: readonly string[];
+  /** When the hold lapses; after it, the same call is a new decision. Null when nothing is held. */
+  readonly expiresAt: string | null;
+  /** Where the person approves, when the escalation names a place. */
+  readonly approvalUrl: string | null;
 }
 
 /** What `decide` comes to: the tool's result, once, or a refusal a model can read. */
@@ -135,6 +169,8 @@ export type McpDecision<TResult = unknown> =
       readonly intentHash: string;
       readonly dossierId: string | null;
       readonly result: TResult;
+      /** The call resumed a held one rather than being decided afresh. */
+      readonly resumed?: true;
     }
   | McpRefusalOutcome;
 
@@ -152,6 +188,15 @@ export type McpShadowRun<TResult = unknown> =
       readonly observation: Promise<ShadowObservation>;
     };
 
+/** An invocation bound, or the code that refused it before the authority. */
+type Bound =
+  | { readonly refused: string }
+  | {
+      readonly refused: null;
+      readonly binding: McpToolBinding;
+      readonly bound: BoundMcpInvocation;
+    };
+
 /** An invocation bound and captured, or the code that refused it before the authority. */
 type Prepared =
   | { readonly refused: string }
@@ -166,6 +211,20 @@ type Prepared =
 interface Held {
   readonly tool: McpTool;
   readonly digest: string;
+}
+
+/**
+ * A call held for a person: the intent the authority escalated, what its
+ * dispatch is held to, and the handoff the resolver asks about. Kept until
+ * it lapses, is refused, or one resume takes it.
+ */
+interface McpHold extends Held {
+  readonly captured: CapturedIntent;
+  readonly decision: DecisionGate;
+  readonly handoff: EscalationState;
+  /** The reason the authority gave for holding it. */
+  readonly reason: string;
+  readonly expiresAt: number;
 }
 
 /**
@@ -196,6 +255,8 @@ export class McpGuard {
   private readonly bindings: ReadonlyMap<string, McpToolBinding>;
   private readonly tools: ReadonlyMap<string, McpTool>;
   private readonly held = new Map<string, Held>();
+  /** Calls held for a person, by the call's identity; bounded in count and lifetime. */
+  private readonly holds: MemoryHoldStore<McpHold>;
   private readonly capture: IntentCapture;
   private readonly executor: SafeExecutor;
   private readonly options: McpGuardOptions;
@@ -208,6 +269,7 @@ export class McpGuard {
     }
     this.bindings = new Map(tools.map((tool) => [tool.binding.tool, tool.binding]));
     this.tools = new Map(tools.map((tool) => [tool.binding.tool, tool]));
+    this.holds = new MemoryHoldStore(options.clock ?? Date.now);
     this.capture =
       options.capture ?? new IntentCapture({ ...(options.audit && { audit: options.audit }) });
     // One executor for every governed tool (agent-safe.executors.native/1,
@@ -295,53 +357,253 @@ export class McpGuard {
    * fields `governTool()` returns to a model, so a model that reads one reads
    * the other. An authority that cannot be asked is `AUTHORITY_UNAVAILABLE`,
    * `retry: "later"`, and the tool does not run.
+   *
+   * With an escalation resolver, an `ESCALATE` is held, and the same call
+   * made again (the same tool, the same canonical arguments, the same
+   * session subject, from this guard's actor and tenant) resumes it rather
+   * than being decided afresh: still pending, refused, or, on a fresh
+   * `ALLOW` with a grant, run once with the arguments that were held. A
+   * call with any argument changed is a new intent.
    */
   public async decide<TResult = unknown>(
     invocation: McpInvocation,
     session: McpSession = {},
   ): Promise<McpDecision<TResult>> {
-    const prepared = await this.prepare(invocation, session);
-    if (prepared.refused !== null) {
+    const bound = this.bind(invocation, session);
+    if (bound.refused !== null) {
       return {
         verdict: null,
         executed: false,
-        reason: prepared.refused,
+        reason: bound.refused,
         intentHash: null,
         dossierId: null,
         retry: "never",
       };
     }
+    const key = this.holdKey(invocation.tool, bound.bound.argumentsDigest, session);
+    const open = this.holds.get(key);
+    if (open !== undefined) return await this.resume<TResult>(key, open);
+    const prepared = await this.captureBound(invocation, bound.binding, bound.bound);
     const { captured } = prepared;
     const intentHash = captured.intentHash;
-    this.held.set(captured.intent.intentId, { tool: prepared.tool, digest: prepared.digest });
+    let decision: DecisionGate;
     try {
-      let decision: DecisionGate;
-      try {
-        decision = await this.options.authority.evaluate(captured);
-      } catch {
-        return {
-          verdict: null,
-          executed: false,
-          reason: "AUTHORITY_UNAVAILABLE",
-          intentHash,
-          dossierId: null,
-          retry: "later",
-        };
-      }
-      const execution = await this.executor.run<TResult>(captured, decision);
-      if (execution.outcome === "COMPLETED") {
-        return {
-          executed: true,
-          verdict: "ALLOW",
-          intentHash,
-          dossierId: decision.dossierId,
-          result: execution.result,
-        };
-      }
-      return McpGuard.refusalOf(intentHash, decision, execution);
-    } finally {
-      this.held.delete(captured.intent.intentId);
+      decision = await (this.options.escalation ?? this.options.authority).evaluate(captured);
+    } catch {
+      return {
+        verdict: null,
+        executed: false,
+        reason: "AUTHORITY_UNAVAILABLE",
+        intentHash,
+        dossierId: null,
+        retry: "later",
+      };
     }
+    const execution = await this.dispatch<TResult>(prepared, decision);
+    if (execution.outcome === "COMPLETED") {
+      return {
+        executed: true,
+        verdict: "ALLOW",
+        intentHash,
+        dossierId: decision.dossierId,
+        result: execution.result,
+      };
+    }
+    if (decision.verdict === "ESCALATE" && !decision.failClosed) {
+      return await this.hold(key, prepared, decision, decision.reasonCodes[0] ?? execution.reason);
+    }
+    return McpGuard.refusalOf(intentHash, decision, execution);
+  }
+
+  /** The executor's run of a decided intent, with its dispatch held to the tool and arguments. */
+  private async dispatch<TResult>(
+    held: Held & { readonly captured: CapturedIntent },
+    decision: DecisionGate,
+  ): Promise<SafeExecutionResult<TResult>> {
+    const { intentId } = held.captured.intent;
+    this.held.set(intentId, { tool: held.tool, digest: held.digest });
+    try {
+      return await this.executor.run<TResult>(held.captured, decision);
+    } finally {
+      this.held.delete(intentId);
+    }
+  }
+
+  /**
+   * An escalated call, held for the same call to resume once a person has
+   * approved, when the resolver hands it off and the store has room;
+   * otherwise said plainly to be one no approval can resume here.
+   */
+  private async hold(
+    key: string,
+    prepared: Held & { readonly captured: CapturedIntent },
+    decision: DecisionGate,
+    reason: string,
+  ): Promise<McpRefusalOutcome> {
+    const { captured } = prepared;
+    const escalation = this.options.escalation;
+    const handoff = escalation === undefined ? null : await escalation.handoff(captured, decision);
+    const entry: McpHold | null =
+      handoff === null
+        ? null
+        : {
+            ...prepared,
+            decision,
+            handoff,
+            reason,
+            expiresAt: Math.min(Date.parse(captured.intent.expiresAt), McpGuard.lapses(handoff)),
+          };
+    const unheld =
+      escalation === undefined
+        ? "PRESENCE_NOT_CONFIGURED"
+        : entry === null
+          ? "ESCALATION_HANDOFF_UNAVAILABLE"
+          : this.holds.put(key, entry)
+            ? null
+            : "HOLD_CAPACITY_EXCEEDED";
+    if (escalation !== undefined) {
+      this.link({
+        event: "ESCALATION_HELD",
+        intent_id: captured.intent.intentId,
+        intent_hash: captured.intentHash,
+        decision_id: decision.decisionId,
+        dossier_id: decision.dossierId,
+        resumable: handoff !== null,
+        held: unheld === null,
+      });
+    }
+    const outcome = {
+      verdict: "ESCALATE",
+      executed: false,
+      intentHash: captured.intentHash,
+      dossierId: decision.dossierId,
+    } as const;
+    if (unheld !== null) {
+      return {
+        ...outcome,
+        reason: "ESCALATION_NOT_RESUMABLE",
+        retry: "never",
+        hold: {
+          resumable: false,
+          reasonCodes: [...decision.reasonCodes, unheld],
+          expiresAt: null,
+          approvalUrl: null,
+        },
+      };
+    }
+    return {
+      ...outcome,
+      reason,
+      retry: "after-approval",
+      // Held, so there was an entry to hold.
+      hold: McpGuard.holdState(entry as McpHold, decision.reasonCodes),
+    };
+  }
+
+  /**
+   * The same call, made while its hold is open: the resolver is asked once.
+   * Pending stays held; refused drops the hold; a fresh decision is run by
+   * the one call that takes the hold, with the intent and arguments held.
+   */
+  private async resume<TResult>(key: string, open: McpHold): Promise<McpDecision<TResult>> {
+    // A hold is only ever put with a resolver to resume it.
+    const escalation = this.options.escalation as NonNullable<McpGuardOptions["escalation"]>;
+    const { captured } = open;
+    const intentHash = captured.intentHash;
+    const resolution = await escalation.resume(captured, {
+      ...open.handoff,
+      intent: captured.intent,
+    });
+    if (resolution.kind === "PENDING") {
+      return {
+        verdict: "ESCALATE",
+        executed: false,
+        reason: resolution.reasonCodes[0] ?? open.reason,
+        intentHash,
+        dossierId: open.decision.dossierId,
+        retry: "after-approval",
+        hold: McpGuard.holdState(open, resolution.reasonCodes),
+        resumed: true,
+      };
+    }
+    if (resolution.kind === "REFUSED") {
+      this.holds.delete(key);
+      this.link({
+        event: "ESCALATION_REFUSED",
+        intent_id: captured.intent.intentId,
+        reason_codes: [...resolution.reasonCodes],
+        fail_closed: resolution.failClosed,
+      });
+      return {
+        verdict: resolution.failClosed ? null : "BLOCK",
+        executed: false,
+        reason: resolution.reasonCodes[0] ?? "ESCALATION_REFUSED",
+        intentHash,
+        dossierId: open.decision.dossierId,
+        retry: resolution.failClosed ? "later" : "never",
+        resumed: true,
+      };
+    }
+    const { decision } = resolution;
+    // One resume runs the call: another identical call that reaches this
+    // point finds the hold already taken.
+    if (this.holds.claim(key) === undefined) {
+      return {
+        verdict: "ALLOW",
+        executed: false,
+        reason: "ESCALATION_ALREADY_RESUMED",
+        intentHash,
+        dossierId: decision.dossierId,
+        retry: "reconcile",
+        resumed: true,
+      };
+    }
+    const execution = await this.dispatch<TResult>(open, decision);
+    if (execution.outcome === "COMPLETED") {
+      return {
+        executed: true,
+        verdict: "ALLOW",
+        intentHash,
+        dossierId: decision.dossierId,
+        result: execution.result,
+        resumed: true,
+      };
+    }
+    return { ...McpGuard.refusalOf(intentHash, decision, execution), resumed: true };
+  }
+
+  /**
+   * A call's identity while it is held: the tool, its canonical arguments,
+   * the session subject, and the actor and tenant this guard decides for.
+   * Never the intent's id, nonce or times, which make each capture unique.
+   */
+  private holdKey(tool: string, argumentsDigest: string, session: McpSession): string {
+    return jcsDigest({
+      tool,
+      arguments: argumentsDigest,
+      subject: session.subject ?? null,
+      actor: this.options.actor.id,
+      tenant: this.options.tenantId,
+    });
+  }
+
+  /** When a handoff's escalation lapses; a direct request may name no time. */
+  private static lapses(handoff: EscalationState): number {
+    const at = handoff.mode === "MANAGED" ? handoff.escalation.expiresAt : handoff.expires_at;
+    return at === null ? Number.POSITIVE_INFINITY : Date.parse(at);
+  }
+
+  private static holdState(hold: McpHold, reasonCodes: readonly string[]): McpHoldState {
+    return {
+      resumable: true,
+      reasonCodes: [...reasonCodes],
+      expiresAt: new Date(hold.expiresAt).toISOString(),
+      approvalUrl: hold.handoff.mode === "DIRECT" ? hold.handoff.approval_url : null,
+    };
+  }
+
+  private link(fields: Readonly<Record<string, JsonValue>>): void {
+    this.options.link?.(fields);
   }
 
   /**
@@ -374,21 +636,35 @@ export class McpGuard {
    * before the authority is asked.
    */
   private async prepare(invocation: McpInvocation, session: McpSession): Promise<Prepared> {
-    let bound;
-    let binding: McpToolBinding;
+    const bound = this.bind(invocation, session);
+    if (bound.refused !== null) return bound;
+    return await this.captureBound(invocation, bound.binding, bound.bound);
+  }
+
+  /** Binds an invocation to its tool, or names the refusal that stops it. */
+  private bind(invocation: McpInvocation, session: McpSession): Bound {
     try {
-      binding = bindingFor(this.bindings, invocation.tool);
-      bound = bindMcpInvocation(invocation, binding, {
+      const binding = bindingFor(this.bindings, invocation.tool);
+      const bound = bindMcpInvocation(invocation, binding, {
         idempotencyKey:
           this.options.createIdempotencyKey?.(invocation) ??
           `mcp-${invocation.tool}-${jcsDigest(invocation.arguments as JsonObject).slice(7, 23)}`,
         ...(session.subject === undefined ? {} : { subject: session.subject }),
       });
+      return { refused: null, binding, bound };
     } catch (error) {
       return {
         refused: error instanceof McpBindingError ? error.code : "MCP_INVOCATION_INVALID",
       };
     }
+  }
+
+  /** A bound invocation, asked about by the guardrail and captured. */
+  private async captureBound(
+    invocation: McpInvocation,
+    binding: McpToolBinding,
+    bound: BoundMcpInvocation,
+  ): Promise<Exclude<Prepared, { readonly refused: string }>> {
     // Asked by the host about the arguments as the model sent them, before
     // capture, so the verdict is inside the hash the dispatch is held to.
     const guardrail =

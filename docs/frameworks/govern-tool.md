@@ -196,7 +196,7 @@ it for development, for shadow, and for agents that run no code a model wrote. *
 it is no stronger than the process it runs in.** An agent that can run code it was handed can
 reach the tool's credentials without asking anyone.
 
-`executor` sends the proposal to [`agentsafe serve`](../../packages/agentsafe/README.md)
+`executor` sends the proposal to [`agentsafe serve`](../reference/executor.md)
 (`POST /v1/actions`), where a registered handler holds the downstream credentials. The agent
 process then holds none. In enforcement, your local `execute` is never called: the executor's
 handler for the action runs instead. In shadow, your local `execute` runs as before and the

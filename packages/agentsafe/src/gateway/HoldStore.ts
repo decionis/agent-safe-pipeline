@@ -33,14 +33,15 @@ export interface HeldEscalation {
  * the caller holding its resume token, and taken once: `claim` removes it
  * and returns it to exactly one caller, so a request is forwarded at most
  * once by this store; the authority's single-use grant is the backstop.
+ * `agentsafe mcp` keeps its held tool calls in the same shape (`T`).
  */
-export interface HoldStore {
+export interface HoldStore<T extends { readonly expiresAt: number } = HeldEscalation> {
   /** False when the store is full: the request is held in name only and cannot be resumed. */
-  put(intentId: string, entry: HeldEscalation): boolean;
+  put(intentId: string, entry: T): boolean;
   /** The live hold under an id; an expired one is removed and is absent. */
-  get(intentId: string): HeldEscalation | undefined;
+  get(intentId: string): T | undefined;
   /** Removes the hold and returns it, to one caller only. */
-  claim(intentId: string): HeldEscalation | undefined;
+  claim(intentId: string): T | undefined;
   delete(intentId: string): void;
   /** Removes expired holds; returns how many are live. */
   sweep(): number;
@@ -52,24 +53,26 @@ export interface HoldStore {
 export const MAX_HELD = 1_000;
 
 /** Holds in this process's memory: lost on restart, and seen only by this replica. */
-export class MemoryHoldStore implements HoldStore {
-  private readonly held = new Map<string, HeldEscalation>();
+export class MemoryHoldStore<
+  T extends { readonly expiresAt: number } = HeldEscalation,
+> implements HoldStore<T> {
+  private readonly held = new Map<string, T>();
 
   public constructor(private readonly clock: () => number) {}
 
-  public put(intentId: string, entry: HeldEscalation): boolean {
+  public put(intentId: string, entry: T): boolean {
     this.sweep();
     if (this.held.size >= MAX_HELD) return false;
     this.held.set(intentId, entry);
     return true;
   }
 
-  public get(intentId: string): HeldEscalation | undefined {
+  public get(intentId: string): T | undefined {
     this.sweep();
     return this.held.get(intentId);
   }
 
-  public claim(intentId: string): HeldEscalation | undefined {
+  public claim(intentId: string): T | undefined {
     const entry = this.get(intentId);
     if (entry !== undefined) this.held.delete(intentId);
     return entry;

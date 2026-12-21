@@ -130,11 +130,12 @@ async function enforcement(client: Client, label: string, listChanged: boolean):
   );
   const escalated = await call(client, "refund_payment", { paymentId: "p-2", amountMinor: 50_000 });
   check(
-    `${label} ESCALATE: not run, retry after approval`,
+    `${label} ESCALATE: not run; the demo authority's hold cannot be resumed, so not retried`,
     escalated.isError === true &&
       escalated.structuredContent?.["verdict"] === "ESCALATE" &&
       escalated.structuredContent["executed"] === false &&
-      escalated.structuredContent["retry"] === "after-approval",
+      escalated.structuredContent["retry"] === "never" &&
+      escalated.structuredContent["reason"] === "ESCALATION_NOT_RESUMABLE",
     escalated,
   );
   const blocked = await call(client, "refund_payment", { paymentId: "p-3", amountMinor: 500_000 });

@@ -1,0 +1,44 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="360" height="560" viewBox="0 0 360 560" role="img" aria-labelledby="title desc">
+  <title id="title">How AgentSafe sits between an agent and an API</title>
+  <desc id="desc">An agent sends its request to agentsafe proxy instead of the API. The gateway captures the exact action and asks Decionis, which decides under the organization's policy. Allowed: the exact request is forwarded once, on a single-use grant. Escalated: it is held until a verified person approves that exact action, then forwarded once. Blocked: it is refused and nothing reaches the API. Every outcome leaves chained evidence, a signed Decision Dossier.</desc>
+  <defs>
+    <marker id="line" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#818b98"/></marker>
+    <marker id="allow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#1a7f37"/></marker>
+    <marker id="escalate" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#9a6700"/></marker>
+  </defs>
+  <rect x="20" y="10" width="320" height="56" rx="10" fill="#f6f8fa" stroke="#d0d7de" stroke-width="1.5"/>
+  <text x="180" y="35" text-anchor="middle" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', 'Noto Sans', Helvetica, Arial, sans-serif" font-size="16" font-weight="600" fill="#1f2328">Agent</text>
+  <text x="180" y="54" text-anchor="middle" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', 'Noto Sans', Helvetica, Arial, sans-serif" font-size="13" fill="#59636e">workflow or pipeline</text>
+  <polyline points="180,66 180,102" fill="none" stroke="#818b98" stroke-width="1.75" marker-end="url(#line)"/>
+  <text x="190" y="88" text-anchor="start" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', 'Noto Sans', Helvetica, Arial, sans-serif" font-size="12" font-weight="400" fill="#59636e">request</text>
+  <rect x="20" y="106" width="320" height="60" rx="10" fill="#f6f8fa" stroke="#0969da" stroke-width="2"/>
+  <text x="180" y="133" text-anchor="middle" font-family="ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Consolas, monospace" font-size="16" font-weight="600" fill="#1f2328">agentsafe proxy</text>
+  <text x="180" y="152" text-anchor="middle" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', 'Noto Sans', Helvetica, Arial, sans-serif" font-size="13" fill="#59636e">captures the exact action</text>
+  <polyline points="180,166 180,202" fill="none" stroke="#818b98" stroke-width="1.75" marker-end="url(#line)"/>
+  <text x="190" y="188" text-anchor="start" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', 'Noto Sans', Helvetica, Arial, sans-serif" font-size="12" font-weight="400" fill="#59636e">intent</text>
+  <rect x="20" y="206" width="320" height="56" rx="10" fill="#f6f8fa" stroke="#d0d7de" stroke-width="1.5"/>
+  <text x="180" y="231" text-anchor="middle" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', 'Noto Sans', Helvetica, Arial, sans-serif" font-size="16" font-weight="600" fill="#1f2328">Decionis</text>
+  <text x="180" y="250" text-anchor="middle" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', 'Noto Sans', Helvetica, Arial, sans-serif" font-size="13" fill="#59636e">decides under your policy</text>
+  <polyline points="180,262 180,296" fill="none" stroke="#818b98" stroke-width="1.75" marker-end="url(#line)"/>
+  <text x="190" y="283" text-anchor="start" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', 'Noto Sans', Helvetica, Arial, sans-serif" font-size="12" font-weight="400" fill="#59636e">decision</text>
+  <polyline points="180,296 40,296 40,452" fill="none" stroke="#818b98" stroke-width="1.75"/>
+  <polyline points="40,324 56,324" fill="none" stroke="#1a7f37" stroke-width="1.75"/>
+  <rect x="56" y="313" width="88" height="22" rx="11" fill="#f6f8fa" stroke="#1a7f37" stroke-width="1.25"/>
+  <text x="100" y="328" text-anchor="middle" font-family="ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Consolas, monospace" font-size="11" font-weight="700" fill="#1a7f37">ALLOW</text>
+  <text x="156" y="328" text-anchor="start" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', 'Noto Sans', Helvetica, Arial, sans-serif" font-size="13" font-weight="400" fill="#1f2328">forwarded once, on a</text>
+  <text x="156" y="346" text-anchor="start" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', 'Noto Sans', Helvetica, Arial, sans-serif" font-size="13" font-weight="400" fill="#1f2328">single-use grant, to your API</text>
+  <polyline points="40,380 56,380" fill="none" stroke="#9a6700" stroke-width="1.75"/>
+  <rect x="56" y="369" width="88" height="22" rx="11" fill="#f6f8fa" stroke="#9a6700" stroke-width="1.25"/>
+  <text x="100" y="384" text-anchor="middle" font-family="ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Consolas, monospace" font-size="11" font-weight="700" fill="#9a6700">ESCALATE</text>
+  <text x="156" y="384" text-anchor="start" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', 'Noto Sans', Helvetica, Arial, sans-serif" font-size="13" font-weight="400" fill="#1f2328">held until a verified person</text>
+  <text x="156" y="402" text-anchor="start" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', 'Noto Sans', Helvetica, Arial, sans-serif" font-size="13" font-weight="400" fill="#1f2328">approves that exact action,</text>
+  <text x="156" y="420" text-anchor="start" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', 'Noto Sans', Helvetica, Arial, sans-serif" font-size="13" font-weight="400" fill="#1f2328">then forwarded once</text>
+  <polyline points="40,452 56,452" fill="none" stroke="#cf222e" stroke-width="1.75"/>
+  <rect x="56" y="441" width="88" height="22" rx="11" fill="#f6f8fa" stroke="#cf222e" stroke-width="1.25"/>
+  <text x="100" y="456" text-anchor="middle" font-family="ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Consolas, monospace" font-size="11" font-weight="700" fill="#cf222e">BLOCK</text>
+  <text x="156" y="456" text-anchor="start" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', 'Noto Sans', Helvetica, Arial, sans-serif" font-size="13" font-weight="400" fill="#1f2328">refused; nothing reaches</text>
+  <text x="156" y="474" text-anchor="start" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', 'Noto Sans', Helvetica, Arial, sans-serif" font-size="13" font-weight="400" fill="#1f2328">the API</text>
+  <line x1="20" y1="500" x2="340" y2="500" stroke="#d0d7de" stroke-width="1.25" stroke-dasharray="2 3"/>
+  <text x="180" y="524" text-anchor="middle" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', 'Noto Sans', Helvetica, Arial, sans-serif" font-size="13" font-weight="400" fill="#59636e">Every outcome leaves chained evidence:</text>
+  <text x="180" y="544" text-anchor="middle" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', 'Noto Sans', Helvetica, Arial, sans-serif" font-size="13" font-weight="600" fill="#1f2328">a signed Decision Dossier</text>
+</svg>

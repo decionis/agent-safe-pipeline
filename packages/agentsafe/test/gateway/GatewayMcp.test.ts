@@ -4,6 +4,12 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { exportJWK, generateKeyPair, SignJWT, type CryptoKey } from "jose";
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
+import {
+  LOCAL_AUTHORITY_API_KEY,
+  LocalAuthority,
+  LocalPresence,
+} from "@decionis/agent-safe-pipeline/testing";
+import { demoPolicy } from "../../src/gateway/DemoAuthority.js";
 import { Gateway } from "../../src/gateway/Gateway.js";
 import { GatewayConfigError, type GatewayConfig } from "../../src/gateway/GatewayConfig.js";
 import { renderHuman } from "../../src/gateway/GatewayReport.js";
@@ -375,7 +381,11 @@ describe("/mcp on the gateway", () => {
   let origin = "";
   let key: CryptoKey;
 
-  async function build(file: Record<string, unknown>, config?: GatewayConfig): Promise<void> {
+  async function build(
+    file: Record<string, unknown>,
+    config?: GatewayConfig,
+    env: Record<string, string> = {},
+  ): Promise<void> {
     io = collectedIo();
     gateway = await Gateway.create(
       config ??
@@ -391,7 +401,7 @@ describe("/mcp on the gateway", () => {
             ...file,
           },
         }),
-      { env: {}, io },
+      { env, io },
     );
     server = new GatewayHttpServer(gateway);
     origin = `${LOOPBACK_ORIGIN}:${(await server.listen(0, "127.0.0.1")).port}`;
@@ -576,6 +586,99 @@ describe("/mcp on the gateway", () => {
     expect(upstream.calls).toHaveLength(1);
   });
 
+  it("tells the model a held call cannot be resumed when the gateway has no managed escalation", async () => {
+    upstream = await startHttpUpstream({
+      required: { header: CREDENTIAL_HEADER, value: CREDENTIAL_VALUE },
+    });
+    await build({});
+    const within = { "mcp-session-id": await initialize(), "mcp-protocol-version": "2025-06-18" };
+    const held = (await (await mcp(refund(50_000), within)).json()) as {
+      result: { structuredContent: Record<string, unknown> };
+    };
+    expect(held.result.structuredContent).toMatchObject({
+      verdict: "ESCALATE",
+      retry: "never",
+      reason: "ESCALATION_NOT_RESUMABLE",
+      hold: { resumable: false, reasonCodes: expect.arrayContaining(["PRESENCE_NOT_CONFIGURED"]) },
+    });
+    expect(upstream.calls).toHaveLength(0);
+    expect(io.out.join("\n")).not.toContain("ESCALATION_HELD");
+  });
+
+  it("holds an escalated call in its session, and runs it once when the same call is made after approval", async () => {
+    upstream = await startHttpUpstream({
+      required: { header: CREDENTIAL_HEADER, value: CREDENTIAL_VALUE },
+    });
+    const presence = new LocalPresence({
+      pendingLookups: 1,
+      roles: { "synthetic-policy-approver": "FINANCE_LEAD" },
+    });
+    const authority = new LocalAuthority({
+      presence,
+      policy: demoPolicy,
+      managedApproverId: "synthetic-policy-approver",
+    });
+    await presence.start();
+    await authority.start();
+    try {
+      const env = {
+        DECIONIS_API_KEY: LOCAL_AUTHORITY_API_KEY,
+        DECIONIS_API_URL: authority.baseUrl,
+        DECIONIS_ALLOW_INSECURE_LOOPBACK: "true",
+        DECIONIS_TENANT_ID: "00000000-0000-4000-8000-000000000004",
+        AGENTSAFE_PRESENCE_MANAGED: "true",
+      };
+      await build(
+        {},
+        testConfig(UPSTREAM, {
+          env,
+          flags: { mode: "enforcement" },
+          file: {
+            version: 1,
+            gateway: { tenantKeyDigests: [TENANT_KEY_DIGEST] },
+            mcp: mcpSection({
+              upstream: upstream.url,
+              upstreamCredential: { header: CREDENTIAL_HEADER, file: credentialFile },
+            }),
+          },
+        }),
+        env,
+      );
+      const within = {
+        "mcp-session-id": await initialize(),
+        "mcp-protocol-version": "2025-06-18",
+      };
+      type Answer = { result: { isError?: boolean; structuredContent?: Record<string, unknown> } };
+      const held = (await (await mcp(refund(50_000), within)).json()) as Answer;
+      expect(held.result.structuredContent).toMatchObject({
+        verdict: "ESCALATE",
+        retry: "after-approval",
+        hold: { resumable: true },
+      });
+      let answer = held;
+      for (let attempt = 0; attempt < 8 && answer.result.isError === true; attempt += 1) {
+        await new Promise((resolve) => setTimeout(resolve, 30));
+        answer = (await (await mcp(refund(50_000), within)).json()) as Answer;
+      }
+      expect(answer.result).toEqual({ content: [{ type: "text", text: "done" }] });
+      expect(upstream.calls).toHaveLength(1);
+      const lines = io.out.map((line) => JSON.parse(line) as Record<string, unknown>);
+      expect(lines.find((line) => line["event"] === "ESCALATION_HELD")).toMatchObject({
+        stream: "agent-safe.gateway-events/1",
+        resumable: true,
+        held: true,
+      });
+      expect(lines.filter((line) => line["event"] === "MCP_CALL").at(-1)).toMatchObject({
+        verdict: "ALLOW",
+        executed: true,
+        resumed: true,
+      });
+    } finally {
+      await authority.stop();
+      await presence.stop();
+    }
+  }, 30_000);
+
   it("observes in shadow: a call that would be blocked still reaches the server", async () => {
     upstream = await startHttpUpstream({
       required: { header: CREDENTIAL_HEADER, value: CREDENTIAL_VALUE },
@@ -636,6 +739,14 @@ describe("the MCP_CALL report, for a terminal", () => {
     ],
     [{ ...base, verdict: null, reason: "AUTHORITY_UNAVAILABLE" }, "no decision, not run"],
     [{ ...base, kind: "read" as const, verdict: null, executed: true, reason: null }, "read, ran"],
+    [
+      { ...base, verdict: "ALLOW" as const, executed: true, reason: null, resumed: true as const },
+      "ALLOW, ran on resume",
+    ],
+    [
+      { ...base, verdict: "ESCALATE" as const, reason: "PRESENCE_PENDING", resumed: true as const },
+      "ESCALATE, not run on resume (PRESENCE_PENDING)",
+    ],
   ])("renders %j", (report, text) => {
     const line = renderHuman(report, { color: false });
     expect(line).toContain("MCP");

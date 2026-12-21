@@ -352,7 +352,7 @@ describe("what a model reads when a call did not run", () => {
         intentHash: "sha256:a",
         dossierId: "d",
       }),
-    ).toEqual({
+    ).toStrictEqual({
       content: [
         { type: "text", text: "Not run: policy refused this action (R). Do not retry it." },
       ],
