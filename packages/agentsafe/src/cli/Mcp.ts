@@ -193,10 +193,25 @@ function keyedAuthority(
   const credentials = readCredentials(io);
   const keyFile = io.env["DECIONIS_API_KEY_FILE"];
   const keyFromEnvironment = io.env["DECIONIS_API_KEY"];
-  const keyFromFile =
-    keyFile === undefined ? undefined : io.files.read(resolve(io.cwd, keyFile))?.trim();
-  if (keyFile !== undefined && (keyFromFile === undefined || keyFromFile.length === 0)) {
-    throw new McpStartRefusal("MCP_AUTHORITY_KEY_UNREADABLE", { setting: "DECIONIS_API_KEY_FILE" });
+  let keyFromFile: string | undefined;
+  if (keyFile !== undefined) {
+    const keyPath = resolve(io.cwd, keyFile);
+    keyFromFile = io.files.read(keyPath)?.trim();
+    if (!keyFromFile) {
+      // The path and the directory, never the key: an MCP client starts this in a directory of its own.
+      throw new McpStartRefusal("MCP_AUTHORITY_KEY_UNREADABLE", {
+        setting: "DECIONIS_API_KEY_FILE",
+        file: keyFile,
+        resolved: keyPath,
+        cwd: io.cwd,
+        detail:
+          keyFromFile === ""
+            ? "the file holds no key"
+            : isAbsolute(keyFile)
+              ? "no file can be read at this path"
+              : `use an absolute path; this process started in ${io.cwd}`,
+      });
+    }
   }
   const apiKey = keyFromEnvironment ?? keyFromFile ?? credentials?.apiKey;
   if (apiKey === undefined) {
@@ -363,17 +378,17 @@ export function discoveryGuide(tools: readonly Record<string, unknown>[]): strin
   const reads = tools.filter(hintedReadOnly).map(name);
   const undecided = tools.filter((tool) => !hintedReadOnly(tool)).map(name);
   const lines = [
-    "Every tool in the skeleton is unsorted, and it does not load until each one is: keep each tool that changes something and fill in its action, target and system.",
+    "Every tool in the skeleton is unsorted, and the profile does not load until each one is. Keep each tool that changes something and fill in the four fields the profile needs: the profile's system, and each tool's action, target and consequential (the arguments a reviewer reads first; every argument is bound either way). Take each tool that changes nothing out of the profile and name it with --read.",
   ];
   if (reads.length > 0) {
     lines.push(
-      "The server marks these read-only (readOnlyHint). A hint is the server's own claim: check each, then name it with --read and take it out of the profile:",
+      "The server marks these read-only (readOnlyHint). A hint is the server's own claim: check each, take it out of the profile, and keep this line for the client entry:",
       `  ${reads.map((tool) => `--read ${tool}`).join(" ")}`,
     );
   }
   if (undecided.length > 0) {
     lines.push(
-      "Decide each of these: govern it in the profile, or name it with --read:",
+      "Decide each of these: govern it in the profile, or, if it changes nothing, take it out and name it with --read:",
       `  ${undecided.join(", ")}`,
     );
   }

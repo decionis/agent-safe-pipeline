@@ -14,7 +14,7 @@ import { fakeProcess } from "../support/GatewayHarness.js";
 const LOOPBACK_ORIGIN = "http://127.0.0.1";
 const BASE = `${LOOPBACK_ORIGIN}:8443`;
 const ORG = "00000000-0000-4000-8000-000000000003";
-const ID = "synthetic-dossier-7";
+const ID = "fixture_dossier_7";
 const JWKS = `${BASE}/.well-known/decision-dossier-jwks.json`;
 const SAVED = `/work/dossier-${ID}.json`;
 
@@ -240,6 +240,29 @@ describe("agentsafe dossier", () => {
     expect(calls).toHaveLength(1);
   });
 
+  it("refuses an id the local demo authority printed before looking for a key", async () => {
+    const { fetch, calls } = answering(200);
+    const refusal =
+      "synthetic-dossier-2 came from the local demo authority, which signs nothing, so it has no Decionis Dossier; for a signed one, run agentsafe login --provision, then agentsafe test --hosted";
+    // No key at all: the refusal is about the id, not the missing login.
+    const io = await run(["synthetic-dossier-2"], { env: {}, fetch });
+    expect(io.exits).toEqual([2]);
+    expect(io.out).toEqual([]);
+    expect(io.err).toEqual([`${refusal}\n`]);
+    const json = await run(["synthetic-dossier-2", "--json"], { fetch });
+    expect(json.exits).toEqual([2]);
+    expect(json.err).toEqual([
+      `${JSON.stringify({ event: "DOSSIER_SYNTHETIC", detail: refusal })}\n`,
+    ]);
+    const npx = await run(["synthetic-x"], { env: { npm_command: "exec" }, fetch });
+    expect(npx.err[0]).toContain(
+      "run npx @decionis/agentsafe login --provision, then npx @decionis/agentsafe test --hosted",
+    );
+    // Only the prefix: an id that merely holds the word is fetched.
+    expect((await run(["dsr-synthetic-1"], { fetch })).exits).toEqual([0]);
+    expect(calls).toHaveLength(1);
+  });
+
   it("refuses no id, two ids, or an option it does not know, with the usage", async () => {
     for (const argv of [[], [ID, "other"], [ID, "--force"], [ID, "--out"]]) {
       const io = await run(argv);
@@ -329,12 +352,14 @@ describe("the verify command", () => {
 
 describe("agentsafe dossier --help", () => {
   it("prints its own line", () => {
-    const line =
-      "  dossier <id> [--out FILE]  Save a signed Decision Dossier and print the command that checks it";
-    expect(usage("1").split("\n")).toContain(line);
+    const lines = [
+      "  dossier <id> [--out FILE] [--json]  Save a signed Decision Dossier and print the command that",
+      "                       checks it (--json prints one line)",
+    ];
+    expect(usage("1")).toContain(lines.join("\n"));
     expect(helpFor("1", "dossier", ["--help"])).toBe(commandUsage("1", "dossier"));
     expect(helpFor("1", "dossier", [ID, "-h"])).toBe(
-      ["agentsafe 1", "", line, "", "Every command: agentsafe help", ""].join("\n"),
+      ["agentsafe 1", "", ...lines, "", "Every command: agentsafe help", ""].join("\n"),
     );
   });
 });

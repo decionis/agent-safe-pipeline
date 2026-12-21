@@ -30,6 +30,8 @@ export const DOSSIER_ARGUMENTS = { valued: ["out"], flags: ["json"] } as const;
 /** The path a proof bundle names its keys at, relative to the authority's origin. */
 const JWKS_PATH = "/.well-known/decision-dossier-jwks.json";
 const DOSSIER_ID = /^[\w-]{1,200}$/;
+/** How the local demo authority's dossier ids begin (`synthetic-dossier-2`). */
+const SYNTHETIC_PREFIX = "synthetic-";
 /** What the configuration needs for an upstream; this command forwards nothing to it. */
 const NO_UPSTREAM = "http://127.0.0.1:9";
 
@@ -104,6 +106,15 @@ export async function runDossier(io: CliProcess, argv: readonly string[]): Promi
       2,
       "DOSSIER_ID_INVALID",
       `not a dossier id: ${JSON.stringify(id)} (letters, digits, _ and -, up to 200)`,
+    );
+    return;
+  }
+  // The local demo authority numbers its records `synthetic-…` and signs none, so no key can fetch one.
+  if (id.startsWith(SYNTHETIC_PREFIX)) {
+    fail(
+      2,
+      "DOSSIER_SYNTHETIC",
+      `${id} came from the local demo authority, which signs nothing, so it has no Decionis Dossier; for a signed one, run ${command} login --provision, then ${command} test --hosted`,
     );
     return;
   }

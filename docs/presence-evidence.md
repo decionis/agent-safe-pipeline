@@ -83,7 +83,7 @@ retries a side effect.
 4. Evidence is verified by the authority against Presence, never trusted from the requester.
 5. Only a grant executes, and a grant is claimed exactly once.
 
-The wire shapes are pinned by the [contract harness](../tests/integration/contract/README.md); the
+The wire shapes are pinned by the [contract harness](../test/integration/contract/README.md); the
 mechanics are exercised offline by the [golden adversarial demo](../examples/golden-adversarial-demo)
 and against the live services by the [direct](../examples/presence-live-approval) and
 [managed](../examples/presence-managed-approval) approval examples.

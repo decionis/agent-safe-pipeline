@@ -28,7 +28,6 @@ export default [
     files: [
       "scripts/**/*.mjs",
       "test/**/*.mjs",
-      "tests/**/*.mjs",
       "packages/*/scripts/**/*.mjs",
       "govern/src/**/*.mjs",
       "govern/test/**/*.mjs",

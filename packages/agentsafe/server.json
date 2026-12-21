@@ -2,7 +2,7 @@
   "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
   "name": "com.decionis/agentsafe",
   "title": "AgentSafe",
-  "description": "Puts another MCP server's tools behind authority you delegate; each call leaves a verifiable record.",
+  "description": "Governs a streamable-HTTP MCP server's tools by policy; each governed call is recorded.",
   "websiteUrl": "https://github.com/decionis/agent-safe-pipeline/blob/master/docs/authority/mcp-server.md",
   "repository": {
     "url": "https://github.com/decionis/agent-safe-pipeline",
@@ -71,12 +71,17 @@
         },
         {
           "name": "DECIONIS_TENANT_ID",
-          "description": "The Decionis organization the key belongs to"
+          "description": "The Decionis organization the key belongs to, as a UUID; required whenever a Decionis key is given"
         },
         {
           "name": "AGENTSAFE_PRESENCE_MANAGED",
           "description": "true, in ENFORCEMENT with a Decionis key: a call held for a person runs once they approve it in Decionis and the agent makes the same call again",
           "choices": ["true", "false"]
+        },
+        {
+          "name": "AGENTSAFE_EVIDENCE_FILE",
+          "description": "An absolute path the operator lines and the evidence chain are appended to as well as stderr; the file is created readable by this user alone (mode 0600)",
+          "format": "filepath"
         }
       ]
     }

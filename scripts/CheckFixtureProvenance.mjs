@@ -51,7 +51,7 @@ const git = spawnSync(
     "packages/agentsafe/test/**/*.ts",
     "packages/pipeline/test/*.ts",
     "packages/pipeline/test/**/*.ts",
-    "tests/integration/*/*.mjs",
+    "test/integration/*/*.mjs",
     "govern/test/*.mjs",
   ],
   { encoding: "utf8" },

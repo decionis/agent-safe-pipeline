@@ -1,6 +1,6 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://github.com/decionis/agent-safe-pipeline/blob/master/metadata/zenodo-release.schema.json",
+  "$id": "https://github.com/decionis/agent-safe-pipeline/blob/master/docs/metadata/zenodo-release.schema.json",
   "title": "Zenodo release identity",
   "description": "Stable repository identity and archive expectations used by release automation.",
   "type": "object",

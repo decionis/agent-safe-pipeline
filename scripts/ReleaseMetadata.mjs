@@ -197,7 +197,7 @@ async function assertZenodoJsonAbsent(root) {
 export async function loadReleaseMetadata({ root = process.cwd() } = {}) {
   await assertZenodoJsonAbsent(root);
   const [rawConfig, workspaceManifest, packageManifest, rawCff] = await Promise.all([
-    readFile(join(root, "metadata/zenodo-release.json"), "utf8").then(JSON.parse),
+    readFile(join(root, "docs/metadata/zenodo-release.json"), "utf8").then(JSON.parse),
     readFile(join(root, "package.json"), "utf8").then(JSON.parse),
     readFile(join(root, "packages/pipeline/package.json"), "utf8").then(JSON.parse),
     parseCff(join(root, "CITATION.cff")),

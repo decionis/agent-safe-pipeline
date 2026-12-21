@@ -3,7 +3,10 @@
 **Your AI agents act only within the authority you delegate.** Put AgentSafe in front of their
 payments, deployments and API writes, or in front of the MCP servers they use: your policy clears
 routine calls, exceptions wait for a person, and every decision leaves a record an auditor can
-check. AgentSafe is the open-source runtime for Decionis Control; it decides nothing itself.
+check. That holds as long as their writes go through AgentSafe and nowhere else;
+`npx @decionis/agentsafe probe-containment`, run where the agent runs, reports whether the API also
+answers without it. AgentSafe is the open-source runtime for Decionis Control; it decides nothing
+itself.
 
 ## Try it
 
@@ -29,17 +32,24 @@ them; the boundary decided on the action. Exit `0` means the boundary holds, `1`
 
 ## In front of an HTTP API
 
+Start a stand-in service on port 4100 (or use your own), then put the gateway in front of it:
+
 ```bash
-npm install -g @decionis/agentsafe
-agentsafe proxy --upstream http://localhost:3000 --port 8080
+node -e 'require("http").createServer((q, s) => s.end("ok\n")).listen(4100)'
+```
+
+```bash
+npx @decionis/agentsafe proxy \
+  --upstream http://localhost:4100 --port 8080
 ```
 
 In a second terminal, send it a refund that needs a person. curl gets `202 Accepted` with
-`execution: HELD`, and nothing reaches port 3000:
+`execution: HELD`, and nothing reaches the service:
 
 ```bash
 curl -i -X POST http://127.0.0.1:8080/payments \
-  -H 'content-type: application/json' -d '{"amount": 500}'
+  -H 'content-type: application/json' \
+  -d '{"amount": 500}'
 ```
 
 Point the agent's writes at `http://127.0.0.1:8080` instead of at the API. Every `POST`, `PUT`,
@@ -54,95 +64,72 @@ Point the agent's writes at `http://127.0.0.1:8080` instead of at the API. Every
 | The authority cannot be asked | Refused, unless you configured fail-open           | `503` with `Retry-After`, never a `BLOCK` |
 | Shadow                        | Forwarded unchanged; the decision is only recorded | The API's own response                    |
 
+Every answer carries `agentsafe-execution` (`FORWARDED`, `HELD`, `NOT_FORWARDED` and so on): branch
+on it rather than on the status code alone, which the API can also return.
+
 Without a Decionis key, a local demo authority decides with a synthetic policy, on loopback, and
-says so on every line: `{"amount": 50}` is forwarded, `{"amount": 500}` is held and
-`{"amount": 5000}` is refused. Only the forwarded one needs a service on port 3000; with nothing
-there it answers `502` with `execution: INDETERMINATE`, because the gateway records an outcome it
-could not see as unknown rather than guess. A route can pin a published policy, and the caller's body can never choose
-it ([routes](https://github.com/decionis/agent-safe-pipeline/blob/master/docs/gateway/routes.md#selecting-a-policy)).
+the gateway's start-up banner says so (`Authority local/demo`). `{"amount": 50}` is forwarded,
+`{"amount": 500}` is held, `{"amount": 5000}` is refused, and a write that names no amount is
+forwarded. Its dossier ids (`synthetic-dossier-…`) are not signed, and the synthetic policy is for
+trying the flow, not for protecting a real service. A hold carries `resume`, `resume_token` and an
+`expires_at` two minutes away: under the demo nobody can approve it, so it lapses; with Decionis
+deciding, a person approves it on their own device and a `POST` to `resume` forwards the request
+once. With no service on port 4100, an allowed request answers `502` with
+`execution: INDETERMINATE`, because the gateway records an outcome it could not see as unknown
+rather than guess. A route can pin a published policy, and the caller's body can never choose it
+([routes](https://github.com/decionis/agent-safe-pipeline/blob/master/docs/gateway/routes.md#selecting-a-policy)).
 
 Then:
 
-1. `agentsafe login --provision` mints a free Decionis workspace with a starter policy (no sign-up;
-   shadow only), and `agentsafe login` stores a key your organization already has. Restart the
-   proxy and it asks Decionis in shadow: requests go through as before, and the gateway records
-   what enforcement would have done. Policy is written and released in Decionis, never here.
-2. `agentsafe status` prints that shadow report, by action, and the setting that turns enforcement
-   on.
-3. `agentsafe dossier <dossier-id>` saves one of the signed records Decionis left and prints the
+1. `npx @decionis/agentsafe login --provision` mints a free Decionis workspace with a starter
+   policy (no sign-up; shadow only), and `npx @decionis/agentsafe login` stores a key your
+   organization already has. Restart the proxy and it asks Decionis in shadow: requests go through
+   as before, and the gateway records what enforcement would have done. Policy is written and
+   released in Decionis, never here.
+2. `npx @decionis/agentsafe status` prints that shadow report, by action, and the setting that
+   turns enforcement on.
+3. `npx @decionis/agentsafe test --hosted` runs the boundary test with Decionis deciding; its
+   `Dossiers` line names a signed record. With that id in `DOSSIER_ID`,
+   `npx @decionis/agentsafe dossier "$DOSSIER_ID"` saves the record and prints the
    `@decionis/verify` command that checks it against published keys, with no key or account.
 4. The [quickstart](https://github.com/decionis/agent-safe-pipeline/blob/master/docs/quickstart/README.md)
-   walks the rest, and `agentsafe doctor` names anything that would stop the gateway from
-   governing.
+   walks the rest, and `npx @decionis/agentsafe doctor` names anything that would stop the gateway
+   from governing.
 
 ## In front of an MCP server
+
+`agentsafe mcp` stands in front of an MCP server: the agent sees the same tools, and each call that
+changes something is decided before it is forwarded. Try it against a built-in synthetic billing
+server, with no key and no network:
 
 ```bash
 npx -y @decionis/agentsafe mcp --demo
 ```
 
-In a terminal, that runs a scripted session against a built-in synthetic billing server, with no
-key and no network: a read goes through, a small refund is forwarded once, a larger one stops for a
-person's approval, a very large one is refused, and a tool nobody sorted stays hidden. Added to an MCP client, the same command is a demo server you can talk to:
+A read goes through, a USD 50 refund is forwarded once, a USD 500 refund stops for a person's
+approval (nobody can give it under the demo), a USD 5,000 refund is refused, and a tool nobody
+sorted stays hidden. To talk to the demo from Claude Code (`@1` keeps you on the 1.x line; change
+the pin to upgrade to a new major version):
 
-```json
-{
-  "mcpServers": {
-    "agentsafe-demo": {
-      "command": "npx",
-      "args": ["-y", "@decionis/agentsafe", "mcp", "--demo"]
-    }
-  }
-}
+```bash
+claude mcp add agentsafe-demo -- \
+  npx -y @decionis/agentsafe@1 mcp --demo
 ```
 
-For your own server, three steps, with absolute paths, because MCP clients do not start servers in
-your project directory. Replace `/ABSOLUTE/PATH/TO` with your server's directory:
-
-1. List its tools into a profile skeleton:
-   `npx -y @decionis/agentsafe mcp --discover -- node /ABSOLUTE/PATH/TO/server.js > /ABSOLUTE/PATH/TO/server.mcp.json`
-2. In the profile, describe each tool that changes something, and name each tool that changes
-   nothing with `--read`. The profile will not load until a person has sorted it.
-3. Replace the server's entry in your MCP client with one that starts AgentSafe, in shadow, and
-   keep the server's own `env`:
-
-```json
-{
-  "mcpServers": {
-    "billing": {
-      "command": "npx",
-      "args": [
-        "-y",
-        "@decionis/agentsafe",
-        "mcp",
-        "--mode",
-        "SHADOW",
-        "--profile",
-        "/ABSOLUTE/PATH/TO/server.mcp.json",
-        "--read",
-        "get_payment",
-        "--",
-        "node",
-        "/ABSOLUTE/PATH/TO/server.js"
-      ],
-      "env": { "BILLING_API_KEY_FILE": "/ABSOLUTE/PATH/TO/billing.key" }
-    }
-  }
-}
-```
-
-The agent sees the same tools. Calls that change nothing go straight through; each call that
-changes something is decided first, and the model reads a held or refused call as a tool result.
-AgentSafe keeps its own `DECIONIS_*` and `AGENTSAFE_*` settings from the server it starts.
-[Govern an MCP server](https://github.com/decionis/agent-safe-pipeline/blob/master/docs/authority/mcp-server.md)
-has each client's config file, VS Code, servers reached by URL, where to read the log, and what
-each start-up refusal means.
+To govern your own server, follow
+[Govern an MCP server's tools](https://github.com/decionis/agent-safe-pipeline/blob/master/docs/authority/mcp-server.md): the profile, each client's
+configuration, servers reached by URL, and what each start-up refusal means. To see a person
+approve a held call, see
+[Try a real approval](https://github.com/decionis/agent-safe-pipeline/blob/master/docs/authority/mcp-server.md#try-a-real-approval): it needs a Decionis
+account (`npx -y decionis account create`) and an organization API key, because a
+`login --provision` key decides in shadow only.
 
 ## In an agent framework
 
-If your agent runs on the Vercel AI SDK, the OpenAI Agents SDK or LangChain, wrap each
-consequential tool in `governTool()` from `@decionis/agent-safe-pipeline/vercel`, `/openai` or
-`/langchain`: one line per tool, and the framework stays yours
+If your agent runs on the Vercel AI SDK, the OpenAI Agents SDK or LangChain, install the library
+with `npm install @decionis/agent-safe-pipeline` and wrap each consequential tool in `governTool()`
+from `@decionis/agent-safe-pipeline/vercel`, `/openai` or `/langchain`: one line per tool, and the
+framework stays yours
 ([`governTool()`](https://github.com/decionis/agent-safe-pipeline/blob/master/docs/frameworks/govern-tool.md)).
 An agent in Python, or in any other language, sends its writes through `agentsafe proxy` over HTTP
 ([Python agents](https://github.com/decionis/agent-safe-pipeline/blob/master/docs/frameworks/python.md)).

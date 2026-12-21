@@ -475,7 +475,7 @@ export function renderDemoReport(
     "",
     row(
       "Approval",
-      `${shadow ? "in enforcement the USD 500.00 refund would need" : "the USD 500.00 refund needs"} a person's approval. Nobody can approve it under the demo authority, so it stops there; with a Decionis key, a person approves it with Presence.`,
+      `${shadow ? "in enforcement the USD 500.00 refund would need" : "the USD 500.00 refund needs"} a person's approval. Nobody can approve it under the demo authority, so it stops there; with your organization's Decionis key, --mode ENFORCEMENT and --presence-managed, a person approves it on their own device.`,
     ),
     row(
       "Evidence",

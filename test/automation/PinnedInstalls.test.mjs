@@ -117,10 +117,10 @@ describe("the workflows", () => {
           names.indexOf("Run consumer validation (ALLOW + BLOCK)"),
     );
     // The harness imports these two itself; they come from the same tree.
-    const harness = await readdir(join(root, "tests/integration/contract"));
+    const harness = await readdir(join(root, "test/integration/contract"));
     const imports = new Set();
     for (const file of harness.filter((name) => name.endsWith(".mjs"))) {
-      for (const match of (await read(`tests/integration/contract/${file}`)).matchAll(
+      for (const match of (await read(`test/integration/contract/${file}`)).matchAll(
         /from "((?:@[^/"]+\/)?[^./"][^/"]*)/g,
       )) {
         if (!match[1].startsWith("node:"))

@@ -2,7 +2,7 @@
 
 The repository treats [`CITATION.cff`](../CITATION.cff) as the authoritative
 release-description source used by GitHub and the GitHub–Zenodo integration.
-[`metadata/zenodo-release.json`](../metadata/zenodo-release.json) is a small,
+[`docs/metadata/zenodo-release.json`](./metadata/zenodo-release.json) is a small,
 versioned automation contract for stable identity and archive expectations. It
 does not duplicate the title, abstract, release date, version, or keywords in
 the citation file.

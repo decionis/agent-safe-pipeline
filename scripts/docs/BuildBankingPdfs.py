@@ -504,7 +504,7 @@ def default_font_dir():
 
 def main():
     parser = argparse.ArgumentParser()
-    parser.add_argument("--output", type=Path, default=ROOT / "output/pdf")
+    parser.add_argument("--output", type=Path, default=ROOT / "docs/banking/pdf")
     parser.add_argument("--only", choices=("all", "banks", "joint", "response"), default="all")
     parser.add_argument("--font-dir", type=Path, default=default_font_dir())
     args = parser.parse_args()

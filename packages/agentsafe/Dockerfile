@@ -63,7 +63,7 @@ COPY examples/shopify-refund-agent/package.json ./examples/shopify-refund-agent/
 COPY examples/staged-change-demo/package.json ./examples/staged-change-demo/
 COPY examples/trusted-executor/package.json ./examples/trusted-executor/
 COPY examples/whisper-boundary-demo/package.json ./examples/whisper-boundary-demo/
-COPY tests/integration/contract/package.json ./tests/integration/contract/
+COPY test/integration/contract/package.json ./test/integration/contract/
 RUN pnpm install --frozen-lockfile --ignore-scripts \
   --filter @decionis/agentsafe...
 

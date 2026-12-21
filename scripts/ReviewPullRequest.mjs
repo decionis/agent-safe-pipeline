@@ -44,7 +44,7 @@ export const fixturePathspecs = Object.freeze([
   "packages/agentsafe/test/**/*.ts",
   "packages/pipeline/test/*.ts",
   "packages/pipeline/test/**/*.ts",
-  "tests/integration/*/*.mjs",
+  "test/integration/*/*.mjs",
   "govern/test/*.mjs",
 ]);
 

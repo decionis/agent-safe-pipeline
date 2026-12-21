@@ -72,12 +72,12 @@ async function writeFixture({
 } = {}) {
   const root = await mkdtemp(join(fixtureRoot, "release-"));
   await Promise.all([
-    mkdir(join(root, "metadata")),
+    mkdir(join(root, "docs/metadata"), { recursive: true }),
     mkdir(join(root, "packages/pipeline"), { recursive: true }),
   ]);
   await Promise.all([
     writeFile(join(root, "CITATION.cff"), citationText),
-    writeFile(join(root, "metadata/zenodo-release.json"), JSON.stringify(configValue)),
+    writeFile(join(root, "docs/metadata/zenodo-release.json"), JSON.stringify(configValue)),
     writeFile(join(root, "package.json"), JSON.stringify({ version: workspaceVersion })),
     writeFile(
       join(root, "packages/pipeline/package.json"),

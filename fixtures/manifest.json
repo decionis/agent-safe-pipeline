@@ -3021,19 +3021,19 @@
       "containsCustomerData": false
     },
     {
-      "path": "tests/integration/contract/Contract.test.mjs",
+      "path": "test/integration/contract/Contract.test.mjs",
       "family": "Integration harness",
       "source": "synthetic",
       "containsCustomerData": false
     },
     {
-      "path": "tests/integration/npm-pack/consumer.mjs",
+      "path": "test/integration/npm-pack/consumer.mjs",
       "family": "Integration harness",
       "source": "synthetic",
       "containsCustomerData": false
     },
     {
-      "path": "tests/integration/npm-pack/production.mjs",
+      "path": "test/integration/npm-pack/production.mjs",
       "family": "Integration harness",
       "source": "synthetic",
       "containsCustomerData": false

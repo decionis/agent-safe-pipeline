@@ -445,14 +445,25 @@ describe("agentsafe mcp: the authority", () => {
     await until(() => io.exits.length > 0);
   });
 
-  it("refuses a key file it cannot read, or one that holds no key", async () => {
-    for (const file of ["empty.key", "absent.key"]) {
+  it("refuses a key file it cannot read, or one that holds no key, naming where it looked", async () => {
+    const unreadable = (file: string, resolved: string, detail: string) => ({
+      event: "MCP_AUTHORITY_KEY_UNREADABLE",
+      setting: "DECIONIS_API_KEY_FILE",
+      file,
+      resolved,
+      cwd: "/work",
+      detail,
+    });
+    for (const [file, resolved, detail] of [
+      ["empty.key", "/work/empty.key", "the file holds no key"],
+      ["/work/empty.key", "/work/empty.key", "the file holds no key"],
+      ["absent.key", "/work/absent.key", "use an absolute path; this process started in /work"],
+      ["/keys/absent.key", "/keys/absent.key", "no file can be read at this path"],
+    ] as const) {
       const io = await start({ DECIONIS_API_KEY_FILE: file });
       expect(io.exits).toEqual([2]);
-      expect(refused(io)).toEqual({
-        event: "MCP_AUTHORITY_KEY_UNREADABLE",
-        setting: "DECIONIS_API_KEY_FILE",
-      });
+      expect(refused(io)).toEqual(unreadable(file, resolved, detail));
+      expect(io.err.join("")).not.toContain("synthetic-key");
     }
   });
 
@@ -1263,10 +1274,10 @@ describe("discoveryGuide", () => {
     ]);
     expect(guide).toBe(
       [
-        "Every tool in the skeleton is unsorted, and it does not load until each one is: keep each tool that changes something and fill in its action, target and system.",
-        "The server marks these read-only (readOnlyHint). A hint is the server's own claim: check each, then name it with --read and take it out of the profile:",
+        "Every tool in the skeleton is unsorted, and the profile does not load until each one is. Keep each tool that changes something and fill in the four fields the profile needs: the profile's system, and each tool's action, target and consequential (the arguments a reviewer reads first; every argument is bound either way). Take each tool that changes nothing out of the profile and name it with --read.",
+        "The server marks these read-only (readOnlyHint). A hint is the server's own claim: check each, take it out of the profile, and keep this line for the client entry:",
         "  --read get_payment --read list_payments",
-        "Decide each of these: govern it in the profile, or name it with --read:",
+        "Decide each of these: govern it in the profile, or, if it changes nothing, take it out and name it with --read:",
         "  purge_cache, refund_payment, close_account",
         "",
       ].join("\n"),
@@ -1276,6 +1287,7 @@ describe("discoveryGuide", () => {
   it("prints no --read line when no tool is marked read-only", () => {
     const guide = discoveryGuide([tool("refund_payment"), tool("t", { readOnlyHint: "yes" })]);
     expect(guide).not.toContain("--read ");
+    expect(guide).not.toContain("readOnlyHint");
     expect(guide).toContain("  refund_payment, t\n");
   });
 

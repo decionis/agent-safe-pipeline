@@ -64,15 +64,15 @@ jobs:
       - name: Assemble a consumer of the tarball from the pinned tree
         run: |
           mkdir -p /tmp/consumer
-          cp tests/integration/npm-pack/consumer.mjs /tmp/consumer/
+          cp test/integration/npm-pack/consumer.mjs /tmp/consumer/
           printf '%s\n' '{ "name": "consumer-test", "private": true, "type": "module" }' > /tmp/consumer/package.json
           node scripts/ConsumerFromTarball.mjs "$TARBALL_PATH" packages/pipeline /tmp/consumer zod @decionis/presence-node
       - name: Verify production imports against the packed consumer
         run: |
-          cp tests/integration/npm-pack/production.mjs /tmp/consumer/
+          cp test/integration/npm-pack/production.mjs /tmp/consumer/
           NODE_ENV=production node --conditions=production /tmp/consumer/production.mjs
           node scripts/CheckProductionConsumer.mjs /tmp/consumer
-          cp tests/integration/npm-pack/production.mts /tmp/consumer/
+          cp test/integration/npm-pack/production.mts /tmp/consumer/
           pnpm exec tsc --ignoreConfig --noEmit --skipLibCheck --module NodeNext --target ES2022 --customConditions production /tmp/consumer/production.mts
       - name: Verify the consumer holds the tarball's files and nothing else
         working-directory: /tmp/consumer/node_modules/@decionis/agent-safe-pipeline
@@ -89,7 +89,7 @@ jobs:
       - name: Copy the wire-contract harness into the consumer
         run: |
           mkdir -p /tmp/consumer/contract
-          cp tests/integration/contract/*.mjs /tmp/consumer/contract/
+          cp test/integration/contract/*.mjs /tmp/consumer/contract/
       - name: Run the wire-contract harness against the packed tarball
         working-directory: /tmp/consumer
         env:

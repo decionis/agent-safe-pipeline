@@ -205,6 +205,6 @@ other is refused, and the other completes after a top-up. The twelfth case of
 [the Changed Conditions Test](./changed-conditions-test.md#a-shared-limit-and-its-window) uses it to
 close the window between a commit and a late publication of the limit.
 
-The [wire-contract harness](../tests/integration/contract/README.md) runs these doubles against the
+The [wire-contract harness](../test/integration/contract/README.md) runs these doubles against the
 packed npm tarball in CI, and the [local escalation example](../examples/local-escalation) shows both
 modes end to end.

@@ -68,7 +68,7 @@ export const AREAS = {
   govern: ["govern/", "packages/pipeline/", "conformance/", "spec/"],
   // The image copies every workspace package's manifest, so an example's
   // package.json changes the install the image runs.
-  image: ["packages/", "packaging/", "deploy/", "examples/", "tests/"],
+  image: ["packages/", "packaging/", "deploy/", "examples/", "test/integration/"],
   distribution: ["packages/", "packaging/"],
   govern_distribution: ["govern/", "packaging/smoke/"],
 };

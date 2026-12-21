@@ -8,7 +8,7 @@ import { describe, it } from "node:test";
  * same list locally, so a new export is declared in the consumer in the same
  * change that adds it, and never first discovered by CI.
  */
-const consumerUrl = new URL("../../tests/integration/npm-pack/consumer.mjs", import.meta.url);
+const consumerUrl = new URL("../integration/npm-pack/consumer.mjs", import.meta.url);
 const manifestUrl = new URL("../../packages/pipeline/package.json", import.meta.url);
 const manifest = JSON.parse(await readFile(manifestUrl, "utf8"));
 const packageUrl = new URL(manifest.exports["."].import, manifestUrl);
@@ -29,7 +29,7 @@ describe("package surface", () => {
     assert.deepEqual(
       built,
       pinned,
-      "default runtime exports of the pipeline package differ from tests/integration/npm-pack/consumer.mjs",
+      "default runtime exports of the pipeline package differ from test/integration/npm-pack/consumer.mjs",
     );
   });
 });
