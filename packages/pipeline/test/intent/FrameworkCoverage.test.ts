@@ -28,7 +28,7 @@ const CAPABILITIES = [
 const LABELS = new Set(["native", "adapter", "not_represented", "not_tested"]);
 
 interface CoverageFile {
-  readonly framework: "openai" | "vercel" | "langchain" | "mcp";
+  readonly framework: "anthropic" | "openai" | "vercel" | "langchain" | "mcp";
   readonly record: Record<string, unknown>;
   /** MCP only: what an operator declared about the tool, which the shipped binder reads. */
   readonly tool_binding?: { readonly action: string; readonly target: string };
@@ -59,6 +59,11 @@ const adapters: Record<
   CoverageFile["framework"],
   (record: Record<string, unknown>, file: CoverageFile) => AgentProposal
 > = {
+  anthropic: (record) => {
+    // A Messages API tool_use content block: the input is already an object.
+    const parameters = record["input"] as JsonObject;
+    return { action: record["name"] as string, target: target(parameters), parameters };
+  },
   openai: (record) => {
     // A Responses API function_call item: the arguments are a JSON string.
     const parameters = JSON.parse(record["arguments"] as string) as JsonObject;
@@ -102,6 +107,7 @@ async function files(): Promise<readonly CoverageFile[]> {
 describe("framework coverage", () => {
   it("covers the frameworks the specification names", async () => {
     expect((await files()).map((file) => file.framework)).toEqual([
+      "anthropic",
       "langchain",
       "mcp",
       "openai",

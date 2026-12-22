@@ -1,0 +1,93 @@
+{
+  "description": "An Anthropic Messages API tool_use content block. The input is already an object; everything but the tool name and the input is the trusted runtime's to add.",
+  "framework": "anthropic",
+  "record": {
+    "type": "tool_use",
+    "id": "toolu_synthetic_4",
+    "name": "refund_order",
+    "input": {
+      "orderId": "synthetic-1",
+      "amountMinor": 35000,
+      "currency": "USD"
+    }
+  },
+  "proposal": {
+    "action": "refund_order",
+    "target": "shopify:order:synthetic-1",
+    "parameters": {
+      "orderId": "synthetic-1",
+      "amountMinor": 35000,
+      "currency": "USD"
+    }
+  },
+  "trusted_context": {
+    "tenantId": "00000000-0000-4000-8000-000000000004",
+    "actor": {
+      "id": "synthetic-support-agent",
+      "type": "AI_AGENT",
+      "runtime": "anthropic"
+    },
+    "downstreamTarget": {
+      "system": "shopify",
+      "operation": "refund",
+      "endpoint": "POST /refunds"
+    },
+    "context": {
+      "source": "conformance",
+      "tool_call_id": "toolu_synthetic_4"
+    },
+    "idempotencyKey": "refund-1-a"
+  },
+  "capture": {
+    "intent_id": "33333333-3333-4333-8333-333333333334",
+    "captured_at": "2026-09-19T12:00:00.000Z",
+    "ttl_seconds": 60
+  },
+  "binding": {
+    "protocol_version": "agent-safe.intent/1",
+    "tenant_id": "00000000-0000-4000-8000-000000000004",
+    "intent_id": "33333333-3333-4333-8333-333333333334",
+    "captured_at": "2026-09-19T12:00:00.000Z",
+    "expires_at": "2026-09-19T12:01:00.000Z",
+    "actor": {
+      "id": "synthetic-support-agent",
+      "type": "AI_AGENT",
+      "runtime": "anthropic"
+    },
+    "action": {
+      "type": "refund_order",
+      "resource": "shopify:order:synthetic-1",
+      "parameters": {
+        "orderId": "synthetic-1",
+        "amountMinor": 35000,
+        "currency": "USD"
+      }
+    },
+    "context": {
+      "source": "conformance",
+      "tool_call_id": "toolu_synthetic_4",
+      "idempotency_key": "refund-1-a"
+    },
+    "downstream_target": {
+      "system": "shopify",
+      "operation": "refund",
+      "endpoint": "POST /refunds"
+    }
+  },
+  "canonical_json": "{\"action\":{\"parameters\":{\"amountMinor\":35000,\"currency\":\"USD\",\"orderId\":\"synthetic-1\"},\"resource\":\"shopify:order:synthetic-1\",\"type\":\"refund_order\"},\"actor\":{\"id\":\"synthetic-support-agent\",\"runtime\":\"anthropic\",\"type\":\"AI_AGENT\"},\"captured_at\":\"2026-09-19T12:00:00.000Z\",\"context\":{\"idempotency_key\":\"refund-1-a\",\"source\":\"conformance\",\"tool_call_id\":\"toolu_synthetic_4\"},\"downstream_target\":{\"endpoint\":\"POST /refunds\",\"operation\":\"refund\",\"system\":\"shopify\"},\"expires_at\":\"2026-09-19T12:01:00.000Z\",\"intent_id\":\"33333333-3333-4333-8333-333333333334\",\"protocol_version\":\"agent-safe.intent/1\",\"tenant_id\":\"00000000-0000-4000-8000-000000000004\"}",
+  "intent_hash": "sha256:8955ea66cbb2c56fd991d0dd7c570bdb35ae5153b17ec52a2bbb96ade6f30585",
+  "coverage": {
+    "action_identity": "native",
+    "parameters": "native",
+    "target_identity": "adapter",
+    "principal": "adapter",
+    "expiry": "adapter",
+    "idempotency": "adapter",
+    "intent_digest": "adapter",
+    "effect_correlation": "native"
+  },
+  "notes": {
+    "effect_correlation": "the user message tool_result content block carries the same id as tool_use_id",
+    "idempotency": "id identifies the model's tool_use block, not a retry boundary; the runtime chooses the key"
+  }
+}

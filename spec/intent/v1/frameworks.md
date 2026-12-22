@@ -1,6 +1,6 @@
 # Framework coverage
 
-What four agent frameworks' and protocols' tool-call records carry of an Agent-Safe Intent binding, and what
+What five tool-call formats carry of an Agent-Safe Intent binding, and what
 the adapter adds. This is a description, not a grade: no framework was designed to carry
 execution authority, and none of these needs to change for a producer built on it to conform.
 Each row is a vector under [`conformance/frameworks/`](../../../conformance/frameworks) that
@@ -8,7 +8,7 @@ carries the framework's own record, the proposal it becomes, the trusted context
 binding, bytes and hash that result; the reference test reproduces every one, and
 `agentsafe verify intent conformance/frameworks` does the same offline.
 
-The record shapes were read from the frameworks' own public documentation and source on
+Unless noted below, the record shapes were read from the frameworks' own public documentation and source on
 **2026-09-19** and are quoted from there; a change on their side is a correction here, reported
 as §10 of the [specification](./README.md) says.
 
@@ -19,25 +19,39 @@ implementation and from the inside by the shipped adapter
 
 ## The matrix
 
-| Capability           | OpenAI Responses API / Agents SDK      | Vercel AI SDK                         | LangChain                               | MCP (`tools/call`)                      |
-| -------------------- | -------------------------------------- | ------------------------------------- | --------------------------------------- | --------------------------------------- |
-| `action_identity`    | native: `name`                         | native: `toolName`                    | native: `name`                          | native: `params.name`                   |
-| `parameters`         | adapter: `arguments` is a JSON string  | native: `input` is an object          | native: `args` is an object             | native: `params.arguments` is an object |
-| `target_identity`    | adapter                                | adapter                               | adapter                                 | adapter: the shipped binder's template  |
-| `principal`          | adapter                                | adapter                               | adapter                                 | adapter                                 |
-| `expiry`             | adapter                                | adapter                               | adapter                                 | adapter                                 |
-| `idempotency`        | adapter (`call_id` is the model's)     | adapter (`toolCallId` is the model's) | adapter (`id` is the model's, optional) | adapter (the caller's, when it has one) |
-| `intent_digest`      | adapter                                | adapter                               | adapter                                 | adapter                                 |
-| `effect_correlation` | native: `function_call_output.call_id` | native: `tool-result.toolCallId`      | native: `ToolMessage.tool_call_id`      | native: the JSON-RPC `id`               |
+| Capability           | Anthropic Messages API            | OpenAI Responses API / Agents SDK      | Vercel AI SDK                         | LangChain                               | MCP (`tools/call`)                      |
+| -------------------- | --------------------------------- | -------------------------------------- | ------------------------------------- | --------------------------------------- | --------------------------------------- |
+| `action_identity`    | native: `name`                    | native: `name`                         | native: `toolName`                    | native: `name`                          | native: `params.name`                   |
+| `parameters`         | native: `input` is an object      | adapter: `arguments` is a JSON string  | native: `input` is an object          | native: `args` is an object             | native: `params.arguments` is an object |
+| `target_identity`    | adapter                           | adapter                                | adapter                               | adapter                                 | adapter: the shipped binder's template  |
+| `principal`          | adapter                           | adapter                                | adapter                               | adapter                                 | adapter                                 |
+| `expiry`             | adapter                           | adapter                                | adapter                               | adapter                                 | adapter                                 |
+| `idempotency`        | adapter (`id` is the model's)     | adapter (`call_id` is the model's)     | adapter (`toolCallId` is the model's) | adapter (`id` is the model's, optional) | adapter (the caller's, when it has one) |
+| `intent_digest`      | adapter                           | adapter                                | adapter                               | adapter                                 | adapter                                 |
+| `effect_correlation` | native: `tool_result.tool_use_id` | native: `function_call_output.call_id` | native: `tool-result.toolCallId`      | native: `ToolMessage.tool_call_id`      | native: the JSON-RPC `id`               |
 
 Read down a column: every framework names the action and correlates the result with the call;
-two of the three hand over the arguments as the object that is hashed and one hands over text.
+four of the five provide an object to hash, while OpenAI supplies the arguments as text.
 Nothing else that authority must be bound to is in the record, and that is not a defect of the
 frameworks: the principal, the target, the expiry, the retry identity and the digest are the
 trusted runtime's to state, because an agent that could state them could state the ones it
-wants. The adapter is the same shape for all three, and it is small.
+wants. The adapter is the same shape for all five, and it is small.
 
 ## The records
+
+**Anthropic**, a `tool_use` content block as the Messages API returns it (read from Anthropic's
+[tool use overview](https://docs.anthropic.com/en/docs/agents-and-tools/tool-use/overview) on
+**2026-12-21**); the result goes back in a user message's `tool_result` content block with the
+same id as `tool_use_id`:
+
+```json
+{
+  "type": "tool_use",
+  "id": "toolu_synthetic_4",
+  "name": "refund_order",
+  "input": { "orderId": "synthetic-1", "amountMinor": 35000, "currency": "USD" }
+}
+```
 
 **OpenAI**, a `function_call` item as the Responses API returns it and as the Agents SDK's
 function tools produce it; the result goes back as `function_call_output` with the same
@@ -103,7 +117,7 @@ const proposal = {
   parameters: call.args,
 };
 
-// The same for all three: the trusted runtime states what the record cannot.
+// The same for all five: the trusted runtime states what the record cannot.
 const captured = new IntentCapture().capture(proposal, {
   tenantId, // the organization
   actor: { id: "synthetic-support-agent", type: "AI_AGENT", runtime: "openai" }, // the principal, from the runtime's own identity

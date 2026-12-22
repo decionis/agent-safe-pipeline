@@ -4,6 +4,11 @@ Every entry names the pull request that made it and the vector that pins it. The
 and hash have not changed for any existing binding since the first vector; the additions were
 optional and absent by default (see §9 of the [specification](./README.md)).
 
+## 2026-12-22: Anthropic Messages API tool use (#616)
+
+- `conformance/frameworks/anthropic.json` shows how a `tool_use` block maps to a proposal.
+  The adapter reads the input object directly. The runtime supplies the idempotency key.
+
 ## 2026-10-30: the key order of §4, as the reference has always written it
 
 - A correction of the text, not of the form. §4 said keys sort by UTF-16 code unit; the reference
