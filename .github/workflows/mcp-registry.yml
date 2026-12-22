@@ -93,14 +93,15 @@ jobs:
             echo "MCP_PRIVATE_KEY is not set; the entry cannot be published." >&2
             exit 1
           fi
-          for attempt in {1..36}; do
+          # npm can take minutes to serve a version it accepted.
+          for attempt in {1..60}; do
             published="$(npm view "$NPM_PACKAGE@$release_version" mcpName 2>/dev/null || true)"
             if [[ "$published" == "$name" ]]; then break; fi
-            if (( attempt == 36 )); then
-              echo "$NPM_PACKAGE@$release_version does not name $name on npm within 180 seconds." >&2
+            if (( attempt == 60 )); then
+              echo "$NPM_PACKAGE@$release_version does not name $name on npm within ten minutes." >&2
               exit 1
             fi
-            sleep 5
+            sleep 10
           done
           archive="$RUNNER_TEMP/mcp-publisher.tar.gz"
           curl -fsSL --retry 3 -o "$archive" \

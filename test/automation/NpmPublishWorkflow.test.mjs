@@ -164,7 +164,7 @@ describe("npm trusted publish workflow", () => {
     const { count, result } = await runPublish({ publicAfter: 0, version: "0.1.3-rc.1" });
 
     assert.equal(result.status, 1);
-    assert.equal(count, 37);
-    assert.match(result.stderr, /did not become public within 180 seconds/);
+    assert.equal(count, 61);
+    assert.match(result.stderr, /did not become public within ten minutes/);
   });
 });
