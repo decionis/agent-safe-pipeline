@@ -24,7 +24,13 @@ describe("the hold seal", () => {
     const seal = CardHoldSeal.fromKey(KEY);
     const sealed = seal.seal("plain", "a");
     const [version, nonce, body, tag] = sealed.split(".") as [string, string, string, string];
-    expect(seal.open(`${version}.${nonce}.${body}.${tag.slice(0, -2)}AA`, "a")).toBeNull();
+    // Flip a bit of the decoded tag: rewriting its last characters can leave
+    // the bytes unchanged, since the final base64url character carries padding.
+    const damaged = Buffer.from(tag, "base64url");
+    damaged[0] = damaged[0]! ^ 0x01;
+    expect(
+      seal.open(`${version}.${nonce}.${body}.${damaged.toString("base64url")}`, "a"),
+    ).toBeNull();
     expect(seal.open(`v2.${nonce}.${body}.${tag}`, "a")).toBeNull();
     expect(seal.open(`${version}.${nonce}.${body}`, "a")).toBeNull();
     expect(seal.open(`${version}.AAAA.${body}.${tag}`, "a")).toBeNull();
