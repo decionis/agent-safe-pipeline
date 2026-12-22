@@ -17,7 +17,8 @@ else
   echo "::error::Cannot verify decionis@$VERSION (registry HTTP $status)."
   exit 1
 fi
-for _ in {1..12}; do
+# npm can take minutes to serve a version it accepted (decionis 0.4.0 took three and a half).
+for _ in {1..60}; do
   if curl -fsSL --retry 2 "$url" -o "$temporary/registry.tgz" &&
     cmp "$archive" "$temporary/registry.tgz" &&
     curl -fsS "https://registry.npmjs.org/decionis/$VERSION" |
@@ -26,7 +27,7 @@ for _ in {1..12}; do
       jq -e --arg tag "$NPM_TAG" --arg version "$VERSION" '.[$tag] == $version' >/dev/null; then
     exit 0
   fi
-  sleep 5
+  sleep 10
 done
-echo "::error::Registry bytes, npm provenance and dist-tag must all match."
+echo "::error::Registry bytes, npm provenance and dist-tag must all match within ten minutes."
 exit 1
