@@ -409,9 +409,18 @@ runtime for Decionis Control, then holds the call while Decionis asks that perso
    emails you, and creates your workspace.
 
 2. Open decionis.com once to finish setting up the workspace.
-3. Create an organization API key in the Decionis console. You need this key. Your own CLI session
-   cannot open a managed escalation. A key from `agentsafe login --provision` is provisional and
-   runs in shadow only.
+3. Create an organization API key. As the workspace's owner or an admin, signed in from step 1:
+
+   ```bash
+   npx -y decionis keys create --name agentsafe
+   ```
+
+   It prints the key once, with your organization's id. The key can decide and read policy, and
+   nothing else, and it expires in 90 days unless you pass `--expires-in-days` (up to 365).
+   `decionis` 0.4.0 or later has the command; the Decionis console creates keys too. You need a
+   key: your own CLI session cannot open a managed escalation, and a key from
+   `agentsafe login --provision` is provisional and runs in shadow only.
+
 4. Store the key for AgentSafe:
 
    ```bash

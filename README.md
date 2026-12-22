@@ -227,7 +227,8 @@ the profile, each client's configuration, servers reached by URL, and what each 
 means. To see a person approve a held call, follow
 [Try a real approval](./docs/authority/mcp-server.md#try-a-real-approval) there:
 `npx -y decionis account create` creates a Decionis account from the terminal. A key from
-`login --provision` decides in shadow only, so managed approval needs an organization API key. An
+`login --provision` decides in shadow only, so managed approval needs an organization API key, which
+`npx -y decionis keys create` mints for a workspace owner or admin. An
 MCP server you write governs its own tools with [`McpGuard`](./docs/authority/mcp-interception.md).
 
 ## Install

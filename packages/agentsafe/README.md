@@ -121,7 +121,8 @@ To govern your own server, follow
 configuration, servers reached by URL, and what each start-up refusal means. To see a person
 approve a held call, see
 [Try a real approval](https://github.com/decionis/agent-safe-pipeline/blob/master/docs/authority/mcp-server.md#try-a-real-approval): it needs a Decionis
-account (`npx -y decionis account create`) and an organization API key, because a
+account (`npx -y decionis account create`) and an organization API key
+(`npx -y decionis keys create`), because a
 `login --provision` key decides in shadow only.
 
 ## In an agent framework
