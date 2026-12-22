@@ -8,6 +8,7 @@ export function usage(version: string): string {
     "",
     "Gateway",
     "  init                 Write agentsafe.yaml for this directory",
+    "                       --workspace-default pins the runtime key's workspace mode in a fresh named config",
     "  proxy                Run the gateway (--upstream URL, --port N, --mode SHADOW|ENFORCEMENT)",
     "  run                  Run the gateway from agentsafe.yaml (same command, file first)",
     "  intercept            Run the transparent interceptor: observe every destination, govern the listed ones",

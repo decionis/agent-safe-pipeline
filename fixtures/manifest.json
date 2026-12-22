@@ -1593,6 +1593,12 @@
       "containsCustomerData": false
     },
     {
+      "path": "packages/agentsafe/test/cli/WorkspaceInit.test.ts",
+      "family": "Unit-test fixture",
+      "source": "synthetic",
+      "containsCustomerData": false
+    },
+    {
       "path": "packages/agentsafe/test/config/CardOutcomesConfig.test.ts",
       "family": "Unit-test fixture",
       "source": "synthetic",

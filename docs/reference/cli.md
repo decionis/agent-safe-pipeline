@@ -14,13 +14,22 @@ Writes `agentsafe.yaml` in the current directory and modifies nothing else. It r
 `package.json` for a port a `dev`, `start` or `serve` script names, and `openapi.yaml`, `.yml` or
 `.json` for the consequential operations ([routes](../gateway/routes.md)).
 
-| Option             | Meaning                                                             |
-| ------------------ | ------------------------------------------------------------------- |
-| `--upstream <url>` | the service to protect; else the hint, else `http://localhost:3000` |
-| `--port <n>`       | the gateway's port, 8080 by default                                 |
-| `--mode <m>`       | `enforcement` (default) or `shadow`                                 |
-| `--config <file>`  | where to write, instead of `./agentsafe.yaml`                       |
-| `--force`          | replace a file that exists                                          |
+| Option                | Meaning                                                                       |
+| --------------------- | ----------------------------------------------------------------------------- |
+| `--upstream <url>`    | the service to protect; else the hint, else `http://localhost:3000`           |
+| `--port <n>`          | the gateway's port, 8080 by default                                           |
+| `--mode <m>`          | `enforcement` (default) or `shadow`                                           |
+| `--config <file>`     | where to write, instead of `./agentsafe.yaml`                                 |
+| `--force`             | replace a file that exists                                                    |
+| `--workspace-default` | read the runtime key's workspace mode once and pin it in a fresh named config |
+
+`agentsafe init --workspace-default` creates `agentsafe.workspace.yaml`. Start that gateway
+with `agentsafe proxy --config agentsafe.workspace.yaml`. Use `--config` to choose another
+fresh filename. This option requires an organization runtime key with `decision:read` at its
+HTTPS authority. The config stores the authority endpoint, organization ID and resolved mode.
+A failed lookup stops setup. Existing files, the auto-loaded `agentsafe.yaml`, `--force` and
+`--mode` are refused by this option. Subsequent starts use the pinned config and the usual
+flag and environment precedence.
 
 ### `agentsafe proxy`, `agentsafe run`, `agentsafe gateway`
 

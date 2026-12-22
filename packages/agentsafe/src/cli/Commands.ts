@@ -6,7 +6,7 @@ import { runDoctor } from "./Doctor.js";
 import { runDossier } from "./Dossier.js";
 import { runIdentity } from "./Identity.js";
 import { commandUsage, usage } from "./Help.js";
-import { runInit } from "./Init.js";
+import { runInitCommand } from "./Init.js";
 import { runHost } from "./Host.js";
 import { runIntercept } from "./Intercept.js";
 import { runLogin, runLogout } from "./Login.js";
@@ -49,7 +49,7 @@ export async function runGatewayCommand(
 ): Promise<void> {
   switch (command) {
     case "init":
-      runInit(io, argv);
+      await runInitCommand(io, argv);
       return;
     case "proxy":
     case "gateway":

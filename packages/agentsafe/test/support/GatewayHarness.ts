@@ -182,6 +182,10 @@ export function fakeProcess(
     write: (path, text, mode) => {
       stored.set(path, { text, mode });
     },
+    create: (path, text) => {
+      if (stored.has(path)) throw new Error("EEXIST");
+      stored.set(path, { text, mode: 0o600 });
+    },
     append: (path, mode) => {
       if (!stored.has(path)) stored.set(path, { text: "", mode });
       return (text) => {

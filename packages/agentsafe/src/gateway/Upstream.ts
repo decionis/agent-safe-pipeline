@@ -22,6 +22,27 @@ export class UpstreamResponseTooLarge extends Error {
   }
 }
 
+/** The whole response, or a refusal once it passes the bound. */
+export async function readBoundedResponse(response: Response, maxBytes: number): Promise<Buffer> {
+  if (response.body === null) return Buffer.alloc(0);
+  const chunks: Uint8Array[] = [];
+  let size = 0;
+  const reader = response.body.getReader();
+  try {
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      size += value.byteLength;
+      if (size > maxBytes) throw new UpstreamResponseTooLarge();
+      chunks.push(value);
+    }
+  } finally {
+    reader.releaseLock();
+    if (size > maxBytes) await response.body.cancel().catch(() => undefined);
+  }
+  return Buffer.concat(chunks);
+}
+
 /** Headers that describe one hop and are never carried to the next. */
 const HOP_BY_HOP: ReadonlySet<string> = new Set([
   "connection",
@@ -261,29 +282,8 @@ export class Upstream {
     return {
       status: response.status,
       headers: relayed,
-      body: await Upstream.read(response, this.options.maxResponseBytes),
+      body: await readBoundedResponse(response, this.options.maxResponseBytes),
     };
-  }
-
-  /** The whole body, or a refusal once it passes the bound; never a partial relay. */
-  private static async read(response: Response, maxBytes: number): Promise<Buffer> {
-    if (response.body === null) return Buffer.alloc(0);
-    const chunks: Uint8Array[] = [];
-    let size = 0;
-    const reader = response.body.getReader();
-    try {
-      for (;;) {
-        const { done, value } = await reader.read();
-        if (done) break;
-        size += value.byteLength;
-        if (size > maxBytes) throw new UpstreamResponseTooLarge();
-        chunks.push(value);
-      }
-    } finally {
-      reader.releaseLock();
-      if (size > maxBytes) await response.body.cancel().catch(() => undefined);
-    }
-    return Buffer.concat(chunks);
   }
 
   public close(): void {

@@ -2652,6 +2652,7 @@ export function renderConfigFile(options: {
   readonly upstream: string;
   readonly listen: string;
   readonly mode: GatewayMode;
+  readonly workspace?: { readonly endpoint: string; readonly tenantId: string };
   readonly routes: readonly RouteConfig[];
 }): string {
   const routes =
@@ -2685,12 +2686,20 @@ export function renderConfigFile(options: {
     "",
     "gateway:",
     `  listen: "${options.listen}"`,
-    `  upstream: "${options.upstream}"`,
+    `  upstream: ${JSON.stringify(options.upstream)}`,
     "",
     "authority:",
-    "  # Without DECIONIS_API_KEY the local demo authority answers, with a",
-    "  # synthetic policy on loopback; it is refused in production.",
-    "  # endpoint: https://api.decionis.com",
+    ...(options.workspace
+      ? [
+          "  kind: decionis",
+          `  endpoint: ${JSON.stringify(options.workspace.endpoint)}`,
+          `  tenantId: ${JSON.stringify(options.workspace.tenantId)}`,
+        ]
+      : [
+          "  # Without DECIONIS_API_KEY the local demo authority answers, with a",
+          "  # synthetic policy on loopback; it is refused in production.",
+          "  # endpoint: https://api.decionis.com",
+        ]),
     `  mode: ${options.mode.toLowerCase()}`,
     "  failurePolicy: failClosed",
     "",
