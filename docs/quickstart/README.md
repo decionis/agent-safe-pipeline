@@ -58,7 +58,7 @@ agentsafe proxy --upstream http://localhost:3000 --port 8080
 ```
 
 ```text
-AgentSafe 1.1.0
+AgentSafe 1.2.0
 
 Gateway      http://127.0.0.1:8080
 Upstream     http://localhost:3000

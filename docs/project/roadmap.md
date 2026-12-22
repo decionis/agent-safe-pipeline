@@ -114,6 +114,8 @@ intercept`, the redirect as the `<version>-init` image, a Kubernetes Component a
   on their own device for MCP tool calls; an evidence file that outlives an MCP client's log; and
   the library's `/testing` entry point
   ([tag v1.1.0](https://github.com/decionis/agent-safe-pipeline/releases/tag/v1.1.0)).
+- `v1.2.0` adds an explicit workspace-default option when a runtime-key holder creates a
+  fresh self-run gateway config. [CLI reference](../reference/cli.md#agentsafe-init)
 
 See [GitHub Releases](https://github.com/decionis/agent-safe-pipeline/releases) and the
 [release-verification guide](../../CONTRIBUTING.md#releases) for immutable artifacts and verification

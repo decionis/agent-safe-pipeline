@@ -3,6 +3,14 @@
 Releases of `@decionis/agent-safe-pipeline` (the library) and `@decionis/agentsafe` (the runtime).
 Each entry names what an adopter can rely on and what they must do, if anything.
 
+## Library 1.2.0, runtime 1.2.0 — 2026-12-22
+
+`agentsafe init --workspace-default` creates a fresh self-run gateway config with the
+authenticated runtime key's workspace mode. The CLI reads the mode once over HTTPS and pins
+the organization ID, authority endpoint and mode in the new file. Start it with
+`agentsafe proxy --config agentsafe.workspace.yaml`. Setup requires a valid response from
+the authority and exclusive creation of the target file. [CLI reference](./docs/reference/cli.md#agentsafe-init)
+
 ## Library 1.1.0, runtime 1.1.0 — 2026-12-22
 
 A minor release under the [1.0 compatibility promise](./COMPATIBILITY.md#the-10-compatibility-promise):
