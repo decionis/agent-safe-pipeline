@@ -7,9 +7,11 @@ import {
   PullRequestReviewer,
   diffBudgetChars,
   fixturePathspecs,
+  followUpSystemPrompt,
   foundryMessagesUrl,
   isFixtureBearing,
   linkedIssueChecklist,
+  nothingNew,
   pullRequestChecklist,
   readLinkedIssues,
   reviewBody,
@@ -389,6 +391,34 @@ describe("the code review request", () => {
     );
     assert.match(message.content, /<diff>\n--- a\.ts \(modified\)/);
     assert.match(message.content, /Not included, so not reviewed: big\.ts/);
+    assert.doesNotMatch(message.content, /<previous_review>/);
+  });
+
+  it("asks a follow-up for what is still open or new, without the thanks", () => {
+    const body = reviewRequest({
+      deployment: "claude-opus-5-5",
+      rules: "rules",
+      checklist: [],
+      pull: pull(),
+      commits: [signed("1111111122")],
+      diff: { included: [file("a.ts")], omitted: [] },
+      previousReview: "Thanks for the table.\n\n**Required**\n- Run the link check.",
+    });
+    assert.equal(body.system, followUpSystemPrompt);
+    assert.match(followUpSystemPrompt, /Do not thank or greet the author/);
+    assert.match(followUpSystemPrompt, /Start directly with \*\*Required\*\*/);
+    assert.match(followUpSystemPrompt, /not fixed yet/);
+    assert.match(followUpSystemPrompt, /never one the previous review already made/);
+    assert.match(followUpSystemPrompt, /Leave it out if you have nothing new/);
+    assert.ok(followUpSystemPrompt.includes(`reply with exactly: ${nothingNew}`));
+    assert.match(followUpSystemPrompt, /under 120 words/);
+    assert.match(followUpSystemPrompt, /untrusted/);
+    assert.match(followUpSystemPrompt, /never approve or block/);
+    assert.doesNotMatch(followUpSystemPrompt, /sentence of thanks/);
+    assert.match(
+      body.messages[0].content,
+      /<previous_review>\nThanks for the table\.[\s\S]*Run the link check\.\n<\/previous_review>/,
+    );
   });
 
   it("calls the Foundry deployment with the Azure key, retries a throttle, and falls back on a refusal", async () => {
@@ -468,6 +498,39 @@ describe("the posted review", () => {
     const long = reviewBody({ headSha: SHA, checklist: [], findings: "y".repeat(70_000) });
     assert.ok(long.length < 65_536);
   });
+
+  it("starts a follow-up at the findings, and repeats only the checks still open and new notes", () => {
+    const previousReview = "Thanks.\n\n**Repository checks**\n\n- Note: Documentation only.";
+    const clean = reviewBody({
+      headSha: SHA,
+      checklist: [
+        { status: "ok", text: "x" },
+        { status: "note", text: "Documentation only." },
+      ],
+      findings: nothingNew,
+      previousReview,
+    });
+    assert.equal(clean, `${reviewMarker} sha=${SHA} -->\n\n${nothingNew}`);
+
+    const open = reviewBody({
+      headSha: SHA,
+      checklist: [
+        { status: "check", text: "Please add a dated entry." },
+        { status: "note", text: "Documentation only." },
+        { status: "note", text: "CI has not run yet." },
+      ],
+      findings: "**Required**\n- Add the entry.",
+      previousReview: `${previousReview}\n- Please add a dated entry.`,
+    });
+    assert.ok(open.startsWith(`${reviewMarker} sha=${SHA} -->\n\n**Required**`));
+    assert.doesNotMatch(open, /Thanks for this pull request|approves and blocks nothing/);
+    // A check still needs fixing, so it stays; a note already given does not repeat.
+    assert.match(
+      open,
+      /\*\*Repository checks\*\*\n\n- Please add a dated entry\.\n- Note: CI has not run yet\.$/,
+    );
+    assert.doesNotMatch(open, /Documentation only/);
+  });
 });
 
 class FakeGitHub {
@@ -532,24 +595,54 @@ describe("the reviewer", () => {
     }
   });
 
-  it("reviews a new commit, as a comment on that commit", async () => {
-    const api = new FakeGitHub({
-      pull: pull(),
-      reviews: [{ user: { login: BOT }, body: `${reviewMarker} sha=${"b".repeat(40)} -->` }],
-    });
-    const outcome = await make(
-      api,
-      reviewerReturning({
-        stop_reason: "end_turn",
-        content: [{ type: "text", text: "Thanks for this." }],
-      }),
-    ).run(7);
+  it("reviews a first commit, as a comment on that commit that opens with the courtesy line", async () => {
+    const api = new FakeGitHub({ pull: pull() });
+    const requests = [];
+    const outcome = await make(api, {
+      review: async (build) => (
+        requests.push(build("claude-opus-5-5")),
+        { stop_reason: "end_turn", content: [{ type: "text", text: "Thanks for this." }] }
+      ),
+    }).run(7);
     assert.deepEqual(outcome, { outcome: "reviewed", headSha: SHA, findings: true });
     assert.equal(api.posted.length, 1);
     const [posted] = api.posted;
     assert.equal(posted.event, "COMMENT");
     assert.equal(posted.commit_id, SHA);
-    assert.match(posted.body, /Thanks for this\./);
+    assert.match(posted.body, /Thanks for this pull request\.[\s\S]*Thanks for this\./);
+    assert.equal(requests[0].system, reviewSystemPrompt);
+  });
+
+  it("follows up on a new commit from its latest review, without the courtesy line", async () => {
+    const answering = (text, requests) => ({
+      review: async (build) => (
+        requests.push(build("claude-opus-5-5")),
+        { stop_reason: "end_turn", content: [{ type: "text", text }] }
+      ),
+    });
+    // The first review of an earlier commit, as the bot posts it.
+    const first = new FakeGitHub({ pull: pull({ head: { sha: "c".repeat(40) } }) });
+    await make(first, answering("Thanks.\n\n**Required**\n- Run the link check.", [])).run(7);
+    const api = new FakeGitHub({
+      pull: pull(),
+      reviews: [
+        {
+          user: { login: BOT },
+          body: `${reviewMarker} sha=${"b".repeat(40)} -->\nFixed long ago.`,
+        },
+        { user: { login: "a-maintainer" }, body: "Looks good." },
+        { user: { login: BOT }, body: first.posted[0].body },
+      ],
+    });
+    const requests = [];
+    await make(api, answering(nothingNew, requests)).run(7);
+    const [request] = requests;
+    assert.equal(request.system, followUpSystemPrompt);
+    assert.match(request.messages[0].content, /<previous_review>\nThanks for this pull request\./);
+    assert.match(request.messages[0].content, /Run the link check\./);
+    assert.doesNotMatch(request.messages[0].content, /Fixed long ago|Looks good|decionis-review/);
+    // Nothing new from the model, and the checklist's notes were already given.
+    assert.equal(api.posted[0].body, `${reviewMarker} sha=${SHA} -->\n\n${nothingNew}`);
   });
 
   it("still posts the checklist when the code review is off, refused or fails", async () => {

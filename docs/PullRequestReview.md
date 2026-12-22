@@ -6,14 +6,26 @@ maintainer's. Each new commit gets one review, posted as a comment. It never
 approves and never requests changes, so it cannot stand in for the CODEOWNER
 approval `master` requires; a maintainer still reviews and decides.
 
-A review is short, clear and encouraging, the way a maintainer would write it:
+The first review of a pull request is short, clear and encouraging, the way a
+maintainer would write it:
 
-- one sentence of thanks that names something the change does well;
+- a line saying it is an automated first look that approves and blocks nothing,
+  then one sentence of thanks that names something the change does well;
 - **Required**: only what must change before it can merge, each with the file
   and line;
 - **Optional**: at most three suggestions;
 - **Repository checks**: the rules below that need attention, or "Nothing to
   fix".
+
+A review of a later commit is a follow-up, shorter and focused. Claude gets the
+bot's latest review, and the follow-up:
+
+- has no courtesy line and no thanks, and starts at **Required**: what this
+  commit still has to fix, from the last review or new;
+- has **Optional** only for new suggestions, never one already made;
+- repeats a repository check only while it still needs fixing, and a note only
+  if the last review did not give it;
+- says "Nothing new to fix since the last review." when there is nothing else.
 
 ## What it checks
 
