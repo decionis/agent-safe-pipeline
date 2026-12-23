@@ -246,7 +246,9 @@ field list). Calls to Decionis carry the runtime's version and install surface i
 `User-Agent`, and nothing about the machine or the person ([telemetry](../reference/telemetry.md)).
 To go back, delete the key: `agentsafe logout` removes the file.
 
-With a key your organization already has:
+An owned organization's key comes from the Decionis console:
+[start a free workspace](https://decionis.com/start?source=agentsafe.quickstart), then create a key
+under Settings › Agent keys. With that key, or one your organization already has:
 
 ```bash
 agentsafe login   # stores the key for this user alone
