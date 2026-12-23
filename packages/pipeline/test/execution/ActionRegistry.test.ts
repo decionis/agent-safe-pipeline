@@ -1,3 +1,4 @@
+import { ProviderLookup } from "../../src/execution/ProviderLookup.js";
 import { z } from "zod";
 import { describe, expect, it, vi } from "vitest";
 import {
@@ -216,6 +217,88 @@ describe("ActionRegistry", () => {
     }
   });
 
+  it("bounds a stalled shared lookup, ignores its late answer and permits a fresh lookup", async () => {
+    vi.useFakeTimers();
+    try {
+      let late!: (answer: { status: "NOT_EXECUTED" }) => void;
+      let signal: AbortSignal | undefined;
+      const read = vi
+        .fn()
+        .mockImplementationOnce((ctx) => {
+          signal = ctx.signal;
+          return new Promise((resolve) => {
+            late = resolve;
+          });
+        })
+        .mockResolvedValue({ status: "COMPLETED", result: "receipt" });
+      const registry = new ActionRegistry({ reconciliationTimeoutMs: 25 })
+        .register("refund_order", {
+          parametersSchema: z.object({ amount: z.number() }),
+          execute: vi.fn(),
+          reconcile: read,
+        })
+        .seal();
+      const intent = captured();
+      const poll = () => registry.reconcile(intent, intent.intent.idempotencyKey);
+      const calls = [poll(), poll()];
+      await vi.advanceTimersByTimeAsync(25);
+      await expect(Promise.all(calls)).resolves.toEqual([
+        { status: "UNKNOWN" },
+        { status: "UNKNOWN" },
+      ]);
+      expect(signal?.aborted).toBe(true);
+      expect(read).toHaveBeenCalledTimes(1);
+      const replacement = poll();
+      late({ status: "NOT_EXECUTED" });
+      await expect(replacement).resolves.toEqual({ status: "COMPLETED", result: "receipt" });
+      expect(read).toHaveBeenCalledTimes(2);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("detaches an aborted waiter, cancels an abandoned lookup and skips a pre-aborted call", async () => {
+    let release!: (answer: { status: "NOT_EXECUTED" }) => void;
+    const providerSignals: AbortSignal[] = [];
+    const registry = new ActionRegistry()
+      .register("refund_order", {
+        parametersSchema: z.object({ amount: z.number() }),
+        execute: vi.fn(),
+        reconcile: ({ signal }) => {
+          providerSignals.push(signal!);
+          return new Promise((resolve) => {
+            release = resolve;
+          });
+        },
+      })
+      .seal();
+    const intent = captured();
+    const poll = (signal?: AbortSignal) =>
+      registry.reconcile(intent, intent.intent.idempotencyKey, signal ? { signal } : {});
+    await expect(poll(AbortSignal.abort())).resolves.toEqual({ status: "UNKNOWN" });
+    expect(providerSignals).toHaveLength(0);
+    const first = new AbortController();
+    const leaving = poll(first.signal);
+    const surviving = poll();
+    await Promise.resolve();
+    first.abort();
+    await expect(leaving).resolves.toEqual({ status: "UNKNOWN" });
+    expect(providerSignals[0]?.aborted).toBe(false);
+    release({ status: "NOT_EXECUTED" });
+    await expect(surviving).resolves.toEqual({ status: "NOT_EXECUTED" });
+    const last = new AbortController();
+    const alone = poll(last.signal);
+    await Promise.resolve();
+    last.abort();
+    await expect(alone).resolves.toEqual({ status: "UNKNOWN" });
+    expect(providerSignals[1]?.aborted).toBe(true);
+    for (const invalid of [0, -1, 0.5, 60_001, Infinity, NaN]) {
+      expect(() => new ActionRegistry({ reconciliationTimeoutMs: invalid })).toThrow(
+        "RECONCILIATION_TIMEOUT_INVALID",
+      );
+    }
+  });
+
   it("converts malformed or rejected reconciliation into UNKNOWN", async () => {
     const reconcile = vi
       .fn()
@@ -240,4 +323,12 @@ describe("ActionRegistry", () => {
       "RECONCILIATION_BINDING_MISMATCH",
     );
   });
+});
+
+it("settles later observers of the same provider read immediately", async () => {
+  const answer = { status: "NOT_FOUND" } as const;
+  const lookup = new ProviderLookup(1000, async () => answer);
+  expect(await lookup.wait()).toBe(answer);
+  expect(await lookup.wait()).toBe(answer);
+  expect(await lookup.wait(AbortSignal.abort())).toEqual({ status: "UNKNOWN" });
 });

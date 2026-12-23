@@ -126,6 +126,7 @@ export class RegistryExecutor implements NativeExecutor<
   public async reconcile(context: ReconcileContext): Promise<ReconcileResult<unknown>> {
     return await this.registry.reconcile(context.intent, context.idempotencyKey, {
       providerReference: context.providerReference,
+      ...(context.signal === undefined ? {} : { signal: context.signal }),
       ...(context.authorization === undefined ? {} : { authorization: context.authorization }),
     });
   }

@@ -378,6 +378,8 @@ export function providerReferenceOf(value: unknown): string | null {
 
 /** What a reconciliation is asked about: the attempt, by the identifiers it was bound to. */
 export interface ReconcileContext {
+  /** Cancels the read-only provider lookup. */
+  readonly signal?: AbortSignal;
   readonly intent: CapturedIntent;
   readonly prepared: PreparedAction;
   readonly idempotencyKey: string;

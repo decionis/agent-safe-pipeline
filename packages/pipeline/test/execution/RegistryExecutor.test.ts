@@ -218,14 +218,17 @@ describe("RegistryExecutor", () => {
       scope: null,
     };
     await executor.reconcile({ ...context, providerReference: null });
+    const signal = new AbortController().signal;
     await executor.reconcile({
       ...context,
+      signal,
       providerReference: "fixture_refund_ref_2",
       authorization: authorization(intent.intentHash),
     });
     expect(hints).toStrictEqual([
       { providerReference: null },
       {
+        signal,
         providerReference: "fixture_refund_ref_2",
         authorization: authorization(intent.intentHash),
       },

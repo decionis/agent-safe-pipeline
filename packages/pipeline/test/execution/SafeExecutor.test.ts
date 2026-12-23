@@ -930,6 +930,51 @@ describe("SafeExecutor", () => {
     },
   );
 
+  it("propagates cancellation to the provider and preserves a longer configured lookup deadline", async () => {
+    const signals: (AbortSignal | undefined)[] = [];
+    let finish: (() => void) | undefined;
+    const registry = new ActionRegistry({ reconciliationTimeoutMs: 9_000 })
+      .register("refund_order", {
+        parametersSchema: z.object({ amount: z.number(), currency: z.string() }),
+        execute: async ({ dispatch }) =>
+          await dispatch.run(async () => {
+            throw new Error("response lost");
+          }),
+        reconcile: async ({ signal }) => {
+          signals.push(signal);
+          return await new Promise<{ status: "COMPLETED"; result: string }>((resolve) => {
+            finish = () => resolve({ status: "COMPLETED", result: "original" });
+          });
+        },
+      })
+      .seal();
+    const pair = createFixtureAuthorityPair(() => "ALLOW", { unsafeAllowDevelopmentFixture: true });
+    const intent = captured(),
+      executor = new SafeExecutor(registry, pair.verifier);
+    const attempt = await executor.run(intent, await pair.authority.evaluate(intent));
+    if (attempt.outcome !== "UNKNOWN_AFTER_DISPATCH") throw new Error("TEST_EXPECTED_UNKNOWN");
+
+    vi.useFakeTimers();
+    try {
+      const caller = new AbortController();
+      const first = executor.reconcile(intent, attempt.recovery, caller.signal);
+      await vi.advanceTimersByTimeAsync(0);
+      expect(signals[0]?.aborted).toBe(false);
+      caller.abort();
+      expect(await first).toMatchObject({ outcome: "UNKNOWN_AFTER_DISPATCH" });
+      expect(signals[0]?.aborted).toBe(true);
+
+      const second = executor.reconcile(intent, attempt.recovery);
+      await vi.advanceTimersByTimeAsync(6_000);
+      expect(signals).toHaveLength(2);
+      expect(signals[1]?.aborted).toBe(false);
+      finish?.();
+      expect(await second).toMatchObject({ outcome: "COMPLETED", result: "original" });
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it("reconciles concurrent recovery attempts once and returns the provider's original result", async () => {
     let release: (() => void) | undefined;
     const reconcile = vi.fn(

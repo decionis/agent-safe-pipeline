@@ -1,6 +1,7 @@
 import type { z } from "zod";
 import type { CapturedIntent } from "../intent/ExecutionIntent.js";
 import type { VerifiedAuthorization } from "./AuthorizationVerifier.js";
+import { ProviderLookup } from "./ProviderLookup.js";
 import { providerReferenceOf } from "./NativeExecutor.js";
 
 export interface ActionExecutionContext<TParameters> {
@@ -38,6 +39,8 @@ export interface ProviderDispatch {
 }
 
 export interface ActionReconciliationContext<TParameters> {
+  /** Aborted when the lookup expires or all callers leave. */
+  readonly signal?: AbortSignal;
   readonly intent: CapturedIntent;
   readonly parameters: TParameters;
   readonly idempotencyKey: string;
@@ -49,6 +52,7 @@ export interface ActionReconciliationContext<TParameters> {
 
 /** What a reconciliation knows about the attempt beyond its intent and key. */
 export interface ReconciliationHints {
+  readonly signal?: AbortSignal;
   readonly providerReference?: string | null;
   readonly authorization?: VerifiedAuthorization;
 }
@@ -175,8 +179,16 @@ export class ActionRegistry {
   private readonly actions = new Map<string, RegisteredAction>();
   private readonly pendingReconciliations = new Map<
     string,
-    Promise<ProviderReconciliation<unknown>>
+    ProviderLookup<ProviderReconciliation<unknown>>
   >();
+  /** Explicit override, shared with the facade's native runner. */
+  public readonly reconciliationTimeoutMs?: number;
+
+  public constructor(options: { readonly reconciliationTimeoutMs?: number } = {}) {
+    if (options.reconciliationTimeoutMs !== undefined) {
+      this.reconciliationTimeoutMs = ProviderLookup.timeout(options.reconciliationTimeoutMs);
+    }
+  }
   private sealed = false;
 
   public register<TParameters, TResult>(
@@ -318,12 +330,15 @@ export class ActionRegistry {
 
     const key = `${captured.intentHash}\u0000${idempotencyKey}`;
     const pending = this.pendingReconciliations.get(key);
-    if (pending !== undefined) return await pending;
+    if (hints.signal?.aborted) return { status: "UNKNOWN" };
+    if (pending !== undefined) return await pending.wait(hints.signal);
 
-    const reconciliation = Promise.resolve()
-      .then(async () =>
+    const reconciliation = new ProviderLookup(
+      ProviderLookup.timeout(this.reconciliationTimeoutMs),
+      async (signal) =>
         this.validReconciliation(
           await handler.reconcile?.({
+            signal,
             intent: captured,
             parameters: parameters.data,
             idempotencyKey,
@@ -331,11 +346,10 @@ export class ActionRegistry {
             ...(hints.authorization === undefined ? {} : { authorization: hints.authorization }),
           }),
         ),
-      )
-      .catch((): ProviderReconciliation<unknown> => ({ status: "UNKNOWN" }))
-      .finally(() => this.pendingReconciliations.delete(key));
+      () => this.pendingReconciliations.delete(key),
+    );
     this.pendingReconciliations.set(key, reconciliation);
-    return await reconciliation;
+    return await reconciliation.wait(hints.signal);
   }
 
   private validReconciliation(value: unknown): ProviderReconciliation<unknown> {

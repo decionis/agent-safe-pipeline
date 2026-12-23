@@ -98,6 +98,7 @@ export class SafeExecutor {
       ...(options?.boundaryId === undefined ? {} : { boundaryId: options.boundaryId }),
       ...(options?.workloadDigest === undefined ? {} : { workloadDigest: options.workloadDigest }),
       ...(options?.attempts === undefined ? {} : { attempts: options.attempts }),
+      reconciliationTimeoutMs: registry.reconciliationTimeoutMs,
       enforceDispatchWindow: false,
       reportReconciliations: false,
     });
@@ -196,10 +197,12 @@ export class SafeExecutor {
   public async reconcile<TResult = unknown>(
     captured: CapturedIntent,
     recovery: ExecutionRecoveryReference,
+    signal?: AbortSignal,
   ): Promise<ExecutionReconciliationResult<TResult>> {
     return (await this.runner.reconcile(this.executor, {
       captured,
       recovery,
+      ...(signal === undefined ? {} : { signal }),
       action: captured,
     })) as ExecutionReconciliationResult<TResult>;
   }
