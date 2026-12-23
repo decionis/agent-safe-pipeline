@@ -31,7 +31,7 @@ Active exploitation, credential exposure, or material user risk may require fast
 
 ## Supported versions
 
-Before the first stable release, only the latest tagged `0.x` version receives security fixes.
+The latest `1.x` minor release receives security fixes. The `0.x` line has reached end of life.
 Consumers should pin exact versions and review release notes. Prerelease and end-of-life behavior is
 defined in the [maintenance and version-support policy](./docs/project/maintenance.md).
 

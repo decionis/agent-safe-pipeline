@@ -57,6 +57,21 @@ The following gates were observed failing on 2026-08-15 before their controls we
 | Evidence bundle      | One byte appended to `posture.json`, then a manifest edited after it was signed                  | The verifier reported `BUNDLE_FILE_DIGEST_MISMATCH` naming the file, and `BUNDLE_SIGNATURE_INVALID` with `establishes` back at `INTERNAL_CONSISTENCY`; both are asserted in `pnpm examples:prove` rather than only in unit tests                                                                                                                                                        |
 | Manifest conformance | `AUTHORITY_CIDR_PLACEHOLDER` replaced with `0.0.0.0/0`, and an `ipBlock` added to the agent zone | `pnpm test:automation` reported both, on the two assertions that own them; the shipped manifests then passed all twenty. Writing the gate also found two defects in the earlier single-file manifest, which named `EXECUTOR_ESCALATION=MANAGED` beside `EXECUTOR_MODE=SHADOW` and a principals file beside the legacy tenant and actor variables, either of which is a refusal to start |
 
+## Vulnerability-response tabletop · 2026-12-20
+
+| Role in the walkthrough                    | Step exercised                                                                                                                                                                                                                                             |
+| ------------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Security owner (private reporting contact) | Used the fictional duplicate-grant report to walk through private intake, acknowledgement within two business days, assignment to an incident responder and initial severity assessment. The simulated impact warranted the high-severity response target. |
+| Incident responder                         | Scoped the supported release, routed the hypothetical fix to a private advisory fork, identified the regression and review gates, and applied the seven-day reporter update cadence.                                                                       |
+| Release coordinator                        | Traced verification on the proposed patch commit through the protected release workflow, checksums, SBOM and signed release evidence. Located the corresponding artifacts for the published 1.0.0 release.                                                 |
+| Reporter liaison (incident responder)      | Linked a simulated duplicate privately, preserved the reporters’ separate credit choices including anonymity, and walked through coordinated disclosure, private notification, link verification and case retention at closure.                            |
+
+This was a desk walkthrough of the roles in the [response workflow](./docs/vulnerability-response.md).
+It exposed a stale supported-version statement in `SECURITY.md`, corrected with this record.
+Human acknowledgement of the handoffs and independent maintainer review are outstanding.
+[Issue #606](https://github.com/decionis/agent-safe-pipeline/issues/606) tracks both and confirmation
+of the proposed next exercise on 2027-12-20, or earlier after a material process change.
+
 ## Known gaps and external dependencies
 
 - npm trusted publishing produced `v0.1.3-rc.2` with SLSA provenance. The npm and GitHub release
