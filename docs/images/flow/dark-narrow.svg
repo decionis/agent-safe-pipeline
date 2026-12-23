@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="360" height="560" viewBox="0 0 360 560" role="img" aria-labelledby="title desc">
   <title id="title">How AgentSafe sits between an agent and an API</title>
-  <desc id="desc">An agent sends its request to agentsafe proxy instead of the API. The gateway captures the exact action and asks Decionis, which decides under the organization's policy. Allowed: the exact request is forwarded once, on a single-use grant. Escalated: it is held until a verified person approves that exact action, then forwarded once. Blocked: it is refused and nothing reaches the API. Every outcome leaves chained evidence, a signed Decision Dossier.</desc>
+  <desc id="desc">An agent sends its request to agentsafe proxy instead of the API. The gateway captures the exact action and asks Decionis, which decides under the organization's policy. Allowed: the exact request is forwarded once, on a single-use grant. Escalated: it is held until a verified person approves that exact action, then forwarded once. Blocked: it is refused and nothing reaches the API. With Decionis deciding, every outcome leaves a signed Decision Dossier.</desc>
   <defs>
     <marker id="line" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#656c76"/></marker>
     <marker id="allow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#3fb950"/></marker>
@@ -8,7 +8,7 @@
   </defs>
   <rect x="20" y="10" width="320" height="56" rx="10" fill="#161b22" stroke="#3d444d" stroke-width="1.5"/>
   <text x="180" y="35" text-anchor="middle" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', 'Noto Sans', Helvetica, Arial, sans-serif" font-size="16" font-weight="600" fill="#e6edf3">Agent</text>
-  <text x="180" y="54" text-anchor="middle" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', 'Noto Sans', Helvetica, Arial, sans-serif" font-size="13" fill="#9198a1">workflow or pipeline</text>
+  <text x="180" y="54" text-anchor="middle" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', 'Noto Sans', Helvetica, Arial, sans-serif" font-size="13" fill="#9198a1">your agent or workflow</text>
   <polyline points="180,66 180,102" fill="none" stroke="#656c76" stroke-width="1.75" marker-end="url(#line)"/>
   <text x="190" y="88" text-anchor="start" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', 'Noto Sans', Helvetica, Arial, sans-serif" font-size="12" font-weight="400" fill="#9198a1">request</text>
   <rect x="20" y="106" width="320" height="60" rx="10" fill="#161b22" stroke="#4493f8" stroke-width="2"/>
@@ -39,6 +39,6 @@
   <text x="156" y="456" text-anchor="start" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', 'Noto Sans', Helvetica, Arial, sans-serif" font-size="13" font-weight="400" fill="#e6edf3">refused; nothing reaches</text>
   <text x="156" y="474" text-anchor="start" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', 'Noto Sans', Helvetica, Arial, sans-serif" font-size="13" font-weight="400" fill="#e6edf3">the API</text>
   <line x1="20" y1="500" x2="340" y2="500" stroke="#3d444d" stroke-width="1.25" stroke-dasharray="2 3"/>
-  <text x="180" y="524" text-anchor="middle" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', 'Noto Sans', Helvetica, Arial, sans-serif" font-size="13" font-weight="400" fill="#9198a1">Every outcome leaves chained evidence:</text>
-  <text x="180" y="544" text-anchor="middle" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', 'Noto Sans', Helvetica, Arial, sans-serif" font-size="13" font-weight="600" fill="#e6edf3">a signed Decision Dossier</text>
+  <text x="180" y="524" text-anchor="middle" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', 'Noto Sans', Helvetica, Arial, sans-serif" font-size="13" font-weight="400" fill="#9198a1">With Decionis deciding, every outcome</text>
+  <text x="180" y="544" text-anchor="middle" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', 'Noto Sans', Helvetica, Arial, sans-serif" font-size="13" font-weight="600" fill="#e6edf3">leaves a signed Decision Dossier</text>
 </svg>

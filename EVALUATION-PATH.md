@@ -7,22 +7,26 @@ adds no capability claim of its own.
 
 ## The artefact
 
+Start with the runtime, `@decionis/agentsafe`: `npx -y @decionis/agentsafe@1 test` runs the
+boundary test offline, `agentsafe proxy` puts the gateway in front of an HTTP API, and
+`agentsafe mcp` in front of an MCP server. The library, `@decionis/agent-safe-pipeline`, is the
+same boundary for in-process TypeScript ([the library](./docs/library.md)).
+
 The reference implementation is one artefact in three forms:
 
-- the published package `@decionis/agent-safe-pipeline` on npm, whose `latest` dist-tag is the
-  supported release;
+- the published packages `@decionis/agentsafe` and `@decionis/agent-safe-pipeline` on npm, whose
+  `latest` dist-tag is the supported release;
 - the matching GitHub release and its signed tag, with the tarball, SBOM, inventories, checksums,
   Sigstore bundles and provenance attached
   ([releases](https://github.com/decionis/agent-safe-pipeline/releases));
 - the archived, citable copy under the Zenodo concept DOI
   [`10.5281/zenodo.22312955`](https://doi.org/10.5281/zenodo.22312955).
 
-The repository also holds `@decionis/agentsafe` in `packages/agentsafe`, the trusted executor as one
-deployable process on its own version, public indexes of the released Commerce Gate MCP source,
-and a synthetic Decision Dossier corpus under `dossiers/`. Commerce owns ongoing MCP development.
-It holds no hosted service: "This
-repository is a library and runnable reference implementation, not a hosted authorization
-service."
+`@decionis/agentsafe` in `packages/agentsafe` is also the trusted executor as one deployable
+process. The repository holds public indexes of the released Commerce Gate MCP source and a
+synthetic Decision Dossier corpus under `dossiers/`; Commerce owns ongoing MCP development. It
+holds no hosted service: "This repository is a library and runnable reference implementation, not
+a hosted authorization service."
 
 ## Which version you are looking at
 

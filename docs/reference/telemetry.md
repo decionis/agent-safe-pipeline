@@ -140,7 +140,7 @@ the user or the network in any line. The only thing Decionis learns is what ever
 already carries: the `User-Agent` of `enforce-and-bind`, `claim-token` and `finalize-token`,
 naming the pipeline package and its version, `example=agentsafe-gateway@<version>`, and the
 install surface when one is known, all of which is sent only when a key is configured, is not
-decision input, and does not enter the dossier ([how it is wired](../../README.md#how-it-is-wired)).
+decision input, and does not enter the dossier ([how it is wired](../../packages/pipeline/README.md#adoption-path)).
 `agentsafe login --provision`, run by the person, sends the same `User-Agent` on its one call to
 mint a workspace, and nothing else. `agentsafe status` shows the surface the process would send as
 `Surface`.

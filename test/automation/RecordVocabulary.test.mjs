@@ -6,7 +6,7 @@ import { describe, it } from "node:test";
 /**
  * The "What each record establishes" table is a hand-written inventory of
  * the package's own vocabulary, published twice (docs/evidence-records.md,
- * which the root README links, and the npm README). This gate keeps both copies equal, keeps every backticked token
+ * which the Decision Dossiers page links, and the npm README). This gate keeps both copies equal, keeps every backticked token
  * real, and keeps every discovery surface from saying the one thing the
  * table exists to deny: that a dossier turns into a grant.
  */
@@ -124,9 +124,9 @@ describe("record vocabulary", () => {
     assert.match(shadow, /no real writes/);
   });
 
-  it("pins one @decionis/verify version across the READMEs", async () => {
+  it("pins one @decionis/verify version across the verification pages", async () => {
     const pins = new Set();
-    for (const file of ["README.md", "dossiers/README.md"]) {
+    for (const file of ["docs/decision-dossiers.md", "dossiers/README.md"]) {
       const matches = [...(await read(file)).matchAll(/@decionis\/verify@(\d+\.\d+\.\d+)/g)];
       assert.ok(matches.length > 0, `${file} pins @decionis/verify`);
       for (const match of matches) pins.add(match[1]);

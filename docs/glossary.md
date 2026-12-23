@@ -36,12 +36,17 @@ grant; `ESCALATE` means a person must decide, and the action waits; `BLOCK` mean
 
 **`AUTHORITY_UNAVAILABLE`.** Decionis could not be asked. It is not a verdict: the gateway answers
 `503` with `Retry-After`, and what it forwards then is its [failure policy](./gateway/failure-policy.md).
-([README](../README.md#how-it-works))
+([How AgentSafe works](./overview.md#what-a-gateways-caller-sees))
 
 **BEAP (Banking Execution Authority Profile).** The banking profile, v1.0, that names
 `@decionis/agentsafe` the reference Trusted Executor, the process a bank deploys at the execution
 boundary. This repository implements the executor-side subset and claims no conformance level.
 ([BEAP: what the executor implements](./beap-conformance.md))
+
+**Boundary.** The point between an agent and the API it writes to, where AgentSafe stands: the
+gateway, the MCP proxy or the trusted executor. It holds when nothing unauthorized crosses it,
+which is what `agentsafe test` checks. ([How AgentSafe works](./overview.md),
+[the enforcement boundary](./authority/enforcement-boundary.md))
 
 **Changed Conditions Test.** The test that an honest agent's authorized work is refused when the
 world changed between the decision and the commit: a new configuration, a withdrawn approval, a
@@ -61,10 +66,10 @@ policy, the inputs and the grant's metadata, signed so anyone can check it again
 It is evidence, never an execution credential. ([Decision Dossiers](./decision-dossiers.md))
 
 **Decionis.** The hosted service that decides. AgentSafe decides nothing itself: it asks Decionis
-and does what the decision says. ([README](../README.md))
+and does what the decision says. ([How AgentSafe works](./overview.md))
 
 **Direction Contract.** The signed agreement between a person, an agent and live policy under which
-Decionis decides for an organization. ([README](../README.md#how-it-works))
+Decionis decides for an organization. ([Decionis](https://decionis.com))
 
 **Edge evaluator.** Deciding inside your own deployment against a policy bundle Decionis signed,
 instead of asking Decionis about every intent. ([The edge evaluator](./edge-evaluator.md),
@@ -123,7 +128,7 @@ failure. ([Execution outcomes](./execution-outcomes.md))
 
 **Local demo authority (`local/demo`).** What the gateway uses when it has no Decionis key: a
 stand-in on loopback with a synthetic policy, labelled `local/demo` on every line and refused in
-production (`NODE_ENV=production`). ([README](../README.md#quickstart),
+production (`NODE_ENV=production`). ([Quickstart](./quickstart/README.md#send-your-first-governed-action),
 [deployment](./gateway/deployment.md))
 
 **Presence.** Decionis's human verification: on an `ESCALATE`, a named person approves that exact
@@ -135,8 +140,8 @@ verification for which exact intent. Evidence that Decionis re-checks, never aut
 ([Presence evidence](./presence-evidence.md))
 
 **Provisional workspace.** A free Decionis workspace minted with no signup, email or card
-(`agentsafe login --provision`): 50 governed decisions a month, shadow only, and every dossier it
-leaves marked `provisional_anonymous`. ([README](../README.md#get-a-signed-decision-dossier))
+(`agentsafe login --provision`): 50 governed actions a month, shadow only, and every dossier it
+leaves marked `provisional_anonymous`. ([Quickstart](./quickstart/README.md#connect-decionis))
 
 **Shadow.** The mode in which every action goes through unchanged while Decionis
 records what it would have decided. It cannot stop, delay or change anything, and any grant
@@ -149,3 +154,24 @@ credentials. ([Trust boundary](./trust-boundary.md), [deploy](../deploy/README.m
 **Verifying Provider Profile.** The provider's half of the boundary: how a system of record checks
 for itself that a write arrived with a claimed grant, and refuses one that did not.
 ([Verifying Provider Profile](./authority/verifying-provider.md))
+
+## Outcome words, side by side
+
+Four vocabularies describe what happened to an action, each from a different place. A caller
+branches on one field only: `agentsafe-execution` from the gateway, or `outcome` from the library.
+The others are evidence and terminal output, for reading after the fact.
+
+| Where you meet it                                       | The words                                                                                                                     | What they say                                                               | Branch on it                     |
+| ------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------- | -------------------------------- |
+| The gateway's `agentsafe-execution` response header     | `FORWARDED`, `HELD`, `NOT_FORWARDED`, `FAILED`, `INDETERMINATE`, `PASSTHROUGH`, `FORWARDED_UNGOVERNED`, `WITHHELD`            | What the gateway did with this request, and what the upstream answered      | Yes, as the gateway's caller     |
+| The library's `SafeExecutor` result, `outcome`          | `COMPLETED`, `BLOCKED`, `FAILED_BEFORE_DISPATCH`, `DEFINITELY_NOT_EXECUTED`, `UNKNOWN_AFTER_DISPATCH`, and `HELD` from `hold` | What the executor did in process, and whether the handler's effect is known | Yes, as the library's caller     |
+| Finalized with the authority, on the Decision Dossier   | `COMMITTED`, `FAILED`, `INDETERMINATE`                                                                                        | What the target did, recorded as commit evidence after the attempt          | No: evidence, never authority    |
+| The gateway's terminal lines (`Execution`, `Finalized`) | `FORWARDED (200)`, `HELD`, `NOT FORWARDED` and the other header values in words; `RECORDED`, `PENDING` or `UNSUPPORTED`       | The same facts as the header and the finalization, for a person to read     | No: parse the header or `--json` |
+
+They line up: a gateway `FORWARDED` or a library `COMPLETED` is finalized `COMMITTED`; a gateway
+`FAILED`, a library `FAILED_BEFORE_DISPATCH` or `DEFINITELY_NOT_EXECUTED` is finalized `FAILED`;
+and a gateway `INDETERMINATE` or a library `UNKNOWN_AFTER_DISPATCH` is finalized `INDETERMINATE`.
+`HELD` and `BLOCKED` consumed no grant and finalize nothing.
+([HTTP interception](./gateway/http-interception.md#what-each-outcome-means),
+[execution outcomes](./execution-outcomes.md#finalization),
+[the library's outcomes](../packages/pipeline/README.md#outcomes))

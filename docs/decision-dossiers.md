@@ -18,6 +18,46 @@ proof bundle, both canonicalization profiles, key selection, the verification al
 reason for every failure, and execution coverage, with [vectors](../conformance/dossier/) any
 checker in any language can run. `@decionis/verify` is one implementation of it.
 
+Five records are easy to blur: the captured intent, the verified human approval, the execution
+grant, the Decision Dossier and the outcome. Only the grant authorizes anything, and only once.
+[What each record establishes, and what it does not](./evidence-records.md) sets the five side by
+side.
+
+## Verify a Decision Dossier
+
+A dossier is checked against published keys, with no Decionis account, so the counterparty, an
+auditor or an insurer can confirm a decision without trusting the party that made it. To get a
+signed dossier of your own first, follow
+[Get a signed Decision Dossier](./quickstart/README.md#get-a-signed-decision-dossier) in the
+quickstart.
+
+The [`dossiers/`](../dossiers/) corpus holds synthetic `ALLOW`, `ESCALATE` and `BLOCK` proof
+bundles. Its signing key is published on purpose so anyone can regenerate the corpus; it is not a
+production credential. From a clone:
+
+```bash
+npx -y @decionis/verify@0.16.0 \
+  --file dossiers/vectors/allow.json \
+  --jwks dossiers/corpus-jwks.json
+```
+
+To verify a live dossier, fetch it through an authorized route and check it against the live JWKS:
+
+```bash
+npx -y @decionis/verify@0.16.0 \
+  --file /absolute/path/to/live-decision-dossier.json \
+  --jwks https://api.decionis.com/v1/.well-known/decision-dossier-jwks.json
+```
+
+The intent side of the same check runs offline against the [`conformance/`](../conformance)
+vectors. From a clone:
+
+```bash
+npx -y @decionis/agentsafe@1 verify intent \
+  conformance/vectors \
+  conformance/agent-safe-intent-v1.json
+```
+
 ## Who issues, who claims, what links
 
 The dossier and the grant are produced by the same evaluation and travel different paths. Read

@@ -1,7 +1,7 @@
 {
   "name": "@decionis/agentsafe",
   "version": "1.2.0",
-  "description": "Your AI agents act only within the authority you delegate, as long as their writes go through AgentSafe: your policy clears routine calls, exceptions wait for a person, and every decision leaves a record an auditor can check. Open-source runtime for Decionis Control: HTTP gateway, MCP proxy and CLI.",
+  "description": "Open-source runtime for Decionis Control: an HTTP gateway and MCP proxy in front of your AI agents' writes. Policy decides, people approve exceptions, every decision is recorded.",
   "keywords": [
     "ai-agents",
     "agentic-ai",

@@ -10,6 +10,11 @@ pnpm mutation
 
 Installation activates the repository's `simple-git-hooks` pre-commit hook. It checks staged files with Prettier, checks staged Markdown with markdownlint, and runs the lint, security-audit, and performance guardrails. Run `pnpm format:fix` before committing if it reports formatting drift; use `pnpm hooks:install` to reinstall the hook manually. The hook needs network access for the dependency audit; for an offline or work-in-progress commit on a branch, `SKIP_SIMPLE_GIT_HOOKS=1 git commit` skips it, and `pnpm verify` must still pass before the pull request is opened. An `.nvmrc` pins the supported Node.js line for `nvm use` and `fnm use`.
 
+`pnpm verify` runs formatting, Markdown lint, fixture conventions, licensing, audits, performance
+tests, types, tests and coverage (90% lines, functions and statements; 85% branches).
+`pnpm mutation` checks that trust-boundary tests kill deliberate mutations, and `pnpm fuzz` runs
+property tests on canonical intent handling.
+
 `pnpm verify` includes the deterministic performance suite, the wire-contract harness in
 `test/integration/contract` (also runnable alone with `pnpm test:contract`), and audits of the
 complete development toolchain at moderate severity. `pnpm mutation` remains a separate, required
@@ -39,6 +44,16 @@ contribution, you represent that you have the right to license it on those terms
 Commerce Gate runtime retains its Apache-2.0 license and its historical Claude Desktop wrapper
 retains its MIT license; their [public source indexes](./packages/mcp/README.md) preserve
 that history. Ongoing Commerce MCP contributions belong to Commerce.
+
+## Public-repository policy
+
+This is the public, canonical reference implementation at
+<https://github.com/decionis/agent-safe-pipeline>. Do not mirror it: mirrors drift from the
+contract and lag security fixes. Verify any copy against the
+[signed release tags](./docs/release-tag-signing.md). Architecture, package source, synthetic
+policies and runnable examples belong here; production policy bundles, customer data, credentials,
+internal infrastructure and private incident material do not. Decionis and Presence evolve their
+server internals independently behind versioned contracts.
 
 ## Questions
 

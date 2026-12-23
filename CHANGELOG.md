@@ -31,6 +31,25 @@ Each entry names what an adopter can rely on and what they must do, if anything.
   JSON shapes, exit codes and existing event codes are unchanged. If you
   enforced on the demo authority in front of a non-loopback service, connect Decionis with
   `agentsafe login` or run in shadow.
+- Documentation: the README is now the front door. It keeps the opening sentence, runs one
+  command (`npx -y @decionis/agentsafe@1 test`) and says what its output means, then gives three
+  steps from the test to your own agent, a path table, what it costs, a block for security and
+  risk teams, a short install list and where to get help. Every `npx` command in the README, the
+  npm page and the quickstart is pinned to `@1`, the stand-in service is the same on every page
+  (port 4100), and the free allowance is counted in governed actions. The flow diagram's caption
+  now says that the signed Decision Dossier comes with Decionis deciding. The long sections moved:
+  the walkthrough and the signed dossier into the [quickstart](./docs/quickstart/README.md), how
+  it works into [docs/overview.md](./docs/overview.md), the library into
+  [docs/library.md](./docs/library.md), the demos and examples into
+  [docs/examples.md](./docs/examples.md), dossier verification into
+  [docs/decision-dossiers.md](./docs/decision-dossiers.md#verify-a-decision-dossier), the
+  specifications, the repository map and the release links into a new
+  [documentation index](./docs/README.md), and development and the public-repository policy into
+  [CONTRIBUTING.md](./CONTRIBUTING.md#public-repository-policy). The
+  [glossary](./docs/glossary.md#outcome-words-side-by-side) gains a definition of the boundary and
+  a table that sets the four outcome vocabularies side by side. ONBOARDING names BEAP v1.0, as
+  the profile mirror and the README do. Nothing to do; links to moved README sections now point
+  to those pages.
 
 ### Verifying Provider Profile 0.6.1: the troubleshooting table is marked informative and says more
 

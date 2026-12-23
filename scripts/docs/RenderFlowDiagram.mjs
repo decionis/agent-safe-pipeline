@@ -84,11 +84,11 @@ function render(colors) {
     ].join("\n  ");
   return `<svg xmlns="http://www.w3.org/2000/svg" width="1000" height="320" viewBox="0 0 1000 320" role="img" aria-labelledby="title desc">
   <title id="title">How AgentSafe sits between an agent and an API</title>
-  <desc id="desc">An agent sends its request to agentsafe proxy instead of the API. The gateway captures the exact action and asks Decionis, which decides under the organization's policy. Allowed: the exact request is forwarded once, on a single-use grant. Escalated: it is held until a verified person approves that exact action, then forwarded once. Blocked: it is refused and nothing reaches the API. Every outcome leaves chained evidence, a signed Decision Dossier.</desc>
+  <desc id="desc">An agent sends its request to agentsafe proxy instead of the API. The gateway captures the exact action and asks Decionis, which decides under the organization's policy. Allowed: the exact request is forwarded once, on a single-use grant. Escalated: it is held until a verified person approves that exact action, then forwarded once. Blocked: it is refused and nothing reaches the API. With Decionis deciding, every outcome leaves a signed Decision Dossier.</desc>
   <defs>
     ${markers}
   </defs>
-  ${box(20, 150, 160, 64, "Agent", "workflow or pipeline", colors)}
+  ${box(20, 150, 160, 64, "Agent", "your agent or workflow", colors)}
   ${arrow(
     [
       [180, 182],
@@ -155,8 +155,8 @@ function render(colors) {
   ${verdict(270, "BLOCK", "refused", "block")}
   ${label(688, 274, "nothing reaches the API", colors.text, "start", 12)}
   <line x1="335" y1="222" x2="335" y2="246" stroke="${colors.line}" stroke-width="1.25" stroke-dasharray="2 3"/>
-  ${label(335, 264, "Every outcome leaves chained evidence:", colors.muted, "middle", 12)}
-  ${label(335, 282, "a signed Decision Dossier", colors.text, "middle", 12, 600)}
+  ${label(335, 264, "With Decionis deciding, every outcome", colors.muted, "middle", 12)}
+  ${label(335, 282, "leaves a signed Decision Dossier", colors.text, "middle", 12, 600)}
 </svg>
 `;
 }
@@ -197,11 +197,11 @@ function renderNarrow(colors) {
     ].join("\n  ");
   return `<svg xmlns="http://www.w3.org/2000/svg" width="360" height="560" viewBox="0 0 360 560" role="img" aria-labelledby="title desc">
   <title id="title">How AgentSafe sits between an agent and an API</title>
-  <desc id="desc">An agent sends its request to agentsafe proxy instead of the API. The gateway captures the exact action and asks Decionis, which decides under the organization's policy. Allowed: the exact request is forwarded once, on a single-use grant. Escalated: it is held until a verified person approves that exact action, then forwarded once. Blocked: it is refused and nothing reaches the API. Every outcome leaves chained evidence, a signed Decision Dossier.</desc>
+  <desc id="desc">An agent sends its request to agentsafe proxy instead of the API. The gateway captures the exact action and asks Decionis, which decides under the organization's policy. Allowed: the exact request is forwarded once, on a single-use grant. Escalated: it is held until a verified person approves that exact action, then forwarded once. Blocked: it is refused and nothing reaches the API. With Decionis deciding, every outcome leaves a signed Decision Dossier.</desc>
   <defs>
     ${markers}
   </defs>
-  ${tall(20, 10, 320, 56, "Agent", "workflow or pipeline")}
+  ${tall(20, 10, 320, 56, "Agent", "your agent or workflow")}
   ${down(66, 102, "request")}
   ${tall(20, 106, 320, 60, "agentsafe proxy", "captures the exact action", { strong: true, titleFont: mono })}
   ${down(166, 202, "intent")}
@@ -212,8 +212,8 @@ function renderNarrow(colors) {
   ${branch(380, "ESCALATE", "escalate", ["held until a verified person", "approves that exact action,", "then forwarded once"])}
   ${branch(452, "BLOCK", "block", ["refused; nothing reaches", "the API"])}
   <line x1="20" y1="500" x2="340" y2="500" stroke="${colors.stroke}" stroke-width="1.25" stroke-dasharray="2 3"/>
-  ${label(180, 524, "Every outcome leaves chained evidence:", colors.muted, "middle", 13)}
-  ${label(180, 544, "a signed Decision Dossier", colors.text, "middle", 13, 600)}
+  ${label(180, 524, "With Decionis deciding, every outcome", colors.muted, "middle", 13)}
+  ${label(180, 544, "leaves a signed Decision Dossier", colors.text, "middle", 13, 600)}
 </svg>
 `;
 }

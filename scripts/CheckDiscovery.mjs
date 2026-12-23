@@ -73,14 +73,20 @@ for (const directory of exampleDirectories) {
   }
 }
 
-// The two hand-written example inventories: the root README's map and the
-// npm README's list (which must link absolutely, because it renders off-repo).
+// The two hand-written example inventories: the examples page the README
+// links, and the npm README's list (which must link absolutely, because it
+// renders off-repo).
 {
-  const rootReadme = await read("README.md");
+  const examplesPage = await read("docs/examples.md");
   const packageReadme = await read("packages/pipeline/README.md");
   const drifted = [];
+  if (!(await read("README.md")).includes("./docs/examples.md")) {
+    drifted.push("README.md does not link docs/examples.md");
+  }
   for (const directory of exampleDirectories) {
-    if (!rootReadme.includes(directory)) drifted.push(`README.md does not name ${directory}`);
+    if (!examplesPage.includes(directory)) {
+      drifted.push(`docs/examples.md does not name ${directory}`);
+    }
     const absolute = `https://github.com/decionis/agent-safe-pipeline/tree/master/${directory}`;
     if (!packageReadme.includes(absolute)) {
       drifted.push(`packages/pipeline/README.md does not link ${absolute}`);

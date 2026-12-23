@@ -80,7 +80,7 @@ bundle current, records each local decision and sends escalations to the hosted 
 
 None of that code is in this repository, and this repository does not proxy it. Production policy
 bundles, customer data, and credentials are explicitly excluded by the
-[public-repository policy](./README.md#public-repository-policy).
+[public-repository policy](./CONTRIBUTING.md#public-repository-policy).
 
 ## The seam
 
@@ -164,7 +164,7 @@ are not part of this repository.
 **Can I fork it?** Yes, under each package's applicable license: Apache-2.0 for the repository and
 runtime packages, and MIT for the dedicated Claude Desktop wrapper. The
 [trademark policy](./TRADEMARKS.md) asks that a modified distribution not present itself as the
-official project or imply Decionis endorsement. The README's request not to mirror the canonical
+official project or imply Decionis endorsement. The [request not to mirror](./CONTRIBUTING.md#public-repository-policy) the canonical
 repository is about avoiding security-fix drift, not about restricting forks.
 
 ## What the executor package commits to
