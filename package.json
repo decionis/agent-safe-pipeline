@@ -62,6 +62,7 @@
     "fuzz": "pnpm --filter @decionis/agent-safe-pipeline test:fuzz",
     "license:inventory": "node scripts/GenerateLicenseInventory.mjs",
     "license:check": "node scripts/CheckLicenses.mjs",
+    "maintenance:check": "node scripts/CheckMaintenance.mjs",
     "metadata:check": "node scripts/CheckReleaseMetadata.mjs",
     "lint": "eslint . && pnpm lint:markdown",
     "lint:markdown": "node scripts/LintMarkdown.mjs",
