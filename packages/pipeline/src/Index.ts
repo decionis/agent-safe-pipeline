@@ -57,6 +57,7 @@ export * from "./execution/NativeExecutor.js";
 export * from "./execution/NativeExecutorSchema.js";
 export * from "./execution/PostgresExecutionJournal.js";
 export * from "./execution/PostgresReplayStore.js";
+export * from "./execution/RecoveryReference.js";
 export * from "./execution/RegistryExecutor.js";
 export type { ReplayStore } from "./execution/ReplayStore.js";
 export * from "./execution/SafeExecutor.js";

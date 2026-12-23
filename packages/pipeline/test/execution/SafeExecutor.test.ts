@@ -23,6 +23,10 @@ import type {
   EnforcementBoundarySignal,
   WorkloadSignal,
 } from "../../src/intent/ExecutionSignals.js";
+import {
+  parseRecoveryReference,
+  serializeRecoveryReference,
+} from "../../src/execution/RecoveryReference.js";
 import { IntentCapture } from "../../src/intent/IntentCapture.js";
 
 function boundary(id: string): EnforcementBoundarySignal {
@@ -1089,6 +1093,46 @@ describe("SafeExecutor", () => {
     if (attempt.outcome !== "UNKNOWN_AFTER_DISPATCH") throw new Error("TEST_EXPECTED_UNKNOWN");
     return { intent, attempt };
   }
+
+  it("restores a persisted reference on a new executor and performs only a read", async () => {
+    const first = lostAnswer();
+    const { intent, attempt } = await unknownAttempt(first);
+    const stored = serializeRecoveryReference(attempt.recovery, intent);
+    const restored = parseRecoveryReference(stored, intent);
+    expect(Object.isFrozen(restored)).toBe(true);
+    expect(serializeRecoveryReference(restored, intent)).toBe(stored);
+    const restarted = lostAnswer({ authorizationsOf: async () => [attempt.authorization] });
+    await expect(restarted.executor.reconcile(intent, restored)).resolves.toMatchObject({
+      outcome: "COMPLETED",
+      recovered: true,
+    });
+    expect(restarted.reconcile).toHaveBeenCalledTimes(1);
+    expect(first.reconcile).not.toHaveBeenCalled();
+    for (const [key, value] of Object.entries({
+      executionToken: "synthetic",
+      credentials: {},
+      parameters: {},
+      result: {},
+      version: "other",
+      decisionId: " ",
+      dossierId: "x".repeat(201),
+      grantId: "bad\nidentifier",
+      intentHash: "sha256:abc",
+      expiresAt: "2025-02-30T00:00:00Z",
+      idempotencyKey: "unrelated",
+    })) {
+      const changed = { ...restored, [key]: value };
+      expect(() => parseRecoveryReference(JSON.stringify(changed), intent)).toThrow();
+      await expect(restarted.executor.reconcile(intent, changed)).resolves.toMatchObject({
+        outcome: "BLOCKED",
+      });
+    }
+    expect(restarted.reconcile).toHaveBeenCalledTimes(1);
+    expect(() => parseRecoveryReference("{", intent)).toThrow("RECOVERY_REFERENCE_INVALID");
+    expect(() => parseRecoveryReference(" ".repeat(16_385), intent)).toThrow(
+      "RECOVERY_REFERENCE_INVALID",
+    );
+  });
 
   function bindingOf(recovery: ExecutionRecoveryReference): VerifiedAuthorization {
     return {

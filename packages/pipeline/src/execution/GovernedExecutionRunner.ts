@@ -40,6 +40,7 @@ import {
   type ExecutionConfirmationResult,
   type PendingConfirmation,
 } from "./ExecutionConfirmation.js";
+import { parseRecoveryReference } from "./RecoveryReference.js";
 import { dispatchBudgetMs, MonotonicDeadline } from "./ExecutionDeadline.js";
 import {
   JournalError,
@@ -746,14 +747,15 @@ export class GovernedExecutionRunner {
     request: ReconcileRequest<TAction>,
   ): Promise<ExecutionReconciliationResult<TResult>> {
     const startedAt = this.clock();
-    const { captured, recovery } = request;
+    const { captured } = request;
     const scope = request.scope ?? null;
-    if (
-      recovery.version !== "agent-safe.recovery/1" ||
-      recovery.intentHash !== captured.intentHash ||
-      recovery.idempotencyKey !== captured.intent.idempotencyKey ||
-      !this.intentConforms(captured)
-    ) {
+    let recovery: ExecutionRecoveryReference;
+    try {
+      recovery = parseRecoveryReference(request.recovery, captured);
+    } catch {
+      return await this.block(captured, undefined, "RECOVERY_BINDING_MISMATCH", startedAt);
+    }
+    if (!this.intentConforms(captured)) {
       return await this.block(captured, undefined, "RECOVERY_BINDING_MISMATCH", startedAt);
     }
     // The decision and grant are the caller's claim until the runner's own
