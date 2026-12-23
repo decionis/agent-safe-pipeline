@@ -52,7 +52,7 @@ export function usage(version: string): string {
     "  profile openapi <id> --server URL  Write a profile as the OpenAPI document of an AgentCore",
     "                       Gateway target whose server is this gateway ([--prefix TEMPLATE])",
     "  actions manifest     Write the action space this build runs as agent-safe.actions/1",
-    "                       (--family forward|banking|cards, --api ID, --mcp FILE, each repeatable;",
+    "                       (--family forward|banking|cards|evm, --api ID, --mcp FILE, repeatable;",
     "                       --gateway for what this gateway configuration loads; [--digest])",
     "",
     "Policy authoring",

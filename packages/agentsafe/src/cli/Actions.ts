@@ -15,6 +15,9 @@ import { REGISTERED_ACTIONS } from "../adapters/banking/EffectProjections.js";
 import { CARD_EFFECT_TYPE } from "../adapters/cards/CardEffect.js";
 import { cardHandlers } from "../adapters/cards/CardHandlers.js";
 import { EffectEvidenceRegister } from "../adapters/EffectEvidenceRegister.js";
+import { EVM_ACTION_NAMES, EVM_ACTION_TYPES } from "../adapters/evm/EvmAction.js";
+import { EVM_EFFECT_TYPES } from "../adapters/evm/EvmEffect.js";
+import { evmHandlers } from "../adapters/evm/EvmHandlers.js";
 import { HttpParametersSchema } from "../gateway/ForwardHandler.js";
 import { gatewayManifest } from "../gateway/GatewayManifest.js";
 import { RouteTable } from "../gateway/RouteTable.js";
@@ -60,6 +63,18 @@ const FAMILIES: Readonly<Record<string, Family>> = {
     registration: cardHandlers,
     annotate: () => ({ targets: ["card:{cardTokenRef}"], effectType: CARD_EFFECT_TYPE }),
   },
+  // The chain is the connection's, used only when a transaction is sent,
+  // which a manifest never does; the action space is the same on every chain.
+  evm: {
+    registration: () => evmHandlers({ chainId: "1" }),
+    annotate: (action) => {
+      const type = EVM_ACTION_TYPES[EVM_ACTION_NAMES.indexOf(action)];
+      return {
+        targets: ["evm:{chain_id}:{transaction.to}"],
+        effectType: type === undefined ? null : EVM_EFFECT_TYPES[type],
+      };
+    },
+  },
 };
 
 /**
@@ -102,7 +117,7 @@ export function runActions(io: CliProcess, argv: readonly string[]): void {
   if (families.length + apis.length + mcps.length === 0 && !gateway) {
     refuse({
       event: "ACTIONS_SOURCE_REQUIRED",
-      detail: "--family forward|banking|cards, --api <profile id>, --mcp <file> or --gateway",
+      detail: "--family forward|banking|cards|evm, --api <profile id>, --mcp <file> or --gateway",
     });
     return;
   }

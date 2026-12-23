@@ -3211,6 +3211,30 @@
       "family": "Unit-test fixture",
       "source": "synthetic",
       "containsCustomerData": false
+    },
+    {
+      "path": "packages/agentsafe/test/adapters/evm/EvmAdapter.test.ts",
+      "family": "Unit-test fixture",
+      "source": "synthetic",
+      "containsCustomerData": false
+    },
+    {
+      "path": "packages/agentsafe/test/adapters/evm/EvmHandlers.test.ts",
+      "family": "Unit-test fixture",
+      "source": "synthetic",
+      "containsCustomerData": false
+    },
+    {
+      "path": "packages/agentsafe/test/adapters/evm/JsonRpcEvmTransport.test.ts",
+      "family": "Unit-test fixture",
+      "source": "synthetic",
+      "containsCustomerData": false
+    },
+    {
+      "path": "packages/agentsafe/test/support/EvmChainDouble.ts",
+      "family": "Unit-test fixture",
+      "source": "synthetic",
+      "containsCustomerData": false
     }
   ]
 }

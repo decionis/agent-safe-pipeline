@@ -3,6 +3,17 @@
 Releases of `@decionis/agent-safe-pipeline` (the library) and `@decionis/agentsafe` (the runtime).
 Each entry names what an adopter can rely on and what they must do, if anything.
 
+## Unreleased
+
+- Runtime: an `evm` adapter family for on-chain transactions (`evmHandlers`, `EvmAdapter`,
+  `JsonRpcEvmTransport`, `EvmExecutor`). It reads ERC-20 `transfer`, `transferFrom` and `approve`
+  calldata itself, so the policy decides on the token, recipient or spender and amount the bytes
+  carry. It refuses an action whose type and calldata disagree, sends through a signer you run
+  over JSON-RPC (AgentSafe holds no key), and compares the mined transaction and the token's own
+  event with what was authorized. `agentsafe actions manifest --family evm` describes its action
+  space. It does not ask under a cross-company delegation yet (#637). Nothing to do unless you
+  adopt it; see [EVM transactions](./docs/evm/README.md).
+
 ## Library 1.2.0, runtime 1.2.0 — 2026-12-22
 
 `agentsafe init --workspace-default` creates a fresh self-run gateway config with the

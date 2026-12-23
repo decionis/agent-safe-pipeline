@@ -145,6 +145,51 @@ export {
 export { ibanFromReference, isValidIban, referenceIsValid } from "./adapters/banking/Iban.js";
 export { Money, MoneyError } from "./adapters/banking/Money.js";
 export {
+  APPROVAL_TOPIC,
+  CalldataError,
+  decodeCall,
+  SELECTORS as ERC20_SELECTORS,
+  TRANSFER_TOPIC,
+  UINT256_MAX,
+  type DecodedCall,
+} from "./adapters/evm/Calldata.js";
+export {
+  EVM_ACTION_NAMES,
+  EVM_ACTION_TYPES,
+  EVM_PROFILE,
+  EvmActionSchema,
+  evmActionName,
+  evmTarget,
+  type EvmAction,
+  type EvmActionType,
+} from "./adapters/evm/EvmAction.js";
+export {
+  DEFAULT_EVM_CONFIRMATION,
+  EvmAdapter,
+  type EvmAdapterOptions,
+} from "./adapters/evm/EvmAdapter.js";
+export {
+  dataDigest,
+  EVM_EFFECT_TYPES,
+  EvmActionError,
+  expectedEvmEffect,
+  observedEvmEffect,
+  type MinedTransaction,
+  type ReceiptLog,
+} from "./adapters/evm/EvmEffect.js";
+export {
+  describeEvmAction,
+  EVM_PLATFORM,
+  EvmExecutor,
+  type EvmExecutorOptions,
+} from "./adapters/evm/EvmExecutor.js";
+export { evmHandlers, type EvmHandlerOptions } from "./adapters/evm/EvmHandlers.js";
+export {
+  JsonRpcEvmTransport,
+  type EvmTransport,
+  type JsonRpcEvmOptions,
+} from "./adapters/evm/JsonRpcEvmTransport.js";
+export {
   CARD_ISSUER_PLATFORM,
   CardAuthorizationExecutor,
   type CardAuthorizationExecutorOptions,

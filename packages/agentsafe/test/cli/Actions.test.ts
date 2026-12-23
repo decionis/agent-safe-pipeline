@@ -102,6 +102,21 @@ describe("agentsafe actions manifest", () => {
     });
   });
 
+  it("describes every EVM action by the chain and account it is sent to, with its effect", () => {
+    const { actions } = manifest(["--family", "evm"]);
+    expect(Object.fromEntries(actions.map((entry) => [entry.action, entry.effect_type]))).toEqual({
+      "evm.approve_token": "TOKEN_APPROVED",
+      "evm.contract_call": "CONTRACT_CALLED",
+      "evm.transfer_native": "NATIVE_TRANSFERRED",
+      "evm.transfer_token": "TOKEN_TRANSFERRED",
+    });
+    for (const entry of actions) {
+      expect(entry.source).toEqual({ kind: "registry", family: "evm" });
+      expect(entry.targets).toEqual(["evm:{chain_id}:{transaction.to}"]);
+      expect(entry.parameters["required"]).toContain("transaction");
+    }
+  });
+
   it("describes a shipped API profile's writes with the parameters the gateway admits", () => {
     const profile = ApiProfiles.get("businesscentral/api/v2")!;
     const { actions } = manifest(["--api", "businesscentral/api/v2"]);
@@ -271,7 +286,7 @@ describe("agentsafe actions manifest", () => {
       expect(refusal(["manifest", "--family", family])).toEqual({
         event: "ACTIONS_FAMILY_UNKNOWN",
         family,
-        families: ["forward", "banking", "cards"],
+        families: ["forward", "banking", "cards", "evm"],
       });
     }
     expect(refusal(["manifest", "--api", "walmart/api/v9"])).toEqual({
