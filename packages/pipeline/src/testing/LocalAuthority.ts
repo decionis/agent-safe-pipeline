@@ -367,6 +367,19 @@ export type LocalAuthorityPolicyInput = LocalAuthorityRequest & {
 };
 export type LocalAuthorityPolicy = (request: LocalAuthorityPolicyInput) => Verdict;
 
+/**
+ * The reason codes for the policy's own verdict, in the order the decision
+ * carries them, as the hosted execution route derives them from the
+ * evaluation (outcome, resolution, selected rule action). `undefined` or an
+ * empty list keeps the default for the verdict: `POLICY_AUTONOMOUS_LIMIT` for
+ * ALLOW, `POLICY_HARD_LIMIT_EXCEEDED` for BLOCK, `HUMAN_APPROVAL_REQUIRED` for
+ * ESCALATE.
+ */
+export type LocalAuthorityPolicyReasonCodes = (
+  request: LocalAuthorityPolicyInput,
+  verdict: Verdict,
+) => readonly string[] | undefined;
+
 export interface LocalRouteOverride {
   readonly status?: number;
   readonly body?: unknown;
@@ -525,6 +538,8 @@ export interface LocalAuthorityOptions {
     intentHash: string,
   ) => boolean;
   readonly policy?: LocalAuthorityPolicy;
+  /** The reason codes for each verdict the policy gives; the defaults when absent. */
+  readonly policyReasonCodes?: LocalAuthorityPolicyReasonCodes;
   /**
    * Stands in for the authority's verification of a presence attestation
    * (signature under the provider's registered key, audience, expiry, intent
@@ -752,6 +767,7 @@ export class LocalAuthority {
   private readonly legacyVerifyReceipt: LocalAuthorityOptions["verifyReceipt"];
   private readonly verifyAttestation: LocalAuthorityOptions["verifyAttestation"];
   private policy: LocalAuthorityPolicy;
+  private readonly policyReasonCodes: LocalAuthorityPolicyReasonCodes | undefined;
   /** How many policy releases are active or behind; the first is `synthetic-policy-v1`. */
   private policyReleases = 1;
   /** Every material signal ingested, by id: the reference and the value it carries. */
@@ -823,6 +839,7 @@ export class LocalAuthority {
     this.legacyVerifyReceipt = options.verifyReceipt;
     this.verifyAttestation = options.verifyAttestation;
     this.policy = options.policy ?? defaultPolicy;
+    this.policyReasonCodes = options.policyReasonCodes;
     this.materialSignalsOf = options.materialSignals ?? (() => []);
     this.tenantKeys = options.tenantKeys ?? {};
     this.addressableGrants = options.addressableGrants === true;
@@ -1446,7 +1463,11 @@ export class LocalAuthority {
     if (evaluation.error !== undefined) return { status: 409, body: { error: evaluation.error } };
 
     this.decisions += 1;
-    const decision = this.baseDecision(request, evaluation.status, [evaluation.reasonCode]);
+    const decision = this.baseDecision(
+      request,
+      evaluation.status,
+      evaluation.reasonCodes === undefined ? [evaluation.reasonCode] : [...evaluation.reasonCodes],
+    );
     if (evaluation.status === "ESCALATE" && request.escalation?.mode === "MANAGED") {
       return { status: 200, body: this.remember(request, this.openManaged(request, decision)) };
     }
@@ -1460,7 +1481,7 @@ export class LocalAuthority {
       this.assumptionBreaches.granted(
         token,
         LocalAssumptionBreaches.scopeOf(request),
-        evaluation.reasonCode === "POLICY_AUTONOMOUS_LIMIT",
+        evaluation.byPolicy === true,
       );
     }
     return { status: 200, body: this.remember(request, granted) };
@@ -1475,7 +1496,7 @@ export class LocalAuthority {
     request: LocalAuthorityRequest,
     evaluation: ReturnType<LocalAuthority["evaluate"]>,
   ): ReturnType<LocalAuthority["evaluate"]> {
-    if (evaluation.reasonCode !== "POLICY_AUTONOMOUS_LIMIT") return evaluation;
+    if (evaluation.byPolicy !== true) return evaluation;
     if (this.assumptionBreaches.openIn(LocalAssumptionBreaches.scopeOf(request)).length === 0) {
       return evaluation;
     }
@@ -1556,27 +1577,46 @@ export class LocalAuthority {
     };
   }
 
-  /** Policy plus evidence handling: a valid receipt turns an escalation into an allow. */
+  /**
+   * Policy plus evidence handling: a valid receipt turns an escalation into
+   * an allow. `byPolicy` marks an ALLOW the policy gave on its own, whatever
+   * reason it named, as against one a person's approval gave.
+   */
   private evaluate(request: LocalAuthorityRequest): {
     readonly status: Verdict;
     readonly reasonCode: string;
+    /** Every code the decision carries, the first being `reasonCode`; `[reasonCode]` when absent. */
+    readonly reasonCodes?: readonly string[];
     readonly approval: { readonly requestId: string; readonly receiptDossierId: string } | null;
     readonly error?: string;
+    readonly byPolicy?: true;
   } {
     const signed = this.signedSignalsOf(request);
     if ("refused" in signed) {
       return { status: "BLOCK", reasonCode: signed.refused, approval: null, error: signed.refused };
     }
-    const verdict = this.policy(this.policyInput(request, signed.facts));
+    const input = this.policyInput(request, signed.facts);
+    const verdict = this.policy(input);
+    const listed = this.policyReasonCodes?.(input, verdict);
+    const named = listed === undefined || listed.length === 0 ? undefined : listed;
+    const reasons = (fallback: string) =>
+      named === undefined
+        ? { reasonCode: fallback }
+        : { reasonCode: named[0] ?? fallback, reasonCodes: named };
     if (verdict === "BLOCK") {
-      return { status: "BLOCK", reasonCode: "POLICY_HARD_LIMIT_EXCEEDED", approval: null };
+      return { status: "BLOCK", ...reasons("POLICY_HARD_LIMIT_EXCEEDED"), approval: null };
     }
     if (verdict === "ALLOW") {
-      return { status: "ALLOW", reasonCode: "POLICY_AUTONOMOUS_LIMIT", approval: null };
+      return {
+        status: "ALLOW",
+        ...reasons("POLICY_AUTONOMOUS_LIMIT"),
+        approval: null,
+        byPolicy: true,
+      };
     }
     const humanApproval = request.evidence?.humanApproval;
     if (humanApproval === undefined) {
-      return { status: "ESCALATE", reasonCode: "HUMAN_APPROVAL_REQUIRED", approval: null };
+      return { status: "ESCALATE", ...reasons("HUMAN_APPROVAL_REQUIRED"), approval: null };
     }
     if (humanApproval.provider === "attestation") {
       const verified =

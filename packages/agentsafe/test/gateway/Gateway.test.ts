@@ -131,7 +131,7 @@ describe("the gateway in enforcement with the demo authority", () => {
       finalization: "RECORDED",
       action: "http.post",
       authority: "local/demo",
-      reason_codes: ["POLICY_AUTONOMOUS_LIMIT"],
+      reason_codes: ["PROTOCOL_OUTCOME_APPROVE", "POLICY_MATCHED", "POLICY_ACTION_AUTO_APPROVE"],
     });
     expect(gateway.status().counts).toMatchObject({ allows: 1, interceptions: 1 });
   });
@@ -150,7 +150,7 @@ describe("the gateway in enforcement with the demo authority", () => {
       state: "ESCALATE",
       verdict: "ESCALATE",
       execution: "HELD",
-      reason_codes: ["HUMAN_APPROVAL_REQUIRED"],
+      reason_codes: ["PROTOCOL_OUTCOME_ESCALATE", "POLICY_MATCHED", "POLICY_ACTION_ESCALATE"],
       escalation: null,
     });
     expect(String(body["resume"])).toBe(
@@ -183,7 +183,7 @@ describe("the gateway in enforcement with the demo authority", () => {
       state: "BLOCK",
       verdict: "BLOCK",
       execution: "NOT_FORWARDED",
-      reason_codes: ["POLICY_HARD_LIMIT_EXCEEDED"],
+      reason_codes: ["PROTOCOL_OUTCOME_REJECT", "POLICY_MATCHED", "POLICY_ACTION_AUTO_REJECT"],
     });
     expect(String(json(answer.body)["dossier_id"])).toMatch(/^synthetic-dossier-/);
     expect(Object.fromEntries(answer.headers)["agentsafe-state"]).toBe("BLOCK");
@@ -241,6 +241,19 @@ describe("the gateway in enforcement with the demo authority", () => {
     expect(
       json((await gateway.govern(request("DELETE", "/orders/7"), "http.delete")).body)["verdict"],
     ).toBe("ESCALATE");
+  });
+
+  it("allows a write that names no amount with the codes Decionis gives any allowed write", async () => {
+    const answer = await gateway.govern(
+      request("PUT", "/settings/theme", { theme: "dark" }),
+      "http.put",
+    );
+    expect(answer.status).toBe(201);
+    expect(reports(io).at(-1)).toMatchObject({
+      verdict: "ALLOW",
+      execution: "FORWARDED",
+      reason_codes: ["PROTOCOL_OUTCOME_APPROVE", "POLICY_MATCHED", "POLICY_ACTION_AUTO_APPROVE"],
+    });
   });
 
   it("refuses an intent it cannot bound before asking anyone", async () => {
@@ -510,7 +523,7 @@ describe("the gateway in shadow", () => {
       verdict: "BLOCK",
       execution: "PASSTHROUGH",
       upstream_status: 201,
-      reason_codes: ["POLICY_HARD_LIMIT_EXCEEDED"],
+      reason_codes: ["PROTOCOL_OUTCOME_REJECT", "POLICY_MATCHED", "POLICY_ACTION_AUTO_REJECT"],
     });
     expect(gateway.metricsText()).toContain('agentsafe_shadow_decisions_total{verdict="BLOCK"} 1');
     // The request was written and the upstream never answered: it may have

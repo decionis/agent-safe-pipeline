@@ -51,6 +51,7 @@ export {
   type LocalProviderKey,
   PROVIDER_KEY_PURPOSES,
   type LocalAuthorityPolicy,
+  type LocalAuthorityPolicyReasonCodes,
   type LocalAuthorityPolicyInput,
   type LocalProviderKeyPurpose,
   type LocalAuthorityRequestRecord,

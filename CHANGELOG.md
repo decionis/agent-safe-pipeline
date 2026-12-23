@@ -5,6 +5,20 @@ Each entry names what an adopter can rely on and what they must do, if anything.
 
 ## Unreleased
 
+- Runtime: the local demo authority's decisions carry the reason codes Decionis returns when a
+  policy rule decides, in the order the hosted execution route gives them:
+  `PROTOCOL_OUTCOME_APPROVE`, `POLICY_MATCHED`, `POLICY_ACTION_AUTO_APPROVE` for ALLOW;
+  `PROTOCOL_OUTCOME_ESCALATE`, `POLICY_MATCHED`, `POLICY_ACTION_ESCALATE` for ESCALATE;
+  `PROTOCOL_OUTCOME_REJECT`, `POLICY_MATCHED`, `POLICY_ACTION_AUTO_REJECT` for BLOCK. They were
+  `POLICY_AUTONOMOUS_LIMIT`, `HUMAN_APPROVAL_REQUIRED` and `POLICY_HARD_LIMIT_EXCEEDED`, which
+  Decionis never returns. The terminal's `Reason` row shows the first. The demo's thresholds and
+  verdicts are unchanged, and `demoReasonCodes` is exported beside `demoPolicy`. If a test of yours
+  matched a demo reason, match the new codes, as you would against Decionis.
+- Library: `LocalAuthority` in `@decionis/agent-safe-pipeline/testing` takes an optional
+  `policyReasonCodes` hook (`LocalAuthorityPolicyReasonCodes`) that names the reason codes for
+  each verdict its policy gives, in order; without it, or when it returns no codes, the reasons
+  are the defaults they were. The double's assumption-breach rule now holds any ALLOW the policy
+  gave on its own, whatever codes it carries.
 - Runtime: an `evm` adapter family for on-chain transactions (`evmHandlers`, `EvmAdapter`,
   `JsonRpcEvmTransport`, `EvmExecutor`). It reads ERC-20 `transfer`, `transferFrom` and `approve`
   calldata itself, so the policy decides on the token, recipient or spender and amount the bytes

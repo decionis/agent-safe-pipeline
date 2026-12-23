@@ -134,7 +134,7 @@ POST /payments
 
 Action       http.post
 Decision     ESCALATE
-Reason       HUMAN_APPROVAL_REQUIRED
+Reason       PROTOCOL_OUTCOME_ESCALATE
 Execution    HELD
 Dossier      synthetic-dossier-1
 ```
@@ -150,7 +150,7 @@ agentsafe-execution: HELD
 
 {"version":"agent-safe.gateway/1",
 "state":"ESCALATE","verdict":"ESCALATE",
-"reason_codes":["HUMAN_APPROVAL_REQUIRED"],
+"reason_codes":["PROTOCOL_OUTCOME_ESCALATE","POLICY_MATCHED","POLICY_ACTION_ESCALATE"],
 "execution":"HELD",…,
 "dossier_id":"synthetic-dossier-1",…,
 "resume":"/_agentsafe/v1/escalations/…",
@@ -159,7 +159,9 @@ agentsafe-execution: HELD
 
 The demo policy escalates anything over 100.00 and blocks anything over 1,000.00 (in `amount`, or
 `amountMinor` in minor units), escalates every `DELETE` and every body it cannot read, and allows
-the rest. Try the other two:
+the rest, a write that names no amount included. The thresholds are the demo's own; the reason
+codes are the ones Decionis returns when a policy rule decides, so what you match on here is what
+you match on in production. Try the other two:
 
 ```bash
 curl -i -X POST http://127.0.0.1:8080/payments \

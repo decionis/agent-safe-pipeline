@@ -267,6 +267,7 @@ describe("public surface", () => {
       "credentialsDirectory",
       "credentialsPath",
       "demoPolicy",
+      "demoReasonCodes",
       "derivedAction",
       "dial",
       "dialOutcomeFor",

@@ -56,14 +56,42 @@ export function demoPolicy(request: DemoPolicyRequest): "ALLOW" | "ESCALATE" | "
     return "ESCALATE";
   }
   if (parameters["method"] === "DELETE") return "ESCALATE";
-  // An HTTP intent names its amount in the body; an MCP tool's intent (no
-  // method, no body) in its arguments, which are the parameters themselves.
-  const named = parameters["method"] === undefined && parameters["body"] === undefined;
-  const amount = amountMinorOf((named ? parameters : parameters["body"]) as JsonValue | undefined);
+  const amount = requestAmountMinor(request);
   if (amount === null) return "ALLOW";
   if (amount > DEMO_HUMAN_LIMIT_MINOR) return "BLOCK";
   if (amount > DEMO_AUTONOMOUS_LIMIT_MINOR) return "ESCALATE";
   return "ALLOW";
+}
+
+/**
+ * The amount a request names: an HTTP intent in its body; an MCP tool's
+ * intent (no method, no body) in its arguments, which are the parameters
+ * themselves.
+ */
+function requestAmountMinor(request: DemoPolicyRequest): number | null {
+  const parameters = request.action.parameters;
+  const named = parameters["method"] === undefined && parameters["body"] === undefined;
+  return amountMinorOf((named ? parameters : parameters["body"]) as JsonValue | undefined);
+}
+
+/**
+ * The reason codes a verdict of the demo policy carries: the ones Decionis
+ * returns for a decision a policy rule made, derived as the hosted execution
+ * route derives them (the outcome, then `POLICY_MATCHED` for the matched
+ * rule, then that rule's action). The demo's thresholds are its own; its
+ * codes are production's, so a test that reads them reads what Decionis
+ * says. Decionis has no code for "no amount": such a write carries the same
+ * codes as any other a rule allowed.
+ */
+export function demoReasonCodes(verdict: "ALLOW" | "ESCALATE" | "BLOCK"): readonly string[] {
+  switch (verdict) {
+    case "ALLOW":
+      return ["PROTOCOL_OUTCOME_APPROVE", "POLICY_MATCHED", "POLICY_ACTION_AUTO_APPROVE"];
+    case "ESCALATE":
+      return ["PROTOCOL_OUTCOME_ESCALATE", "POLICY_MATCHED", "POLICY_ACTION_ESCALATE"];
+    case "BLOCK":
+      return ["PROTOCOL_OUTCOME_REJECT", "POLICY_MATCHED", "POLICY_ACTION_AUTO_REJECT"];
+  }
 }
 
 /**
@@ -74,7 +102,10 @@ export function demoPolicy(request: DemoPolicyRequest): "ALLOW" | "ESCALATE" | "
  */
 export async function startDemoAuthority(): Promise<DemoAuthorityHandle> {
   const testing = await import("@decionis/agent-safe-pipeline/testing");
-  const authority = new testing.LocalAuthority({ policy: demoPolicy });
+  const authority = new testing.LocalAuthority({
+    policy: demoPolicy,
+    policyReasonCodes: (_request, verdict) => demoReasonCodes(verdict),
+  });
   await authority.start();
   return {
     baseUrl: authority.baseUrl,

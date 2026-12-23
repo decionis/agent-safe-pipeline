@@ -750,6 +750,7 @@ export {
   DEMO_HUMAN_LIMIT_MINOR,
   amountMinorOf,
   demoPolicy,
+  demoReasonCodes,
   startDemoAuthority,
   type DemoAuthorityHandle,
   type DemoPolicyRequest,
