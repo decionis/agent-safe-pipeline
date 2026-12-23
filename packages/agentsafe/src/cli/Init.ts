@@ -32,6 +32,19 @@ const DEFAULT_UPSTREAM = "http://localhost:3000";
 /** What a `package.json` script says about the port the app listens on, when it says. */
 const PORT_HINT = /(?:\bPORT=|--port[ =]|\s-p )(\d{2,5})\b/;
 
+/**
+ * The mode `init` writes. Shadow unless enforcement is asked for by name:
+ * the upstream `init` finds is often the real service, and the demo
+ * policy, or a policy not yet tested in shadow, must not refuse its
+ * traffic. Any other value is refused rather than read as either.
+ */
+export function initMode(value: string | undefined): GatewayMode {
+  const mode = value?.trim().toUpperCase();
+  if (mode === undefined) return "SHADOW";
+  if (mode === "SHADOW" || mode === "ENFORCEMENT") return mode;
+  throw new ArgumentError("VALUE_INVALID", "--mode");
+}
+
 /** What `init` learned about the directory, and wrote. */
 export interface InitReport {
   readonly path: string;
@@ -136,6 +149,7 @@ export function runInit(io: CliProcess, argv: readonly string[]): InitReport | n
   let parsed;
   try {
     parsed = parseArguments(argv, INIT_ARGUMENTS);
+    initMode(optionValue(parsed, "mode"));
   } catch (error) {
     io.stderr(`${error instanceof ArgumentError ? error.message : "ARGUMENTS_INVALID"}\n`);
     io.exit(2);
@@ -216,8 +230,7 @@ function writeInit(
     source = hinted === null ? "default" : "package.json";
   }
   const port = optionPort(parsed, "port") ?? 8080;
-  const modeFlag = optionValue(parsed, "mode")?.trim().toUpperCase();
-  const mode: GatewayMode = workspace?.mode ?? (modeFlag === "SHADOW" ? "SHADOW" : "ENFORCEMENT");
+  const mode: GatewayMode = workspace?.mode ?? initMode(optionValue(parsed, "mode"));
   let routes: readonly RouteConfig[] = [];
   let openapi: string | null = null;
   for (const name of OPENAPI_FILES) {
@@ -253,11 +266,18 @@ function writeInit(
       "",
       `Upstream     ${upstream}${source === "package.json" ? " (from package.json)" : source === "default" ? " (default; edit gateway.upstream)" : ""}`,
       `Routes       ${routes.length === 0 ? "none named; every POST, PUT, PATCH and DELETE is governed" : `${routes.length} from ${openapi ?? "the document"}`}`,
-      `Mode         ${mode}`,
+      `Mode         ${mode === "SHADOW" ? "SHADOW: every request reaches the upstream; what would have been decided is recorded" : mode}`,
       "",
       "Next:",
       `  ${invocationCommand(io.env)} proxy --config ${target}`,
       `  curl -X POST http://127.0.0.1:${port}/payments -H 'content-type: application/json' -d '{"amount": 500}'`,
+      ...(mode === "SHADOW" && !workspace
+        ? [
+            "",
+            "Enforce once the shadow record shows the decisions you expect: set authority.mode to",
+            `enforcement in ${basename(target)}, or write it with --mode enforcement.`,
+          ]
+        : []),
       "",
     ].join("\n"),
   );

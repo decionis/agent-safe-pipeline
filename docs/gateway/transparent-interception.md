@@ -143,7 +143,11 @@ agentsafe intercept --govern api.shopify.com,payments.internal --unlisted passth
 With destinations to govern, the gateway's own settings apply as they do to `agentsafe proxy`,
 from the same places: `AGENTSAFE_MODE`, `AGENTSAFE_FAILURE_POLICY`, `DECIONIS_API_KEY_FILE`,
 `DECIONIS_TENANT_ID` and the rest of the [environment](../reference/environment.md), or a
-configuration file; the upstream is each governed host itself, and needs no setting.
+configuration file; the upstream is each governed host itself, and needs no setting. Without a
+Decionis key the demo authority answers, and it does not enforce on a real host: with no mode named
+the governed gateways run in shadow, and `--mode ENFORCEMENT` is refused at start with
+`PROXY_AUTHORITY_DEMO_ENFORCING`. Enforcing needs Decionis (`agentsafe login`) or the edge
+evaluator.
 
 The redirect ([`packaging/intercept/Redirect.sh`](../../packaging/intercept/Redirect.sh), the init
 image's only content) takes the same two ports, the interceptor's user id

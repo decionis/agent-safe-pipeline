@@ -237,8 +237,9 @@ describe("the workflow", () => {
     assert.ok(imageJobSteps.includes("Intercept a workload's connections transparently"));
     // The govern phase on a real kernel: the interceptor hardened as the
     // manifests run it, the workload as another user trusting the operator's
-    // authority alone, the allowed payment reaching the provider and the
-    // blocked one never.
+    // authority alone. Without a Decionis key the demo authority observes in
+    // shadow, so every payment reaches the provider, and enforcing with it on
+    // a governed host is refused at start.
     const govern = workflow.jobs.image.steps.find(
       (step) => step.name === "Govern a destination transparently",
     );
@@ -256,8 +257,13 @@ describe("the workflow", () => {
       /--read-only --user 65532:65532 --cap-drop ALL --security-opt no-new-privileges/,
     );
     assert.match(govern.run, /--user 1000:1000/);
-    assert.match(govern.run, /"amount":5000,"status":403,"decision":null,"state":"BLOCK"/);
-    assert.match(govern.run, /if grep -q '5000' <<<"\$reached"; then/);
+    assert.match(
+      govern.run,
+      /"amount":5000,"status":201,"mode":"SHADOW","execution":"PASSTHROUGH"/,
+    );
+    assert.match(govern.run, /\\"amount\\":5000\}"\}' <<<"\$reached"/);
+    assert.match(govern.run, /-e AGENTSAFE_MODE=enforcement/);
+    assert.match(govern.run, /grep -q 'PROXY_AUTHORITY_DEMO_ENFORCING' <<<"\$refused"/);
     assert.match(govern.run, /"governed":true/);
     assert.match(govern.run, /\\"governed\\":false/);
     for (const step of [...distribution.steps, ...workflow.jobs.release.steps]) {

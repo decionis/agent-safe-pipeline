@@ -31,6 +31,15 @@ Each entry names what an adopter can rely on and what they must do, if anything.
   JSON shapes, exit codes and existing event codes are unchanged. If you
   enforced on the demo authority in front of a non-loopback service, connect Decionis with
   `agentsafe login` or run in shadow.
+- Runtime: `agentsafe init` writes `authority.mode: shadow` unless `--mode enforcement` is given,
+  and refuses a `--mode` that is neither (`VALUE_INVALID: --mode`, exit `2`); it used to write
+  enforcement, and read any value but `shadow` as enforcement. Its output says that every request
+  reaches the upstream in shadow and how to enforce. `agentsafe intercept --govern` without a
+  Decionis key runs its governed gateways in shadow when no mode is named, and refuses demo
+  enforcement on a governed host with `PROXY_AUTHORITY_DEMO_ENFORCING`, as `proxy` does in front
+  of a real service. A configuration file `init` wrote before still says what it said. If you
+  relied on either default to enforce, pass `--mode enforcement` to `init`, or connect Decionis
+  for `intercept`.
 - Documentation: the README is now the front door. It keeps the opening sentence, runs one
   command (`npx -y @decionis/agentsafe@1 test`) and says what its output means, then gives three
   steps from the test to your own agent, a path table, what it costs, a block for security and

@@ -22,7 +22,7 @@ Writes `agentsafe.yaml` in the current directory and modifies nothing else. It r
 | --------------------- | ----------------------------------------------------------------------------- |
 | `--upstream <url>`    | the service to protect; else the hint, else `http://localhost:3000`           |
 | `--port <n>`          | the gateway's port, 8080 by default                                           |
-| `--mode <m>`          | `enforcement` (default) or `shadow`                                           |
+| `--mode <m>`          | `shadow` (default) or `enforcement`; anything else is refused                 |
 | `--config <file>`     | where to write, instead of `./agentsafe.yaml`                                 |
 | `--force`             | replace a file that exists                                                    |
 | `--workspace-default` | read the runtime key's workspace mode once and pin it in a fresh named config |
@@ -221,7 +221,9 @@ one line per connection; `SIGTERM` prints the report of every destination the wo
 and exits `0`. With nothing to govern it decrypts nothing, decides nothing, holds no key and asks
 no authority. With `--govern`, connections to the listed hosts are taken by a gateway for that
 host, TLS terminated under the operator's authority, and the gateway's own options and environment
-apply as they do to `proxy`.
+apply as they do to `proxy`, with one difference: without a Decionis key the governed gateways run
+in shadow when no mode is named, and enforcement with the demo authority is refused
+(`PROXY_AUTHORITY_DEMO_ENFORCING`), since a governed host is never a stand-in on this machine.
 
 | Option                                                               | Meaning                                                                                 |
 | -------------------------------------------------------------------- | --------------------------------------------------------------------------------------- |

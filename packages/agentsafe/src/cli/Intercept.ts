@@ -31,7 +31,7 @@ import {
 import type { CliProcess } from "./CliProcess.js";
 import { ConfigFileError, loadConfigFile } from "./ConfigFile.js";
 import { readCredentials } from "./Credentials.js";
-import { refusalLine, speaksJson } from "./Proxy.js";
+import { demoEnforcementRefusal, refusalLine, speaksJson } from "./Proxy.js";
 
 export const INTERCEPT_ARGUMENTS = {
   valued: [
@@ -276,6 +276,11 @@ interface GovernedGateway {
  * Resolves the gateway configuration governed destinations share, the way
  * `agentsafe proxy` resolves its own: flags, environment, file, stored login.
  * The upstream is a placeholder here, replaced per governed host.
+ *
+ * A governed destination is always a real host, never a stand-in on this
+ * machine, so the demo authority's synthetic policy does not enforce here:
+ * with no mode named it observes in shadow, and enforcement asked for by
+ * name is refused, as `agentsafe proxy` refuses it in front of a real host.
  */
 function resolveGovernedGateway(
   io: CliProcess,
@@ -283,23 +288,30 @@ function resolveGovernedGateway(
 ): { readonly config: GatewayConfig; readonly env: Readonly<Record<string, string | undefined>> } {
   const file = loadConfigFile(io, optionValue(parsed, "config"));
   const credentials = readCredentials(io);
-  const mode = optionValue(parsed, "mode");
   const failurePolicy = optionValue(parsed, "failure-policy");
   const authority = optionValue(parsed, "authority");
-  const config = GatewayConfigLoader.load({
-    flags: {
-      upstream: "https://governed.invalid",
-      ...(mode === undefined ? {} : { mode }),
-      ...(failurePolicy === undefined ? {} : { failurePolicy }),
-      ...(authority === undefined ? {} : { authority }),
-      ...(parsed.options.get("verbose") === true ? { verbose: true } : {}),
-      ...(parsed.options.get("json") === true ? { json: true } : {}),
-    },
-    env: io.env,
-    file: file.document,
-    credentials,
-    version: packageVersion(),
-  });
+  const load = (mode: string | undefined): GatewayConfig =>
+    GatewayConfigLoader.load({
+      flags: {
+        upstream: "https://governed.invalid",
+        ...(mode === undefined ? {} : { mode }),
+        ...(failurePolicy === undefined ? {} : { failurePolicy }),
+        ...(authority === undefined ? {} : { authority }),
+        ...(parsed.options.get("verbose") === true ? { verbose: true } : {}),
+        ...(parsed.options.get("json") === true ? { json: true } : {}),
+      },
+      env: io.env,
+      file: file.document,
+      credentials,
+      version: packageVersion(),
+    });
+  const first = load(optionValue(parsed, "mode"));
+  const config =
+    first.authority.kind === "LOCAL" && first.sources["authority.mode"] === "default"
+      ? load("shadow")
+      : first;
+  const demo = demoEnforcementRefusal(config);
+  if (demo !== null) throw demo;
   const keyFromLogin =
     credentials !== null &&
     config.authority.kind !== "LOCAL" &&

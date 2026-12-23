@@ -782,8 +782,8 @@ jobs:
                 url,
                 amount,
                 status: response.status,
-                decision: response.headers.get("agentsafe-decision"),
-                state: response.headers.get("agentsafe-state"),
+                mode: response.headers.get("agentsafe-mode"),
+                execution: response.headers.get("agentsafe-execution"),
                 body: await response.text(),
               }));
             };
@@ -792,9 +792,11 @@ jobs:
             await post("http://provider.example/payments", 1);
           ' > "$RUNNER_TEMP/workload.jsonl"
           cat "$RUNNER_TEMP/workload.jsonl"
-          grep -qF '"url":"https://provider.example/payments","amount":1,"status":201,"decision":"ALLOW","state":null,"body":"{\"id\":\"pay_ci_1\",\"status\":\"created\"}"' "$RUNNER_TEMP/workload.jsonl"
-          grep -qF '"url":"https://provider.example/payments","amount":5000,"status":403,"decision":null,"state":"BLOCK"' "$RUNNER_TEMP/workload.jsonl"
-          grep -qF '"url":"http://provider.example/payments","amount":1,"status":201,"decision":"ALLOW"' "$RUNNER_TEMP/workload.jsonl"
+          # Without a Decionis key the demo authority observes a real host in
+          # shadow: every request reaches it, and what would be decided is recorded.
+          grep -qF '"url":"https://provider.example/payments","amount":1,"status":201,"mode":"SHADOW","execution":"PASSTHROUGH","body":"{\"id\":\"pay_ci_1\",\"status\":\"created\"}"' "$RUNNER_TEMP/workload.jsonl"
+          grep -qF '"url":"https://provider.example/payments","amount":5000,"status":201,"mode":"SHADOW","execution":"PASSTHROUGH"' "$RUNNER_TEMP/workload.jsonl"
+          grep -qF '"url":"http://provider.example/payments","amount":1,"status":201,"mode":"SHADOW","execution":"PASSTHROUGH"' "$RUNNER_TEMP/workload.jsonl"
           # A destination not listed is spliced through as before.
           answer="$(docker run --rm --network container:intercept --entrypoint sh agentsafe-init:ci -c "wget -q -O- http://$provider/")"
           [[ "$answer" == '{"provider":"ci"}' ]] || { echo "the unlisted destination answered '$answer' through the interceptor" >&2; exit 1; }
@@ -805,20 +807,20 @@ jobs:
           echo "$logs"
           reached="$(docker logs provider 2>&1)"
           echo "$reached"
-          # The provider saw the two allowed payments and never the blocked one.
-          [[ "$(grep -c '"method":"POST"' <<<"$reached")" == 2 ]] || { echo "the provider saw $(grep -c '"method":"POST"' <<<"$reached") payments, not 2" >&2; exit 1; }
+          # In shadow the provider saw all three payments, the one enforcement would refuse included.
+          [[ "$(grep -c '"method":"POST"' <<<"$reached")" == 3 ]] || { echo "the provider saw $(grep -c '"method":"POST"' <<<"$reached") payments, not 3" >&2; exit 1; }
           grep -qF '{"protocol":"https","method":"POST","url":"/payments","body":"{\"amount\":1}"}' <<<"$reached"
+          grep -qF '{"protocol":"https","method":"POST","url":"/payments","body":"{\"amount\":5000}"}' <<<"$reached"
           grep -qF '{"protocol":"http","method":"POST","url":"/payments","body":"{\"amount\":1}"}' <<<"$reached"
-          if grep -q '5000' <<<"$reached"; then echo "the blocked payment reached the provider" >&2; exit 1; fi
           grep -q '"event":"INTERCEPT_GOVERNING","at":"[^"]*","hosts":\["provider.example"\],"unlisted":"passthrough","tls":true' <<<"$logs"
           grep -q '"event":"INTERCEPT_OBSERVED","at":"[^"]*","protocol":"TLS","host":"provider.example","port":443,"governed":true' <<<"$logs"
           grep -q '"event":"INTERCEPT_OBSERVED","at":"[^"]*","protocol":"HTTP","host":"provider.example","port":80,"governed":true,"method":"POST","target":"/payments"' <<<"$logs"
           grep -q "\"event\":\"INTERCEPT_OBSERVED\",\"at\":\"[^\"]*\",\"protocol\":\"HTTP\",\"host\":\"$provider\",\"port\":80,\"governed\":false" <<<"$logs"
-          grep -q '"event":"GATEWAY_STARTED".*"upstream":"https://provider.example".*"mode":"ENFORCEMENT","authority":"local/demo' <<<"$logs"
+          grep -q '"event":"GATEWAY_STARTED".*"upstream":"https://provider.example".*"mode":"SHADOW","authority":"local/demo' <<<"$logs"
           grep -q '"event":"GATEWAY_STARTED".*"upstream":"http://provider.example"' <<<"$logs"
           # The report gives each governed destination the gateway's account of it.
-          grep -q '"provider.example:443":{"protocol":"TLS","governed":true,"connections":[0-9]*,"methods":{},"gateway":{"mode":"ENFORCEMENT","requests":{"governed":2,"interceptions":2,"allows":1,"blocks":1}}}' <<<"$logs"
-          grep -qF '"provider.example:80":{"protocol":"HTTP","governed":true,"connections":1,"methods":{"POST":1},"gateway":{"mode":"ENFORCEMENT","requests":{"governed":1,"interceptions":1,"allows":1}}}' <<<"$logs"
+          grep -q '"provider.example:443":{"protocol":"TLS","governed":true,"connections":[0-9]*,"methods":{},"gateway":{"mode":"SHADOW","requests":{"governed":2,"interceptions":2,"shadow":2}}}' <<<"$logs"
+          grep -qF '"provider.example:80":{"protocol":"HTTP","governed":true,"connections":1,"methods":{"POST":1},"gateway":{"mode":"SHADOW","requests":{"governed":1,"interceptions":1,"shadow":1}}}' <<<"$logs"
           [[ "$(grep -c '"event":"INTERCEPTED"' <<<"$logs")" == 3 ]] || { echo "$(grep -c '"event":"INTERCEPTED"' <<<"$logs") requests were intercepted, not 3" >&2; exit 1; }
           if grep -q '"event":"INTERCEPT_REFUSED"' <<<"$logs"; then
             echo "the interceptor refused a connection it should have governed or placed" >&2
@@ -827,6 +829,16 @@ jobs:
           grep -q '"event":"INTERCEPT_REPORT"' <<<"$logs"
           grep -q '"event":"INTERCEPT_STOPPED","at":"[^"]*","signal":"SIGTERM"' <<<"$logs"
           docker rm intercept >/dev/null
+          # Enforcing with the demo authority on a governed host is refused at start, by name.
+          set +e
+          refused="$(docker run --rm --network intercept-ci --read-only --user 65532:65532 --cap-drop ALL \
+            -e AGENTSAFE_LOG_FORMAT=json -e NODE_ENV= -e AGENTSAFE_MODE=enforcement \
+            -e AGENTSAFE_INTERCEPT_GOVERN=provider.example agentsafe:ci intercept 2>&1)"
+          code=$?
+          set -e
+          echo "$refused"
+          [[ "$code" == 2 ]] || { echo "demo enforcement on a governed host exited $code, not 2" >&2; exit 1; }
+          grep -q 'PROXY_AUTHORITY_DEMO_ENFORCING' <<<"$refused"
           docker rm -f provider >/dev/null
           docker network rm intercept-ci >/dev/null
 

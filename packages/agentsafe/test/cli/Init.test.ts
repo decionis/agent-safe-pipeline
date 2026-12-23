@@ -55,6 +55,11 @@ describe("agentsafe init", () => {
     expect(config.upstream.url).toBe("http://localhost:3999");
     expect(config.interception.routes).toHaveLength(3);
     expect(io.out.join("")).toContain("Routes       3 from openapi.yaml");
+    // Shadow unless enforcement is asked for: the upstream found is often the real service.
+    expect(config.authority.mode).toBe("SHADOW");
+    expect(text).toContain("mode: shadow");
+    expect(io.out.join("")).toContain("Mode         SHADOW: every request reaches the upstream");
+    expect(io.out.join("")).toContain("--mode enforcement");
     expect(io.exits).toEqual([]);
   });
 
@@ -82,6 +87,19 @@ describe("agentsafe init", () => {
       ]),
     ).toMatchObject({ path: "/work/custom.yaml", upstream: "https://api.example", source: "flag" });
     expect(io.stored.get("/work/custom.yaml")?.text).toContain("mode: shadow");
+    expect(
+      runInit(io, ["--force", "--mode", "Enforcement", "--config", "/work/enforced.yaml"]),
+    ).toMatchObject({ path: "/work/enforced.yaml" });
+    expect(io.stored.get("/work/enforced.yaml")?.text).toContain("mode: enforcement");
+    expect(io.out.join("").split("Wrote /work/enforced.yaml")[1]).not.toContain(
+      "--mode enforcement",
+    );
+    // A mode that is neither is refused, not read as one of them.
+    const typo = fakeProcess();
+    expect(runInit(typo, ["--mode", "shadw"])).toBeNull();
+    expect(typo.exits).toEqual([2]);
+    expect(typo.err.join("")).toBe("VALUE_INVALID: --mode\n");
+    expect(typo.stored.has("/work/agentsafe.yaml")).toBe(false);
     const bad = fakeProcess();
     expect(runInit(bad, ["--nope"])).toBeNull();
     expect(bad.exits).toEqual([2]);

@@ -111,15 +111,11 @@ describe("agentsafe intercept, governing", () => {
     expect(client.getPeerCertificate().subject.CN).toBe("provider.example");
     // A client that would speak HTTP/2 settles for HTTP/1.1, the one protocol offered.
     expect(client.alpnProtocol).toBe("http/1.1");
-    const allowed = await exchange(
-      client,
-      "POST",
-      "provider.example",
-      "/payments",
-      '{"amount": 1}',
-    );
-    expect(allowed.status).toBe(201);
-    expect(allowed.headers["agentsafe-decision"]).toBe("ALLOW");
+    const first = await exchange(client, "POST", "provider.example", "/payments", '{"amount": 1}');
+    expect(first.status).toBe(201);
+    // With no mode named and no key, the demo authority observes a real host; it never enforces on one.
+    expect(first.headers["agentsafe-mode"]).toBe("SHADOW");
+    expect(first.headers["agentsafe-execution"]).toBe("PASSTHROUGH");
     expect(upstream.seen).toHaveLength(1);
     expect(upstream.seen[0]).toMatchObject({
       method: "POST",
@@ -127,40 +123,26 @@ describe("agentsafe intercept, governing", () => {
       body: '{"amount": 1}',
     });
 
-    const held = tlsConnect({
-      host: "127.0.0.1",
-      port: httpsPort,
-      servername: "provider.example",
-      ca: [operator.certificate],
-    });
-    await once(held, "secureConnect");
-    const escalated = await exchange(
-      held,
-      "POST",
-      "provider.example",
-      "/payments",
-      '{"amount": 500}',
-    );
-    expect(escalated.status).toBe(202);
-    expect(escalated.headers["agentsafe-execution"]).toBe("HELD");
-
-    const refused = tlsConnect({
-      host: "127.0.0.1",
-      port: httpsPort,
-      servername: "provider.example",
-      ca: [operator.certificate],
-    });
-    await once(refused, "secureConnect");
-    const blocked = await exchange(
-      refused,
-      "POST",
-      "provider.example",
-      "/payments",
-      '{"amount": 5000}',
-    );
-    expect(blocked.status).toBe(403);
-    expect(blocked.headers["agentsafe-state"]).toBe("BLOCK");
-    expect(upstream.seen).toHaveLength(1);
+    // What the demo policy would hold and refuse reaches the host too, and is recorded.
+    for (const amount of [500, 5000]) {
+      const next = tlsConnect({
+        host: "127.0.0.1",
+        port: httpsPort,
+        servername: "provider.example",
+        ca: [operator.certificate],
+      });
+      await once(next, "secureConnect");
+      const answer = await exchange(
+        next,
+        "POST",
+        "provider.example",
+        "/payments",
+        `{"amount": ${amount}}`,
+      );
+      expect(answer.status).toBe(201);
+      expect(answer.headers["agentsafe-mode"]).toBe("SHADOW");
+    }
+    expect(upstream.seen).toHaveLength(3);
 
     const observed = events().filter((event) => event["event"] === "INTERCEPT_OBSERVED");
     expect(observed).toHaveLength(3);
@@ -197,10 +179,7 @@ describe("agentsafe intercept, governing", () => {
       governed: true,
       connections: 3,
       methods: {},
-      gateway: {
-        mode: "ENFORCEMENT",
-        requests: { governed: 3, interceptions: 3, allows: 1, escalations: 1, blocks: 1 },
-      },
+      gateway: { mode: "SHADOW", requests: { governed: 3, interceptions: 3, shadow: 3 } },
     });
     expect(events().some((event) => event["event"] === "GATEWAY_STOPPED")).toBe(true);
   });
@@ -212,7 +191,7 @@ describe("agentsafe intercept, governing", () => {
     await once(client, "connect");
     const answer = await exchange(client, "POST", "provider.example", "/payments", '{"amount": 1}');
     expect(answer.status).toBe(201);
-    expect(answer.headers["agentsafe-decision"]).toBe("ALLOW");
+    expect(answer.headers["agentsafe-mode"]).toBe("SHADOW");
     expect(upstream.seen).toHaveLength(1);
 
     // An unlisted destination is spliced through as before: here to the double itself, by address.
@@ -336,6 +315,13 @@ describe("agentsafe intercept, governing", () => {
         "/run/ca.key",
       ]),
     ).toEqual({ code: 2, reason: "CA_NOT_AN_AUTHORITY: AGENTSAFE_INTERCEPT_CA_CERT_FILE" });
+    // The demo policy knows nothing of a real host: enforcing with it there is refused, by name.
+    const demo = await refusalOf(["--govern", "a.example", "--mode", "enforcement"]);
+    expect(demo.code).toBe(2);
+    expect(demo.reason).toMatch(/^PROXY_AUTHORITY_DEMO_ENFORCING: authority\.mode/);
+    expect(
+      (await refusalOf(["--govern", "a.example"], { AGENTSAFE_MODE: "enforcement" })).reason,
+    ).toMatch(/^PROXY_AUTHORITY_DEMO_ENFORCING: /);
     // Production means Decionis; a governed destination with no key is a refusal, not a demo.
     const production = await refusalOf(
       ["--govern", "a.example", "--ca-cert", "/run/ca.crt", "--ca-key", "/run/ca.key"],
