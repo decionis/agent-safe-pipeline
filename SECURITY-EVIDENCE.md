@@ -82,7 +82,10 @@ of the proposed next exercise on 2027-12-20, or earlier after a material process
 - Repository-age, contributor-count, and historical review signals improve only with real project activity.
 - The project has a lead and a maintainer, but code-owner, private-report, npm-recovery, and
   emergency-release authority are not independently available to two people. `.github/GOVERNANCE.md`
-  therefore records OpenSSF access continuity and bus factor as unmet rather than overstating them.
+  therefore records OpenSSF access continuity and bus factor as unmet rather than overstating them,
+  and states [what an adopter keeps](./.github/GOVERNANCE.md#what-an-adopter-keeps-if-the-project-lead-is-unavailable)
+  meanwhile: the licence, an archived and reproducible copy of every release, and records that
+  verify offline.
 - The OpenSSF Best Practices record has achieved Passing. The public maintenance, roadmap, and
   vulnerability-response evidence is checked in here; remaining independent continuity and other
   Silver controls must stay marked unmet until their real-world prerequisites are satisfied.

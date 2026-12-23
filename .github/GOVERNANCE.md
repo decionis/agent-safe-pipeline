@@ -88,3 +88,29 @@ Those answers may change only after a second person has least-privilege access t
 reports, code-owner or protected-branch recovery, npm organization recovery, and emergency release
 operations, and has completed a documented recovery exercise. Expanding access merely to improve a
 badge score is not sufficient.
+
+### What an adopter keeps if the project lead is unavailable
+
+The single point is the authority to publish, not the ability to run, rebuild or fork what has been
+published. If the project lead became unavailable, an adopter would still have:
+
+- **The licence.** The runtime packages are Apache-2.0, and contributions come in under the
+  Developer Certificate of Origin with no copyright assignment or relicensing right collected, so no
+  released version can be closed later ([OPEN-CORE.md](../OPEN-CORE.md#questions-a-reviewer-will-ask)).
+  Anyone may fork and maintain it under the [trademark policy](../TRADEMARKS.md).
+- **An archived copy of every release**, deposited on Zenodo under concept DOI
+  [`10.5281/zenodo.22312955`](https://doi.org/10.5281/zenodo.22312955), independent of GitHub and
+  npm ([release metadata](../docs/zenodo-release-metadata.md)).
+- **A rebuild they can check.** The npm package is byte-for-byte reproducible from its commit
+  ([reproducible builds](../docs/reproducible-builds.md)), and each release carries checksums, an
+  SBOM and build provenance that verify offline ([verifying a release](../CONTRIBUTING.md#releases)).
+- **No dependency on Decionis in the runtime.** `SafeExecutor` has no Decionis-only path: every
+  feature works against any implementation of `DecisionAuthority` and `AuthorizationVerifier`, and
+  the published contracts and conformance vectors in `spec/` and `conformance/` let another party
+  implement or test either side.
+- **Records that stay checkable.** The executor's evidence journal and Decision Dossiers verify
+  offline with the published verifiers, without the project or the hosted service.
+
+What would stop is new releases and security fixes from this repository until a second person holds
+publication authority. The continuity of Decionis, the hosted service, is a matter for its commercial
+terms, not for this repository.
