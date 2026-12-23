@@ -14,6 +14,15 @@ Each entry names what an adopter can rely on and what they must do, if anything.
   space. It does not ask under a cross-company delegation yet (#637). Nothing to do unless you
   adopt it; see [EVM transactions](./docs/evm/README.md).
 
+### Verifying Provider Profile 0.6.1: the troubleshooting table is marked informative and says more
+
+The table at the end of section 5 is now labelled informative, and its `EFFECT_MISMATCH` row says
+the executor reports that code and a provider never answers with it. `GRANT_REPLAYED` says the
+second sender is not the executor, so look for a copied attestation or a hop that duplicates
+requests. The signature, attestation and delegation rows name the causes they left out: a missing
+`x-agent-safe-claim-attestation`, a request with no body, the provider's clock, and the chain
+shapes step 7a refuses. The procedure and the vectors are unchanged. Nothing to do.
+
 ## Library 1.2.0, runtime 1.2.0 — 2026-12-22
 
 `agentsafe init --workspace-default` creates a fresh self-run gateway config with the
