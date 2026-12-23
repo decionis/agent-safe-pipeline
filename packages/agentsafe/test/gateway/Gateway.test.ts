@@ -356,7 +356,9 @@ describe("the gateway's evidence", () => {
       env: {},
       io: collectedIo(),
     });
-    expect(quiet.evidenceLabel).toContain("not written");
+    expect(quiet.evidenceLabel).toBe(
+      "chained in memory only; keep it with AGENTSAFE_EVIDENCE_DIR or evidence.journalDir",
+    );
     await quiet.close();
     const verbose = await Gateway.create(
       testConfig(upstream.baseUrl, { flags: { json: false, verbose: true } }),
@@ -364,6 +366,21 @@ describe("the gateway's evidence", () => {
     );
     expect(verbose.evidenceLabel).toBe("terminal");
     await verbose.close();
+  });
+
+  it("says on a terminal where the evidence is, and whose policy the enforcement is", async () => {
+    const io = collectedIo();
+    const gateway = await Gateway.create(testConfig(upstream.baseUrl, { flags: { json: false } }), {
+      env: {},
+      io,
+    });
+    gateway.started("http://127.0.0.1:1");
+    const text = io.out.join("");
+    expect(text).toContain(
+      "Evidence     chained in memory only; keep it with AGENTSAFE_EVIDENCE_DIR or evidence.journalDir\n",
+    );
+    expect(text).toContain("✓ enforcement enabled (demo policy)\n");
+    await gateway.close();
   });
 });
 
@@ -447,6 +464,19 @@ describe("the gateway's shadow verdict header", () => {
     );
     expect(refused({ file: { version: 1, shadow: { verdictWaitMs: 2_001 } } })).not.toBeNull();
     expect(refused({ env: { AGENTSAFE_SHADOW_VERDICT_WAIT_MS: "1500" } })).toBeNull();
+  });
+
+  it("says enforcement is enabled, and no demo, when Decionis decides", async () => {
+    const io = collectedIo();
+    const gateway = await Gateway.create(
+      testConfig(upstream.baseUrl, { env: env(), flags: { mode: "enforcement", json: false } }),
+      { env: env(), io },
+    );
+    gateway.started("http://127.0.0.1:1");
+    const text = io.out.join("");
+    expect(text).toContain("✓ enforcement enabled\n");
+    expect(text).not.toContain("demo policy");
+    await gateway.close();
   });
 });
 

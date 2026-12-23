@@ -272,7 +272,7 @@ export async function resolveHostedCredentials(
   const decisions = workspace.limits["governed_decisions_per_month"];
   notice(
     `decionis: provisioned a free workspace ${workspace.orgId} (provisional, no account${
-      typeof decisions === "number" ? `; ${String(decisions)} governed decisions a month` : ""
+      typeof decisions === "number" ? `; ${String(decisions)} governed actions a month` : ""
     })`,
   );
   notice(

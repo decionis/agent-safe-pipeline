@@ -135,20 +135,61 @@ describe("agentsafe status", () => {
     });
     await runStatus(down, ["--upstream", "http://localhost:3000"]);
     expect(down.exits).toEqual([1]);
-    expect(down.err.join("")).toContain(
-      "No gateway answered at http://127.0.0.1:8080/_agentsafe/status (ECONNREFUSED)",
+    expect(down.err.join("")).toBe(
+      "No gateway answered at http://127.0.0.1:8080/_agentsafe/status (ECONNREFUSED).\n\nstatus asks a running gateway: start one with agentsafe proxy --upstream <your service>, or pass the same --upstream and --port you gave proxy.\n",
     );
     const refused = fakeProcess({
       fetch: (async () => new Response("nope", { status: 503 })) as typeof fetch,
     });
     await runStatus(refused, ["--upstream", "http://localhost:3000"]);
     expect(refused.err.join("")).toContain("STATUS_503");
-    const unconfigured = fakeProcess();
+    // A setting that cannot be read is still a refusal to say where to ask.
+    const unconfigured = fakeProcess({ env: { PORT: "eighty" } });
     await runStatus(unconfigured, []);
     expect(unconfigured.exits).toEqual([1]);
     expect(unconfigured.err.join("")).toContain("cannot resolve where the gateway listens");
+    expect(unconfigured.err.join("")).toContain("PORT");
     const bad = fakeProcess();
     await runStatus(bad, ["--what"]);
     expect(bad.exits).toEqual([2]);
+  });
+
+  it("asks the gateway on the default port when run bare, in a new terminal", async () => {
+    const urls: string[] = [];
+    const io = fakeProcess({
+      fetch: (async (input: string | URL | Request) => {
+        urls.push(String(input));
+        return new Response(JSON.stringify(status), { status: 200 });
+      }) as typeof fetch,
+    });
+    await runStatus(io, []);
+    expect(urls).toEqual(["http://127.0.0.1:8080/_agentsafe/status"]);
+    expect(io.exits).toEqual([0]);
+    expect(io.err).toEqual([]);
+    expect(io.out.join("")).toContain("Upstream      http://localhost:3000");
+    // The port and the address still come from where proxy reads them.
+    const elsewhere: string[] = [];
+    const moved = fakeProcess({
+      env: { PORT: "8095" },
+      fetch: (async (input: string | URL | Request) => {
+        elsewhere.push(String(input));
+        return new Response(JSON.stringify(status), { status: 200 });
+      }) as typeof fetch,
+    });
+    await runStatus(moved, ["--json"]);
+    expect(elsewhere).toEqual(["http://127.0.0.1:8095/_agentsafe/status"]);
+    expect(JSON.parse(moved.out.join(""))).toEqual(status);
+    // None answering, it says what status is for rather than to start another proxy.
+    const none = fakeProcess({
+      fetch: (async () =>
+        Promise.reject(
+          Object.assign(new Error("fetch failed"), { cause: { code: "ECONNREFUSED" } }),
+        )) as typeof fetch,
+    });
+    await runStatus(none, []);
+    expect(none.exits).toEqual([1]);
+    expect(none.err.join("")).toBe(
+      "No gateway answered at http://127.0.0.1:8080/_agentsafe/status (ECONNREFUSED).\n\nstatus asks a running gateway: start one with agentsafe proxy --upstream <your service>, or pass the same --upstream and --port you gave proxy.\n",
+    );
   });
 });

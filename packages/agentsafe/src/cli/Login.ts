@@ -165,7 +165,7 @@ async function provision(
   io.stdout(
     [
       `Provisioned a free Decionis workspace ${workspace.orgId} (provisional, no account${
-        typeof decisions === "number" ? `; ${String(decisions)} governed decisions a month` : ""
+        typeof decisions === "number" ? `; ${String(decisions)} governed actions a month` : ""
       }).`,
       `Stored its key at ${path} (mode 0600).`,
       `Endpoint     ${endpoint}`,

@@ -229,6 +229,11 @@ export function executionLabel(execution: ExecutionDisposition): string {
 
 export interface RenderOptions {
   readonly color: boolean;
+  /**
+   * The local demo authority decides: a milestone that turns on enforcement
+   * says that it enforces the demo policy, not a policy of the reader's.
+   */
+  readonly demoAuthority?: boolean;
 }
 
 /**
@@ -284,8 +289,10 @@ export function renderHuman(report: GatewayReport, options: RenderOptions): stri
       ].join("\n");
     case "GATEWAY_STOPPED":
       return `${dim(`Stopped on ${report.signal}.`)}\n`;
-    case "ACTIVATION":
-      return `${dim(`✓ ${report.milestone.replace(/_/g, " ")}`)}\n`;
+    case "ACTIVATION": {
+      const demo = options.demoAuthority === true && report.milestone === "enforcement_enabled";
+      return `${dim(`✓ ${report.milestone.replace(/_/g, " ")}${demo ? " (demo policy)" : ""}`)}\n`;
+    }
     case "SHADOW_REPORT":
       return renderShadowReport(report, options);
     case "MCP_CALL": {
@@ -344,12 +351,14 @@ export function renderHuman(report: GatewayReport, options: RenderOptions): stri
         );
       }
       lines.push(row("Dossier", report.dossier_id ?? "none", width));
-      if (report.effect !== undefined) {
-        const why = report.effect.reason_codes[0];
+      // A write whose operation declares no effect has nothing to confirm: on
+      // a terminal that is no news, and the JSON line and the evidence keep it.
+      const effectReason = report.effect?.reason_codes[0];
+      if (report.effect !== undefined && effectReason !== "EFFECT_UNDECLARED") {
         lines.push(
           row(
             "Effect",
-            `${report.effect.confirmation}${why === undefined ? "" : ` (${why})`}`,
+            `${report.effect.confirmation}${effectReason === undefined ? "" : ` (${effectReason})`}`,
             width,
           ),
         );

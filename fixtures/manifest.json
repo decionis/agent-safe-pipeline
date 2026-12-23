@@ -1593,6 +1593,12 @@
       "containsCustomerData": false
     },
     {
+      "path": "packages/agentsafe/test/cli/UnknownCommand.test.ts",
+      "family": "Unit-test fixture",
+      "source": "synthetic",
+      "containsCustomerData": false
+    },
+    {
       "path": "packages/agentsafe/test/cli/VerifyIntent.test.ts",
       "family": "Unit-test fixture",
       "source": "synthetic",

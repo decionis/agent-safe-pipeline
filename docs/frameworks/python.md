@@ -9,10 +9,11 @@ library and nothing to install.
 ## Introduction
 
 Start the gateway in front of the API your tools call. With no Decionis key it decides with a
-local demo authority, labelled `local/demo` on every line:
+local demo authority, labelled `local/demo` on every line, whose synthetic policy enforces only in
+front of a loopback stand-in; in front of a real API, run it in shadow:
 
 ```bash
-npx @decionis/agentsafe proxy --upstream https://api.example.com --port 8080
+npx @decionis/agentsafe proxy --upstream https://api.example.com --port 8080 --mode shadow
 ```
 
 Point the tool's HTTP client at the gateway instead of the API, and turn its answer into a tool
@@ -96,9 +97,9 @@ the gateway has nothing to authenticate with. That the agent's network can reach
 through the gateway is your deployment's to enforce ([trust boundary](../trust-boundary.md)).
 
 **Shadow first.** `--mode shadow` forwards every request unchanged while the authority records what
-it would have decided; `agentsafe status` prints that report. When it reads right, `--mode
-enforcement` makes it binding. With `agentsafe login`, Decionis decides instead of the demo
-authority, in shadow first.
+it would have decided; `agentsafe status` prints that report. With `agentsafe login`, Decionis
+decides instead of the demo authority, in shadow first; when its report reads right, `--mode
+enforcement` makes it binding.
 
 **What the model should read.** A refusal is not an error to work around. The tool result says
 whether the action ran and whether trying again could help, so the model tells the user instead of

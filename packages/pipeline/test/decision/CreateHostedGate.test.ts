@@ -128,7 +128,7 @@ describe("createHostedGate", () => {
       note: "synthetic workspace on loopback; there is nothing to claim",
     });
     expect(notices).toEqual([
-      `decionis: provisioned a free workspace ${LOCAL_AUTHORITY_PROVISIONAL_ORG_ID} (provisional, no account; 50 governed decisions a month)`,
+      `decionis: provisioned a free workspace ${LOCAL_AUTHORITY_PROVISIONAL_ORG_ID} (provisional, no account; 50 governed actions a month)`,
       "decionis: key stored at /synthetic/agentsafe/credentials.json; the next run reuses this workspace",
       "decionis: synthetic workspace on loopback; there is nothing to claim",
     ]);

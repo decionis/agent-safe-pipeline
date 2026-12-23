@@ -8,7 +8,7 @@
  * is kept. The authority keeps its own record of the same observations, with
  * the dossiers; this is the gateway's, available where the gateway runs.
  */
-import type { GatewayConfig } from "./GatewayConfig.js";
+import { loopbackUpstream, type GatewayConfig } from "./GatewayConfig.js";
 
 export type ShadowVerdict = "ALLOW" | "ESCALATE" | "BLOCK" | "NONE";
 
@@ -145,6 +145,10 @@ export function enforcementSwitch(config: GatewayConfig): string {
   })();
   // The demo authority is not policy: the switch enforces its synthetic
   // limits, and the report says how Decionis comes to decide instead.
+  if (config.authority.kind === "LOCAL" && !loopbackUpstream(config.upstream.url)) {
+    // `agentsafe proxy` refuses the demo policy's enforcement in front of a real service.
+    return "connect Decionis to enforce: `agentsafe login --provision` mints a free workspace (no account; it decides in shadow), and `agentsafe login` with a key from your organization enables enforcement. The local demo authority's synthetic policy enforces only in front of a loopback stand-in";
+  }
   if (config.authority.kind === "LOCAL") {
     return `${mode}; that enforces the local demo authority's synthetic policy. For Decionis to decide: \`agentsafe login --provision\` mints a free workspace (no account; it decides in shadow), and \`agentsafe login\` with a key from your organization enables enforcement`;
   }

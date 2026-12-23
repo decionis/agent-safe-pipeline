@@ -153,6 +153,15 @@ export function checkedUpstreamUrl(raw: string, insecure: boolean, setting: stri
   return parsed.href.replace(/\/$/, "");
 }
 
+/**
+ * Whether an upstream URL names this machine: `localhost`, an address in
+ * 127.0.0.0/8, or `::1`. The URL is one the configuration already accepted.
+ */
+export function loopbackUpstream(url: string): boolean {
+  const { hostname } = new URL(url);
+  return hostname === "localhost" || hostname === "[::1]" || /^127(?:\.\d+){3}$/.test(hostname);
+}
+
 /** The tenant the demo authority evaluates under; a reserved fixture identifier, never an organization. */
 export const LOCAL_TENANT_ID = "00000000-0000-4000-8000-000000000009";
 export const DEFAULT_AUTHORITY_ENDPOINT = "https://api.decionis.com";

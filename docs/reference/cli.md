@@ -4,7 +4,11 @@ One binary, `agentsafe`, in every distribution. Commands exit `0` on success, `1
 ran and found something wrong (a failed check, a refusal to start), and `2` when the arguments or
 the configuration could not be read. `agentsafe <command> --help` (or `-h`, or
 `agentsafe help <command>`) prints that command's lines of the usage and exits `0`; a `--help` after
-`--` belongs to the server command it follows.
+`--` belongs to the server command it follows. A command that is not one exits `2`: on a terminal
+with `Unknown command 'tset'. Did you mean 'test'? Run 'agentsafe help' for the list.` (the
+suggestion only when a command is a slip away), and as the line
+`{"event":"UNKNOWN_COMMAND","command":…,"commands":[…]}` with `--json`, `AGENTSAFE_LOG_FORMAT=json`
+or `NODE_ENV=production`.
 
 ## Gateway commands
 
@@ -51,7 +55,17 @@ environment, the file and the stored login, in [that precedence](../gateway/conf
 
 The process prints the banner once it listens, one report per intercepted request, and stops on
 `SIGTERM` or `SIGINT`: the listener closes, requests in flight get ten seconds, the gateway closes,
-the exit status is `0`. A refusal to start names the setting and never its value.
+the exit status is `0`. A refusal to start names the setting and never its value; an upstream
+given without its scheme (`--upstream localhost:4100`) is refused with the whole URL as the example.
+
+Without a Decionis key the local demo authority decides, with a synthetic policy that knows nothing
+of the service behind it, and its default mode is enforcement. It enforces only in front of a
+loopback stand-in (`localhost`, `127.0.0.0/8`, `::1`): in enforcement in front of any other
+upstream, whether asked for or by default, the command refuses to start with
+`PROXY_AUTHORITY_DEMO_ENFORCING` (exit `2`; in JSON, `REFUSED_TO_START` with that reason). Connect
+Decionis with `agentsafe login` to enforce, or run `--mode shadow`, which forwards every request and
+reports what would have been decided. Under the demo authority the milestone on a terminal reads
+`✓ enforcement enabled (demo policy)`.
 
 With an [`mcp` section](../gateway/configuration.md#mcp-mcp) in the file, the gateway also serves
 `/mcp`: an MCP server over streamable HTTP, in front of one MCP server, admitted by the tenant key
@@ -239,6 +253,12 @@ with the fingerprint fields that changed, or `EXPIRED` (`acceptance_report` in `
 operator's view; a buyer pins the key and runs `agentsafe verify acceptance`. Either way it is
 reported, never enforced.
 
+Run bare, with no upstream from a flag, the environment or a file, it asks the gateway on the port
+`proxy` would use (`--port`, `--listen`, `PORT` or `AGENTSAFE_LISTEN`, else `8080`). When nothing
+answers it exits `1` and says that `status` asks a running gateway: start one with
+`agentsafe proxy --upstream <your service>`, or pass the same `--upstream` and `--port` given to
+`proxy`.
+
 ### `agentsafe doctor`
 
 Checks, in order: the binary and Node version; the configuration; the upstream (a `GET` to it;
@@ -304,10 +324,11 @@ from this machine, as `probe-containment` does, and reported as `REACHABLE`, `CO
 `shadow`, `enforcement` (and `failOpen` for the outage case), `exposure`, `workFlowed`,
 `evidence`, `verdict` (`BOUNDARY_HOLDS` or `BOUNDARY_BROKEN`), `containment` (null without
 targets), `exit`, and `activation` (`boundary_tested`, the step of the
-[adoption path](./telemetry.md#activation-milestones) the run is; on a terminal it is the last
-line, `✓ boundary tested`). The `Caller` line above the verdict says what the table shows: the
-same caller on every row, never the reason anything was refused
-([the Compromised Principal Test](../compromised-principal-test.md)).
+[adoption path](./telemetry.md#activation-milestones) the run is; a terminal reads it from the
+verdict). The `Caller` line above the verdict says what the table shows: the same valid credential
+on every request; identity stopped nothing, the action did
+([the Compromised Principal Test](../compromised-principal-test.md)). The closing `Next:` line puts
+the gateway in front of your service in shadow, and names `agentsafe login` to enforce.
 
 Beneath the table, **After the authority is issued**: six attacks that cannot be expressed as bytes
 sent at a target, because each needs an authority to exist before it can be attempted. The amount
@@ -342,7 +363,8 @@ record tells a test run from a gateway in service. It takes no targets.
 `reason_codes`, `decision_id`, `dossier_id`), `decided`, `dossiers[]`, `signed` (the first record's
 summary, or null with `signedUnavailable` naming why), `milestones` (what the shadow lane reported
 of the [adoption path](./telemetry.md#activation-milestones): `decionis_connected` among them),
-`verdict`, `exit`, `activation`.
+`verdict`, `exit`, `activation`. On a terminal, the `Save it` line under `Dossiers` is the
+command that keeps the first record: `agentsafe dossier <id>`.
 
 ### `agentsafe profile list`, `agentsafe profile openapi <id> --server URL`
 
@@ -404,7 +426,7 @@ endpoint (`--endpoint`), and stores them at `$AGENTSAFE_HOME/credentials.json`, 
 reads the login at all. `logout` removes the file.
 
 `login --provision` mints a free provisional Decionis workspace instead (`POST
-/v1/public/agents/provision`: no account, no email, no card, an allowance of governed decisions a
+/v1/public/agents/provision`: no account, no email, no card, an allowance of governed actions a
 month) and stores its key as the login, the same file and shape an example writes under
 `DECIONIS_HOSTED=1`. Such a workspace decides in shadow only: `agentsafe proxy` runs it there and
 refuses `--mode enforcement` with it by name; enforcement needs `login` with a key from an

@@ -1,7 +1,13 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { GatewayConfigError } from "../../src/gateway/GatewayConfig.js";
+import {
+  GatewayConfigError,
+  GatewayConfigLoader,
+  loopbackUpstream,
+} from "../../src/gateway/GatewayConfig.js";
 import { ConfigFileError } from "../../src/cli/ConfigFile.js";
 import {
+  DEMO_ENFORCING,
+  demoEnforcementRefusal,
   explainRefusal,
   gatewayFlags,
   refusalLine,
@@ -185,6 +191,151 @@ describe("agentsafe proxy", () => {
     expect(taken.exits).toEqual([1]);
     expect(taken.err.join("")).toContain("EADDRINUSE");
     expect(taken.err.join("")).toContain("--port");
+  });
+
+  it("explains an upstream given without its scheme with a whole URL", async () => {
+    const example = "\n\nGive the whole URL, e.g. --upstream http://localhost:4100\n";
+    const io = fakeProcess();
+    await runProxy(io, ["--upstream", "localhost:4100"]);
+    expect(io.exits).toEqual([2]);
+    expect(io.err.join("")).toBe(
+      `AgentSafe refused to start.\n\nCONFIG_INVALID: upstream (http or https)${example}`,
+    );
+    expect(
+      explainRefusal(
+        new GatewayConfigError("CONFIG_INVALID", "upstream", "an absolute http(s) URL"),
+      ),
+    ).toContain(example);
+    // A URL refused for its host, or another setting refused for its form, gets no example.
+    expect(
+      explainRefusal(
+        new GatewayConfigError(
+          "CONFIG_INVALID",
+          "upstream",
+          "plain http off loopback needs gateway.upstreamInsecure: true",
+        ),
+      ),
+    ).not.toContain("e.g.");
+    expect(
+      explainRefusal(new GatewayConfigError("CONFIG_INVALID", "authority", "http or https")),
+    ).not.toContain("e.g.");
+    expect(
+      explainRefusal(new GatewayConfigError("CONFIG_MISSING", "upstream", "http or https")),
+    ).not.toContain("e.g.");
+  });
+
+  it("knows loopback upstreams: localhost, 127.0.0.0/8 and ::1, and nothing that only looks like one", () => {
+    for (const url of [
+      "http://localhost:4100",
+      "http://LOCALHOST",
+      "http://127.0.0.1:3000",
+      "https://127.10.20.30",
+      "https://127.1",
+      "http://[::1]:8080",
+    ]) {
+      expect(loopbackUpstream(url), url).toBe(true);
+    }
+    for (const url of [
+      "https://api.example",
+      "https://localhost.example",
+      "https://127.0.0.1.example",
+      "https://a127.0.0.1.example",
+      "https://192.0.2.127",
+      "https://10.0.0.1",
+      "https://[2001:db8::1]",
+    ]) {
+      expect(loopbackUpstream(url), url).toBe(false);
+    }
+  });
+
+  it("keeps the demo authority's synthetic policy from enforcing in front of a real service", async () => {
+    const refusal =
+      "AgentSafe refused to start.\n\nPROXY_AUTHORITY_DEMO_ENFORCING: authority.mode (the local demo authority's synthetic policy enforces only in front of a loopback stand-in)\n\nConnect Decionis to enforce (agentsafe login), or run --mode SHADOW to see what it would decide while every request goes through.\n";
+    // Enforcement is the demo authority's default: the refusal covers it unasked.
+    const implicit = fakeProcess();
+    await runProxy(implicit, ["--upstream", "https://api.your-service.example"]);
+    expect(implicit.exits).toEqual([2]);
+    expect(implicit.out).toEqual([]);
+    expect(implicit.err.join("")).toBe(refusal);
+    const asked = fakeProcess();
+    await runProxy(asked, ["--upstream", "https://api.example", "--mode", "enforcement"]);
+    expect(asked.exits).toEqual([2]);
+    expect(asked.err.join("")).toBe(refusal);
+    const environment = fakeProcess({
+      env: { AGENTSAFE_UPSTREAM: "https://api.example", AGENTSAFE_MODE: "enforcement" },
+    });
+    await runProxy(environment, []);
+    expect(environment.exits).toEqual([2]);
+    expect(environment.err.join("")).toBe(refusal);
+    const file = fakeProcess({
+      files: {
+        "/work/agentsafe.yaml":
+          "version: 1\ngateway:\n  upstream: https://api.example\nauthority:\n  mode: enforcement\n",
+      },
+    });
+    await runProxy(file, ["--json"]);
+    expect(file.exits).toEqual([2]);
+    expect(JSON.parse(file.err.join(""))).toEqual({
+      event: "REFUSED_TO_START",
+      reason: `${DEMO_ENFORCING}: authority.mode (the local demo authority's synthetic policy enforces only in front of a loopback stand-in)`,
+    });
+  });
+
+  it("refuses the demo's enforcement only off loopback, only in enforcement, only for the demo authority", () => {
+    const load = (env: Record<string, string>) =>
+      GatewayConfigLoader.load({ env, version: "0.0.0" });
+    const refused = demoEnforcementRefusal(load({ AGENTSAFE_UPSTREAM: "https://api.example" }));
+    expect(refused).toBeInstanceOf(GatewayConfigError);
+    expect(refused).toMatchObject({ code: DEMO_ENFORCING, setting: "authority.mode" });
+    for (const upstream of [
+      "http://localhost:4100",
+      "http://127.0.0.1:4100",
+      "https://127.0.0.2",
+      "http://[::1]:4100",
+    ]) {
+      expect(demoEnforcementRefusal(load({ AGENTSAFE_UPSTREAM: upstream })), upstream).toBeNull();
+    }
+    expect(
+      demoEnforcementRefusal(
+        load({ AGENTSAFE_UPSTREAM: "https://api.example", AGENTSAFE_MODE: "shadow" }),
+      ),
+    ).toBeNull();
+    expect(
+      demoEnforcementRefusal(
+        load({
+          AGENTSAFE_UPSTREAM: "https://api.example",
+          AGENTSAFE_MODE: "enforcement",
+          DECIONIS_API_KEY: "synthetic-decionis-key-aaaaaaaa",
+          DECIONIS_TENANT_ID: TENANT_ID,
+        }),
+      ),
+    ).toBeNull();
+  });
+
+  it("starts in shadow in front of a real service without a key, changing nothing", async () => {
+    const { started: io } = await startOnFreePorts(["port"], async ({ port }) => {
+      const attempt = fakeProcess();
+      await runProxy(attempt, [
+        "--upstream",
+        "https://api.example",
+        "--mode",
+        "shadow",
+        "--port",
+        String(port),
+        "--json",
+      ]);
+      return attempt;
+    });
+    expect(io.exits).toEqual([]);
+    expect(JSON.parse(io.out[0] ?? "{}")).toMatchObject({
+      event: "GATEWAY_STARTED",
+      upstream: "https://api.example",
+      mode: "SHADOW",
+      authority: "local/demo (synthetic policy on loopback; not Decionis)",
+    });
+    io.signals.get("SIGTERM")?.();
+    for (let attempt = 0; attempt < 40 && io.exits.length === 0; attempt += 1) await settle();
+    expect(io.exits).toEqual([0]);
   });
 
   it("refuses to start when the secrets it needs cannot be opened", async () => {

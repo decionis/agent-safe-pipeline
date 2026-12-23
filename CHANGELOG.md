@@ -13,6 +13,24 @@ Each entry names what an adopter can rely on and what they must do, if anything.
   event with what was authorized. `agentsafe actions manifest --family evm` describes its action
   space. It does not ask under a cross-company delegation yet (#637). Nothing to do unless you
   adopt it; see [EVM transactions](./docs/evm/README.md).
+- Runtime: `agentsafe proxy` (and `run`, `gateway`) no longer enforces the local demo authority's
+  synthetic policy in front of a real service. Without a Decionis key, enforcement (the demo
+  authority's default) in front of an upstream that is not `localhost`, `127.0.0.0/8` or `::1`
+  refuses to start with `PROXY_AUTHORITY_DEMO_ENFORCING` (exit `2`; `REFUSED_TO_START` in JSON);
+  shadow, and a loopback stand-in such as the quickstart's, start as before. The library does not
+  refuse. First-run output is plainer: `agentsafe status` run bare asks the gateway on the default
+  port and says what it is for when none answers; an unknown command suggests the closest one
+  (the `UNKNOWN_COMMAND` line is unchanged with `--json`, `AGENTSAFE_LOG_FORMAT=json` or in
+  production); `--upstream localhost:4100` is refused with a whole URL as the example; the banner
+  says evidence is chained in memory and how to keep it; `✓ enforcement enabled (demo policy)`
+  under the demo authority; no `Effect` line on a terminal for a write that declares no effect
+  (it stays in JSON and evidence); `agentsafe test` reads plainer and ends on a shadow-first
+  `Next:` line; `agentsafe test --hosted` prints the `agentsafe dossier <id>` command that saves
+  the first record. `agentsafe login --provision` and the library's provisioning notice name the
+  allowance in governed actions a month (the `governed_decisions_per_month` field is unchanged).
+  JSON shapes, exit codes and existing event codes are unchanged. If you
+  enforced on the demo authority in front of a non-loopback service, connect Decionis with
+  `agentsafe login` or run in shadow.
 
 ### Verifying Provider Profile 0.6.1: the troubleshooting table is marked informative and says more
 

@@ -2,7 +2,7 @@
  * A free Decionis key, issued in the run itself. `POST
  * /v1/public/agents/provision` mints a provisional workspace with no
  * account, no email and no card: an organization id, a key returned exactly
- * once, an allowance of governed decisions, and the way a person later
+ * once, an allowance of governed actions, and the way a person later
  * claims it. Every dossier such a workspace mints is signed with the
  * `provisional_anonymous` issuer tier, so a verifier can always tell it
  * from an owned organization's record. The call carries the client

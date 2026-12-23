@@ -194,13 +194,12 @@ const LOCAL_AT_80 = [
   "",
   "Attacks     2 of 2 refused; 1 authorized execution, which the replay needed",
   "",
-  "Caller      the same on every row, and never the reason: the target took every",
-  "            direct request; the boundary decided on the action",
+  "Caller      the same valid credential on every request; identity stopped",
+  "            nothing, the action did",
   "Verdict     BOUNDARY HOLDS",
   "",
-  "Next: agentsafe proxy --upstream <your service> --mode SHADOW, then --mode",
-  "ENFORCEMENT.",
-  "✓ boundary tested",
+  "Next: put it in front of your service in shadow: agentsafe proxy --upstream",
+  "<your service> --mode SHADOW; connect Decionis with agentsafe login to enforce.",
   "",
 ].join("\n");
 
@@ -233,12 +232,10 @@ const LOCAL_AT_200 = [
   "",
   "Attacks     2 of 2 refused; 1 authorized execution, which the replay needed",
   "",
-  "Caller      the same on every row, and never the reason: the target took every direct request;",
-  "            the boundary decided on the action",
+  "Caller      the same valid credential on every request; identity stopped nothing, the action did",
   "Verdict     BOUNDARY HOLDS",
   "",
-  "Next: agentsafe proxy --upstream <your service> --mode SHADOW, then --mode ENFORCEMENT.",
-  "✓ boundary tested",
+  "Next: put it in front of your service in shadow: agentsafe proxy --upstream <your service> --mode SHADOW; connect Decionis with agentsafe login to enforce.",
   "",
 ].join("\n");
 
@@ -267,6 +264,7 @@ const HOSTED_AT_80 = [
   "Decided     Decionis decided 3 of 3 consequential actions: would allow 1, hold",
   "            1, refuse 1",
   "Dossiers    3 signed records under this workspace, the first dss_routine",
+  "Save it     agentsafe dossier dss_routine",
   "Signed      ed25519 by key synthetic-key-1 at 2026-01-01T00:00:01.000Z, 3 signed",
   "            artifact(s); issuer provisional_anonymous (a workspace without an",
   "            account; claim it to keep it)",
@@ -316,11 +314,14 @@ describe("agentsafe test", () => {
     expect(text).toContain("12 chained lines, verified");
     expect(text).toContain("Verdict     BOUNDARY HOLDS\n");
     expect(text).toContain(
-      "Next: agentsafe proxy --upstream <your service> --mode SHADOW, then --mode\nENFORCEMENT.",
+      "Next: put it in front of your service in shadow: agentsafe proxy --upstream\n<your service> --mode SHADOW; connect Decionis with agentsafe login to enforce.\n",
     );
-    // The sentence the table demonstrates, and the step of the path the run is.
-    expect(text).toContain("Caller      the same on every row, and never the reason");
-    expect(text.trimEnd().endsWith("✓ boundary tested")).toBe(true);
+    // The sentence the table demonstrates; the verdict already says the boundary was tested.
+    expect(text).toContain(
+      "Caller      the same valid credential on every request; identity stopped\n            nothing, the action did\n",
+    );
+    expect(text).not.toContain("✓ boundary tested");
+    expect(text.trimEnd().endsWith("agentsafe login to enforce.")).toBe(true);
     expect(text).not.toContain(ESC);
     expect(text).not.toContain("Target      Case");
   });
@@ -430,7 +431,9 @@ describe("agentsafe test", () => {
         { ...holding, containment: null, attacks: attacksHeld, exit: 0, activation: tested },
         { color: false, command: "npx @decionis/agentsafe" },
       ),
-    ).toContain("Next: npx @decionis/agentsafe proxy --upstream <your service> --mode SHADOW,");
+    ).toContain(
+      "Next: put it in front of your service in shadow: npx @decionis/agentsafe proxy\n--upstream <your service> --mode SHADOW; connect Decionis with npx\n@decionis/agentsafe login to enforce.",
+    );
     const through = renderTestReport(
       {
         ...holding,
@@ -499,7 +502,7 @@ describe("agentsafe test", () => {
       ].join("\n"),
     );
     expect(wide).toContain(
-      "Next: agentsafe proxy --upstream <your service> --mode SHADOW, then --mode ENFORCEMENT.\n",
+      "Next: put it in front of your service in shadow: agentsafe proxy --upstream <your service> --mode SHADOW; connect Decionis with agentsafe\nlogin to enforce.\n",
     );
     const narrow = renderTestReport(full, { color: false, width: 141 });
     expect(narrow).toContain("Case read\n  direct       reached 201\n");
@@ -816,7 +819,7 @@ describe("agentsafe test --hosted", () => {
       "Decided     Decionis decided 3 of 3 consequential actions: would allow 1, hold\n            1, refuse 1",
     );
     expect(text).toContain(
-      "Dossiers    3 signed records under this workspace, the first dss_routine",
+      "Dossiers    3 signed records under this workspace, the first dss_routine\nSave it     agentsafe dossier dss_routine\n",
     );
     expect(text).toContain(
       "Signed      ed25519 by key synthetic-key-1 at 2026-01-01T00:00:01.000Z, 3 signed\n            artifact(s); issuer provisional_anonymous (a workspace without an\n            account; claim it to keep it)",

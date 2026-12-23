@@ -4,8 +4,9 @@ import {
   renderShadowReport,
   type ShadowSummary,
 } from "../gateway/ShadowLedger.js";
+import { GatewayConfigError, type GatewayConfig } from "../gateway/GatewayConfig.js";
 import type { ActionSpaceStatus } from "../posture/ActionSpaceDrift.js";
-import { parseArguments, ArgumentError } from "./Arguments.js";
+import { parseArguments, ArgumentError, type ParsedArguments } from "./Arguments.js";
 import type { CliProcess } from "./CliProcess.js";
 import { explainRefusal, resolveGateway, PROXY_ARGUMENTS } from "./Proxy.js";
 import {
@@ -65,6 +66,32 @@ export function describeActionSpace(space: ActionSpaceStatus | undefined): strin
   return `DRIFT: the deciding release was checked against ${release}; this gateway loaded ${loaded}`;
 }
 
+/** What `status` names as the upstream when nothing does: it forwards nothing, and needs only the address. */
+const NO_UPSTREAM = "http://127.0.0.1:9";
+
+/**
+ * The configuration a gateway started here would have. Run bare, in a new
+ * terminal, nothing names the upstream, which `status` never reaches anyway:
+ * the address is resolved without it, so the gateway on the default port is
+ * the one asked.
+ */
+function listeningConfig(io: CliProcess, parsed: ParsedArguments): GatewayConfig {
+  try {
+    return resolveGateway(io, parsed).config;
+  } catch (error) {
+    if (
+      !(error instanceof GatewayConfigError) ||
+      error.code !== "CONFIG_MISSING" ||
+      error.setting !== "upstream"
+    ) {
+      throw error;
+    }
+  }
+  const options = new Map(parsed.options);
+  options.set("upstream", NO_UPSTREAM);
+  return resolveGateway(io, { ...parsed, options }).config;
+}
+
 /**
  * `agentsafe status`: asks a running gateway, at the address the same
  * configuration would bind, what it is doing. Nothing is started.
@@ -75,7 +102,7 @@ export async function runStatus(io: CliProcess, argv: readonly string[]): Promis
   let enforce: string;
   try {
     parsed = parseArguments(argv, STATUS_ARGUMENTS);
-    const { config } = resolveGateway(io, parsed);
+    const config = listeningConfig(io, parsed);
     listen = config.listen;
     enforce = enforcementSwitch(config);
   } catch (error) {
@@ -89,7 +116,7 @@ export async function runStatus(io: CliProcess, argv: readonly string[]): Promis
   const answer = await readStatus(io, url);
   if ("error" in answer) {
     io.stderr(
-      `No gateway answered at ${url} (${answer.error}).\n\nStart one with: agentsafe proxy\n`,
+      `No gateway answered at ${url} (${answer.error}).\n\nstatus asks a running gateway: start one with agentsafe proxy --upstream <your service>, or pass the same --upstream and --port you gave proxy.\n`,
     );
     io.exit(1);
     return;

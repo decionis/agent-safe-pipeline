@@ -43,7 +43,7 @@ agentsafe test
 ```
 
 Read the `direct` column: the target took every request. Then read the `Caller` line under the
-table: it is the same caller on every row, and it was never the reason anything was refused. The
+table: the same valid credential on every request; identity stopped nothing, the action did. The
 only thing that differed between the row that was forwarded and the rows that were held or
 refused is the action. [What the test is and is not](./architecture/decisions/0002-boundary-test-on-a-synthetic-target.md).
 

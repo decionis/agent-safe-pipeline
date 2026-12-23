@@ -1574,7 +1574,7 @@ export class Gateway {
       return join(this.config.evidence.journalDir, "evidence.jsonl");
     }
     if (this.config.output.format === "JSON" || this.config.output.verbose) return "terminal";
-    return "not written; use --verbose or evidence.journalDir";
+    return "chained in memory only; keep it with AGENTSAFE_EVIDENCE_DIR or evidence.journalDir";
   }
 
   /** The banner, once the listener is bound. */
@@ -3932,7 +3932,11 @@ export class Gateway {
 
   private report(report: GatewayReport): void {
     if (this.config.output.format === "JSON") this.io.stdout(renderJson(report));
-    else this.io.stdout(renderHuman(report, { color: this.io.color }));
+    else {
+      this.io.stdout(
+        renderHuman(report, { color: this.io.color, demoAuthority: this.demo !== null }),
+      );
+    }
     if (report.event === "INTERCEPTED") this.runs?.intercepted(report);
   }
 

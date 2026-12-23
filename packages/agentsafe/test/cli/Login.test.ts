@@ -109,7 +109,7 @@ describe("agentsafe login and logout", () => {
     });
     const text = io.out.join("");
     expect(text).toContain(
-      `Provisioned a free Decionis workspace ${WORKSPACE_ID} (provisional, no account; 50 governed decisions a month).`,
+      `Provisioned a free Decionis workspace ${WORKSPACE_ID} (provisional, no account; 50 governed actions a month).`,
     );
     expect(text).toContain(`Stored its key at ${credentialsPath(io)} (mode 0600).`);
     expect(text).toContain("It decides in shadow");

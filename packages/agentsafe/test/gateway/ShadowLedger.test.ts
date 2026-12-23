@@ -195,6 +195,15 @@ describe("the shadow ledger", () => {
         }),
       ),
     ).toBe("set `AGENTSAFE_MODE=enforcement` and restart");
+    // In front of a service that is not on loopback, the demo's enforcement is refused at
+    // start, so the switch is Decionis.
+    expect(
+      enforcementSwitch(
+        config({ env: { AGENTSAFE_UPSTREAM: "https://api.example", AGENTSAFE_MODE: "shadow" } }),
+      ),
+    ).toBe(
+      "connect Decionis to enforce: `agentsafe login --provision` mints a free workspace (no account; it decides in shadow), and `agentsafe login` with a key from your organization enables enforcement. The local demo authority's synthetic policy enforces only in front of a loopback stand-in",
+    );
     const provisional = config({
       env: { AGENTSAFE_UPSTREAM: "http://localhost:3000", DECIONIS_TENANT_ID: TENANT_ID },
       credentials: {

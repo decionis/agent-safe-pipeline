@@ -216,7 +216,7 @@ export async function runDoctor(
         ? `chained lines and heads under ${config.evidence.journalDir}`
         : config.output.format === "JSON" || config.output.verbose
           ? "chained lines on the terminal"
-          : "not written; add evidence.journalDir or --verbose";
+          : "chained in memory only; keep it with AGENTSAFE_EVIDENCE_DIR or evidence.journalDir";
     checks.push({
       name: "evidence configuration",
       ok: config.evidence.enabled,

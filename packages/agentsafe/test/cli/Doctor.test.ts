@@ -57,7 +57,9 @@ describe("agentsafe doctor", () => {
     expect(checks["Decionis reachable"]?.detail).toContain("local/demo");
     expect(checks["credentials valid"]?.ok).toBe(true);
     expect(checks["Presence configuration"]?.detail).toContain("held");
-    expect(checks["evidence configuration"]?.detail).toContain("not written");
+    expect(checks["evidence configuration"]?.detail).toBe(
+      "chained in memory only; keep it with AGENTSAFE_EVIDENCE_DIR or evidence.journalDir",
+    );
     expect(io.out.join("")).toContain("Ready to govern.");
   });
 

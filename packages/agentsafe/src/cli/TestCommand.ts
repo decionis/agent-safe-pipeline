@@ -45,6 +45,7 @@ import { packageVersion } from "../Version.js";
 import { ArgumentError, parseArguments } from "./Arguments.js";
 import type { CliProcess } from "./CliProcess.js";
 import { readCredentials } from "./Credentials.js";
+import { shellWord } from "./Dossier.js";
 import {
   DEFAULT_COLUMNS,
   columnWidths,
@@ -375,21 +376,20 @@ export function renderTestReport(
     "",
     row(
       "Caller",
-      "the same on every row, and never the reason: the target took every direct request; the boundary decided on the action",
+      "the same valid credential on every request; identity stopped nothing, the action did",
     ),
     row("Verdict", options.color ? `${BOLD}${holds ? GREEN : RED}${verdict}${RESET}` : verdict),
     "",
     dim(
       wrapText(
         holds
-          ? `Next: ${command} proxy --upstream <your service> --mode SHADOW, then --mode ENFORCEMENT.`
+          ? `Next: put it in front of your service in shadow: ${command} proxy --upstream <your service> --mode SHADOW; connect Decionis with ${command} login to enforce.`
           : report.verdict === "BOUNDARY_BROKEN" || !report.attacks.held
             ? `This is a defect in the runtime, not in your service; please report it with ${command} test --json.`
             : "Put the gateway where the agent must pass through it, and the target where only the gateway reaches it.",
         width,
       ),
     ),
-    dim(`✓ ${report.activation.milestone.replace(/_/g, " ")}`),
     "",
   );
   return lines.join("\n");
@@ -482,6 +482,10 @@ export function renderHostedTestReport(
         ? "none were left"
         : `${String(report.dossiers.length)} signed record${report.dossiers.length === 1 ? "" : "s"} under this workspace, the first ${String(report.dossiers[0])}`,
     ),
+    // The command that keeps the first record, ready to paste.
+    ...report.dossiers
+      .slice(0, 1)
+      .map((id) => row("Save it", `${command} dossier ${shellWord(id)}`)),
   );
   if (report.signed !== null) {
     const { signed } = report;

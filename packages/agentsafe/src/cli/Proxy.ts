@@ -2,6 +2,7 @@ import { Gateway, type GatewayDependencies } from "../gateway/Gateway.js";
 import {
   GatewayConfigError,
   GatewayConfigLoader,
+  loopbackUpstream,
   type GatewayConfig,
   type GatewayFlags,
 } from "../gateway/GatewayConfig.js";
@@ -69,6 +70,26 @@ export function resolveGateway(io: CliProcess, parsed: ParsedArguments): Resolve
   return { config, env, configPath: file.path };
 }
 
+/** The code a gateway refuses to start with when the demo authority would enforce on a real service. */
+export const DEMO_ENFORCING = "PROXY_AUTHORITY_DEMO_ENFORCING";
+
+/**
+ * The demo authority decides with a synthetic policy that knows nothing of
+ * the service behind it, so it enforces only in front of a stand-in on this
+ * machine. In front of anything else, in enforcement, whether asked for or by
+ * default, the gateway refuses to start; in shadow it changes nothing and
+ * starts. The library does not refuse: this is the command's rule.
+ */
+export function demoEnforcementRefusal(config: GatewayConfig): GatewayConfigError | null {
+  if (config.authority.kind !== "LOCAL" || config.authority.mode !== "ENFORCEMENT") return null;
+  if (loopbackUpstream(config.upstream.url)) return null;
+  return new GatewayConfigError(
+    DEMO_ENFORCING,
+    "authority.mode",
+    "the local demo authority's synthetic policy enforces only in front of a loopback stand-in",
+  );
+}
+
 /** Whether the process should speak JSON: asked for, or running where a log pipeline listens. */
 export function speaksJson(io: CliProcess, argv: readonly string[]): boolean {
   return (
@@ -93,6 +114,10 @@ export function refusalLine(error: unknown): string {
   return `${JSON.stringify({ event: "REFUSED_TO_START", reason })}\n`;
 }
 
+/** An upstream refused for its form rather than its host: a URL without a scheme reads as one. */
+const UPSTREAM_NOT_A_URL =
+  /^CONFIG_INVALID: upstream \((?:http or https|an absolute http\(s\) URL)\)$/;
+
 /** A refusal to start, on one line that names the setting and never a value. */
 export function explainRefusal(error: unknown): string {
   if (error instanceof GatewayConfigError) {
@@ -101,7 +126,11 @@ export function explainRefusal(error: unknown): string {
         ? "\n\nRun agentsafe login, set DECIONIS_API_KEY, or run without a key for the local demo authority."
         : error.code === "CONFIG_MISSING" && error.setting === "upstream"
           ? "\n\nName the service to protect: agentsafe proxy --upstream http://localhost:3000"
-          : "";
+          : UPSTREAM_NOT_A_URL.test(error.message)
+            ? "\n\nGive the whole URL, e.g. --upstream http://localhost:4100"
+            : error.code === DEMO_ENFORCING
+              ? "\n\nConnect Decionis to enforce (agentsafe login), or run --mode SHADOW to see what it would decide while every request goes through."
+              : "";
     return `AgentSafe refused to start.\n\n${error.message}${hint}\n`;
   }
   if (error instanceof ConfigFileError) {
@@ -129,6 +158,8 @@ export async function runProxy(
   try {
     parsed = parseArguments(argv, PROXY_ARGUMENTS);
     resolved = resolveGateway(io, parsed);
+    const demo = demoEnforcementRefusal(resolved.config);
+    if (demo !== null) throw demo;
   } catch (error) {
     io.stderr(refuse(error));
     io.exit(2);
