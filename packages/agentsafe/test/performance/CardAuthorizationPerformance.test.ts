@@ -90,5 +90,8 @@ describe("card authorization performance", () => {
     expect(percentile(holds, 99)).toBeLessThan(5);
     expect(percentile(lookups, 99)).toBeLessThan(5);
     expect(store.size.holds).toBe(10_000);
-  });
+    // The budget is the 99th percentile above, not the loop's total: forty thousand
+    // awaited calls under coverage on a loaded runner have taken over five seconds,
+    // Vitest's default, without a single call coming near the budget.
+  }, 60_000);
 });
