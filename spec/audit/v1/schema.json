@@ -1,0 +1,198 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/decionis/agent-safe-pipeline/blob/master/spec/audit/v1/schema.json",
+  "title": "agent-safe.audit/1 event",
+  "description": "One audit event as AuditRecorder emits it: every member the contract defines, no other, with the emitter's bounds. Two bounds cannot be stated in JSON Schema and are enforced by the emitter and described in README.md: the 4 KiB serialized size of metadata and the case-insensitive match on restricted metadata keys.",
+  "type": "object",
+  "required": [
+    "schemaVersion",
+    "eventId",
+    "occurredAt",
+    "eventType",
+    "authority",
+    "correlation",
+    "evaluation",
+    "verdict",
+    "reasonCodes",
+    "durationMs",
+    "metadata"
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "schemaVersion": { "const": "agent-safe.audit/1" },
+    "eventId": { "$ref": "#/$defs/identifier" },
+    "occurredAt": { "type": "string", "format": "date-time" },
+    "eventType": {
+      "enum": [
+        "INTENT_CAPTURED",
+        "AUTHORITY_DECISION",
+        "AUTHORITY_FAILED_CLOSED",
+        "PRESENCE_ESCALATED",
+        "PRESENCE_RESOLVED",
+        "SHADOW_EVALUATED",
+        "GRANT_HELD",
+        "GRANT_CONSUMED",
+        "EXECUTION_STARTED",
+        "EXECUTION_COMPLETED",
+        "EXECUTION_BLOCKED",
+        "EXECUTION_FAILED_BEFORE_DISPATCH",
+        "EXECUTION_REFUSED_AFTER_DISPATCH",
+        "EXECUTION_OUTCOME_UNKNOWN",
+        "RECONCILIATION_COMPLETED",
+        "RECONCILIATION_NOT_EXECUTED",
+        "RECONCILIATION_UNKNOWN"
+      ]
+    },
+    "authority": { "enum": ["AUTHORITATIVE", "OBSERVATIONAL", "NON_AUTHORITATIVE"] },
+    "correlation": {
+      "type": "object",
+      "required": ["intentId", "intentHash"],
+      "additionalProperties": false,
+      "properties": {
+        "intentId": { "$ref": "#/$defs/identifier" },
+        "intentHash": { "$ref": "#/$defs/digest" },
+        "correlationId": { "$ref": "#/$defs/identifier" },
+        "decisionId": { "$ref": "#/$defs/identifier" },
+        "dossierId": { "$ref": "#/$defs/identifier" },
+        "grantId": { "$ref": "#/$defs/identifier" }
+      }
+    },
+    "evaluation": {
+      "oneOf": [
+        { "type": "null" },
+        {
+          "type": "object",
+          "required": ["evaluationId", "materialInputDigest", "policy", "evidenceReference"],
+          "additionalProperties": false,
+          "properties": {
+            "evaluationId": { "$ref": "#/$defs/identifier" },
+            "materialInputDigest": { "$ref": "#/$defs/digest" },
+            "policy": {
+              "oneOf": [
+                { "type": "null" },
+                {
+                  "type": "object",
+                  "required": ["policyId", "revisionId", "digest"],
+                  "additionalProperties": false,
+                  "properties": {
+                    "policyId": { "$ref": "#/$defs/identifier" },
+                    "revisionId": {
+                      "allOf": [
+                        { "$ref": "#/$defs/identifier" },
+                        {
+                          "description": "A mutable alias is refused; the revision is pinned.",
+                          "pattern": "^(?!([cC][uU][rR][rR][eE][nN][tT]|[lL][aA][tT][eE][sS][tT])$)"
+                        }
+                      ]
+                    },
+                    "version": { "$ref": "#/$defs/identifier" },
+                    "digest": { "$ref": "#/$defs/digest" }
+                  }
+                }
+              ]
+            },
+            "evidenceReference": {
+              "oneOf": [{ "type": "null" }, { "$ref": "#/$defs/identifier" }]
+            }
+          }
+        }
+      ]
+    },
+    "verdict": { "enum": ["ALLOW", "ESCALATE", "BLOCK", null] },
+    "reasonCodes": {
+      "type": "array",
+      "maxItems": 50,
+      "items": { "$ref": "#/$defs/identifier" }
+    },
+    "durationMs": { "oneOf": [{ "type": "null" }, { "type": "number", "minimum": 0 }] },
+    "metadata": { "$ref": "#/$defs/metadata" }
+  },
+  "allOf": [
+    {
+      "description": "A shadow observation is observational, never authoritative.",
+      "if": {
+        "properties": { "eventType": { "const": "SHADOW_EVALUATED" } },
+        "required": ["eventType"]
+      },
+      "then": { "properties": { "authority": { "const": "OBSERVATIONAL" } } }
+    },
+    {
+      "description": "Observational evidence never correlates to an execution grant.",
+      "if": {
+        "properties": { "authority": { "const": "OBSERVATIONAL" } },
+        "required": ["authority"]
+      },
+      "then": { "properties": { "correlation": { "not": { "required": ["grantId"] } } } }
+    }
+  ],
+  "$defs": {
+    "identifier": {
+      "description": "isBoundedIdentifier: 1 to 200 characters, no control characters.",
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 200,
+      "pattern": "^[^\\u0000-\\u001f\\u007f]+$"
+    },
+    "digest": {
+      "type": "string",
+      "pattern": "^sha256:[0-9a-f]{64}$"
+    },
+    "metadata": {
+      "description": "Allowlisted, redacted JSON. propertyNames refuses the keys the emitter redacts (case-insensitively, see README.md), and the 4 KiB serialized bound is the emitter's.",
+      "type": "object",
+      "maxProperties": 50,
+      "propertyNames": {
+        "not": {
+          "anyOf": [
+            { "enum": ["__proto__", "constructor", "prototype"] },
+            {
+              "pattern": "(?:[Aa][Uu][Tt][Hh][Oo][Rr][Ii][Zz][Aa][Tt][Ii][Oo][Nn]|[Cc][Rr][Ee][Dd][Ee][Nn][Tt][Ii][Aa][Ll]|[Pp][Aa][Ss][Ss][Ww][Oo][Rr][Dd]|[Ss][Ee][Cc][Rr][Ee][Tt]|[Tt][Oo][Kk][Ee][Nn]|[Pp][Aa][Rr][Aa][Mm][Ee][Tt][Ee][Rr][Ss]|[Cc][Oo][Nn][Tt][Ee][Xx][Tt]|[Pp][Rr][Oo][Vv][Ii][Dd][Ee][Rr][_-]?[Rr][Ee][Ss][Uu][Ll][Tt])"
+            }
+          ]
+        }
+      },
+      "additionalProperties": { "$ref": "#/$defs/jsonValue1" }
+    },
+    "jsonValue1": {
+      "oneOf": [
+        { "type": "null" },
+        { "type": "boolean" },
+        { "type": "number" },
+        { "type": "string", "maxLength": 500 },
+        { "type": "array", "maxItems": 20, "items": { "$ref": "#/$defs/jsonValue2" } },
+        { "type": "object", "additionalProperties": { "$ref": "#/$defs/jsonValue2" } }
+      ]
+    },
+    "jsonValue2": {
+      "oneOf": [
+        { "type": "null" },
+        { "type": "boolean" },
+        { "type": "number" },
+        { "type": "string", "maxLength": 500 },
+        { "type": "array", "maxItems": 20, "items": { "$ref": "#/$defs/jsonValue3" } },
+        { "type": "object", "additionalProperties": { "$ref": "#/$defs/jsonValue3" } }
+      ]
+    },
+    "jsonValue3": {
+      "oneOf": [
+        { "type": "null" },
+        { "type": "boolean" },
+        { "type": "number" },
+        { "type": "string", "maxLength": 500 },
+        { "type": "array", "maxItems": 20, "items": { "$ref": "#/$defs/jsonValue4" } },
+        { "type": "object", "additionalProperties": { "$ref": "#/$defs/jsonValue4" } }
+      ]
+    },
+    "jsonValue4": {
+      "description": "Depth 4 is the last the emitter copies: anything below it is refused, so its containers are empty.",
+      "oneOf": [
+        { "type": "null" },
+        { "type": "boolean" },
+        { "type": "number" },
+        { "type": "string", "maxLength": 500 },
+        { "type": "array", "maxItems": 0 },
+        { "type": "object", "maxProperties": 0 }
+      ]
+    }
+  }
+}

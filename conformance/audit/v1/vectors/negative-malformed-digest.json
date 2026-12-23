@@ -1,0 +1,22 @@
+{
+  "vector": "negative-malformed-digest",
+  "group": "negative",
+  "description": "An intent hash that is not sha256: plus 64 lowercase hex characters: the schema refuses it.",
+  "event": {
+    "schemaVersion": "agent-safe.audit/1",
+    "eventId": "audit-event-1",
+    "occurredAt": "2026-09-07T10:00:00.000Z",
+    "eventType": "INTENT_CAPTURED",
+    "authority": "NON_AUTHORITATIVE",
+    "correlation": {
+      "intentId": "00000000-0000-4000-8000-000000000001",
+      "intentHash": "sha256:NOT-A-DIGEST"
+    },
+    "evaluation": null,
+    "verdict": null,
+    "reasonCodes": [],
+    "durationMs": null,
+    "metadata": {}
+  },
+  "schemaValid": false
+}

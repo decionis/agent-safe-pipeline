@@ -1,0 +1,50 @@
+{
+  "vector": "negative-oversized-metadata",
+  "group": "negative",
+  "description": "A metadata string over 500 characters: the schema caps it, and the emitter refuses the event.",
+  "event": {
+    "schemaVersion": "agent-safe.audit/1",
+    "eventId": "audit-event-1",
+    "occurredAt": "2026-09-07T10:00:00.000Z",
+    "eventType": "EXECUTION_STARTED",
+    "authority": "AUTHORITATIVE",
+    "correlation": {
+      "intentId": "00000000-0000-4000-8000-000000000001",
+      "intentHash": "sha256:0000000000000000000000000000000000000000000000000000000000000000"
+    },
+    "evaluation": null,
+    "verdict": null,
+    "reasonCodes": [],
+    "durationMs": null,
+    "metadata": {
+      "note": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
+    }
+  },
+  "schemaValid": false,
+  "input": {
+    "eventType": "EXECUTION_STARTED",
+    "metadata": {
+      "note": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
+    }
+  },
+  "emitter": {
+    "accepted": true,
+    "emitted": {
+      "schemaVersion": "agent-safe.audit/1",
+      "eventId": "audit-event-1",
+      "occurredAt": "2026-09-07T10:00:00.000Z",
+      "eventType": "EXECUTION_STARTED",
+      "authority": "AUTHORITATIVE",
+      "correlation": {
+        "intentId": "00000000-0000-4000-8000-000000000001",
+        "intentHash": "sha256:ae9dfe93aa0625bd21f4a0344c751a7d4aa17c11cdce4ba7565a49e2feab55d6",
+        "correlationId": "correlation-1"
+      },
+      "evaluation": null,
+      "verdict": null,
+      "reasonCodes": [],
+      "durationMs": null,
+      "metadata": {}
+    }
+  }
+}

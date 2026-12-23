@@ -1,0 +1,49 @@
+{
+  "vector": "negative-mutable-policy-alias",
+  "group": "negative",
+  "description": "A policy revision named by a mutable alias: the schema refuses it, and the emitter refuses the event.",
+  "event": {
+    "schemaVersion": "agent-safe.audit/1",
+    "eventId": "audit-event-1",
+    "occurredAt": "2026-09-07T10:00:00.000Z",
+    "eventType": "AUTHORITY_DECISION",
+    "authority": "AUTHORITATIVE",
+    "correlation": {
+      "intentId": "00000000-0000-4000-8000-000000000001",
+      "intentHash": "sha256:0000000000000000000000000000000000000000000000000000000000000000",
+      "decisionId": "decision-1"
+    },
+    "evaluation": {
+      "evaluationId": "decision-1",
+      "materialInputDigest": "sha256:0000000000000000000000000000000000000000000000000000000000000000",
+      "policy": {
+        "policyId": "refund-policy",
+        "revisionId": "Latest",
+        "digest": "sha256:1111111111111111111111111111111111111111111111111111111111111111"
+      },
+      "evidenceReference": null
+    },
+    "verdict": "ALLOW",
+    "reasonCodes": [],
+    "durationMs": null,
+    "metadata": {}
+  },
+  "schemaValid": false,
+  "input": {
+    "eventType": "AUTHORITY_DECISION",
+    "decision": {
+      "verdict": "ALLOW",
+      "decisionId": "decision-1"
+    },
+    "evaluation": {
+      "policy": {
+        "policyId": "refund-policy",
+        "revisionId": "latest",
+        "digest": "sha256:1111111111111111111111111111111111111111111111111111111111111111"
+      }
+    }
+  },
+  "emitter": {
+    "accepted": false
+  }
+}

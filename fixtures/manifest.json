@@ -3133,6 +3133,84 @@
       "family": "Unit-test fixture",
       "source": "synthetic",
       "containsCustomerData": false
+    },
+    {
+      "path": "conformance/audit/v1/vectors/negative-malformed-digest.json",
+      "family": "Audit conformance vector",
+      "source": "synthetic",
+      "containsCustomerData": false
+    },
+    {
+      "path": "conformance/audit/v1/vectors/negative-metadata-raw-parameters.json",
+      "family": "Audit conformance vector",
+      "source": "synthetic",
+      "containsCustomerData": false
+    },
+    {
+      "path": "conformance/audit/v1/vectors/negative-metadata-token.json",
+      "family": "Audit conformance vector",
+      "source": "synthetic",
+      "containsCustomerData": false
+    },
+    {
+      "path": "conformance/audit/v1/vectors/negative-mutable-policy-alias.json",
+      "family": "Audit conformance vector",
+      "source": "synthetic",
+      "containsCustomerData": false
+    },
+    {
+      "path": "conformance/audit/v1/vectors/negative-oversized-metadata.json",
+      "family": "Audit conformance vector",
+      "source": "synthetic",
+      "containsCustomerData": false
+    },
+    {
+      "path": "conformance/audit/v1/vectors/negative-unknown-field.json",
+      "family": "Audit conformance vector",
+      "source": "synthetic",
+      "containsCustomerData": false
+    },
+    {
+      "path": "conformance/audit/v1/vectors/positive-allowed-execution.json",
+      "family": "Audit conformance vector",
+      "source": "synthetic",
+      "containsCustomerData": false
+    },
+    {
+      "path": "conformance/audit/v1/vectors/positive-ambiguous.json",
+      "family": "Audit conformance vector",
+      "source": "synthetic",
+      "containsCustomerData": false
+    },
+    {
+      "path": "conformance/audit/v1/vectors/positive-blocked.json",
+      "family": "Audit conformance vector",
+      "source": "synthetic",
+      "containsCustomerData": false
+    },
+    {
+      "path": "conformance/audit/v1/vectors/positive-observational.json",
+      "family": "Audit conformance vector",
+      "source": "synthetic",
+      "containsCustomerData": false
+    },
+    {
+      "path": "conformance/audit/v1/vectors/positive-presence.json",
+      "family": "Audit conformance vector",
+      "source": "synthetic",
+      "containsCustomerData": false
+    },
+    {
+      "path": "conformance/audit/v1/vectors/positive-reconciliation.json",
+      "family": "Audit conformance vector",
+      "source": "synthetic",
+      "containsCustomerData": false
+    },
+    {
+      "path": "packages/pipeline/test/audit/AuditConformance.test.ts",
+      "family": "Unit-test fixture",
+      "source": "synthetic",
+      "containsCustomerData": false
     }
   ]
 }

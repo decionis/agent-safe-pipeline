@@ -1,0 +1,53 @@
+{
+  "vector": "positive-ambiguous",
+  "group": "positive",
+  "description": "An ambiguous provider outcome: the execution outcome is unknown, with a reason code and no verdict.",
+  "event": {
+    "schemaVersion": "agent-safe.audit/1",
+    "eventId": "audit-event-1",
+    "occurredAt": "2026-09-07T10:00:00.000Z",
+    "eventType": "EXECUTION_OUTCOME_UNKNOWN",
+    "authority": "AUTHORITATIVE",
+    "correlation": {
+      "intentId": "00000000-0000-4000-8000-000000000001",
+      "intentHash": "sha256:ae9dfe93aa0625bd21f4a0344c751a7d4aa17c11cdce4ba7565a49e2feab55d6",
+      "correlationId": "correlation-1",
+      "grantId": "grant-1"
+    },
+    "evaluation": null,
+    "verdict": null,
+    "reasonCodes": ["PROVIDER_TIMEOUT"],
+    "durationMs": 2500.125,
+    "metadata": {}
+  },
+  "schemaValid": true,
+  "input": {
+    "eventType": "EXECUTION_OUTCOME_UNKNOWN",
+    "authorization": {
+      "grantId": "grant-1"
+    },
+    "reasonCodes": ["PROVIDER_TIMEOUT"],
+    "durationMs": 2500.125
+  },
+  "emitter": {
+    "accepted": true,
+    "emitted": {
+      "schemaVersion": "agent-safe.audit/1",
+      "eventId": "audit-event-1",
+      "occurredAt": "2026-09-07T10:00:00.000Z",
+      "eventType": "EXECUTION_OUTCOME_UNKNOWN",
+      "authority": "AUTHORITATIVE",
+      "correlation": {
+        "intentId": "00000000-0000-4000-8000-000000000001",
+        "intentHash": "sha256:ae9dfe93aa0625bd21f4a0344c751a7d4aa17c11cdce4ba7565a49e2feab55d6",
+        "correlationId": "correlation-1",
+        "grantId": "grant-1"
+      },
+      "evaluation": null,
+      "verdict": null,
+      "reasonCodes": ["PROVIDER_TIMEOUT"],
+      "durationMs": 2500.125,
+      "metadata": {}
+    }
+  }
+}

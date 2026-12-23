@@ -1,0 +1,72 @@
+{
+  "vector": "positive-allowed-execution",
+  "group": "positive",
+  "description": "An allowed action: the authority decision, the grant held, and the execution started and completed.",
+  "event": {
+    "schemaVersion": "agent-safe.audit/1",
+    "eventId": "audit-event-1",
+    "occurredAt": "2026-09-07T10:00:00.000Z",
+    "eventType": "EXECUTION_STARTED",
+    "authority": "AUTHORITATIVE",
+    "correlation": {
+      "intentId": "00000000-0000-4000-8000-000000000001",
+      "intentHash": "sha256:ae9dfe93aa0625bd21f4a0344c751a7d4aa17c11cdce4ba7565a49e2feab55d6",
+      "correlationId": "correlation-1",
+      "decisionId": "decision-1",
+      "dossierId": "dossier-1",
+      "grantId": "grant-1"
+    },
+    "evaluation": {
+      "evaluationId": "decision-1",
+      "materialInputDigest": "sha256:ae9dfe93aa0625bd21f4a0344c751a7d4aa17c11cdce4ba7565a49e2feab55d6",
+      "policy": null,
+      "evidenceReference": "dossier-1"
+    },
+    "verdict": "ALLOW",
+    "reasonCodes": ["POLICY_ALLOW"],
+    "durationMs": 1.5,
+    "metadata": {}
+  },
+  "schemaValid": true,
+  "input": {
+    "eventType": "EXECUTION_STARTED",
+    "decision": {
+      "verdict": "ALLOW",
+      "decisionId": "decision-1",
+      "dossierId": "dossier-1",
+      "reasonCodes": ["POLICY_ALLOW"]
+    },
+    "authorization": {
+      "grantId": "grant-1"
+    },
+    "durationMs": 1.5
+  },
+  "emitter": {
+    "accepted": true,
+    "emitted": {
+      "schemaVersion": "agent-safe.audit/1",
+      "eventId": "audit-event-1",
+      "occurredAt": "2026-09-07T10:00:00.000Z",
+      "eventType": "EXECUTION_STARTED",
+      "authority": "AUTHORITATIVE",
+      "correlation": {
+        "intentId": "00000000-0000-4000-8000-000000000001",
+        "intentHash": "sha256:ae9dfe93aa0625bd21f4a0344c751a7d4aa17c11cdce4ba7565a49e2feab55d6",
+        "correlationId": "correlation-1",
+        "decisionId": "decision-1",
+        "dossierId": "dossier-1",
+        "grantId": "grant-1"
+      },
+      "evaluation": {
+        "evaluationId": "decision-1",
+        "materialInputDigest": "sha256:ae9dfe93aa0625bd21f4a0344c751a7d4aa17c11cdce4ba7565a49e2feab55d6",
+        "policy": null,
+        "evidenceReference": "dossier-1"
+      },
+      "verdict": "ALLOW",
+      "reasonCodes": ["POLICY_ALLOW"],
+      "durationMs": 1.5,
+      "metadata": {}
+    }
+  }
+}

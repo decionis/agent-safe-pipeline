@@ -1,0 +1,81 @@
+{
+  "vector": "positive-blocked",
+  "group": "positive",
+  "description": "A blocked action: the decision carries the pinned policy revision and the block's reason codes.",
+  "event": {
+    "schemaVersion": "agent-safe.audit/1",
+    "eventId": "audit-event-1",
+    "occurredAt": "2026-09-07T10:00:00.000Z",
+    "eventType": "EXECUTION_BLOCKED",
+    "authority": "AUTHORITATIVE",
+    "correlation": {
+      "intentId": "00000000-0000-4000-8000-000000000001",
+      "intentHash": "sha256:ae9dfe93aa0625bd21f4a0344c751a7d4aa17c11cdce4ba7565a49e2feab55d6",
+      "correlationId": "correlation-1",
+      "decisionId": "decision-1",
+      "dossierId": "dossier-1"
+    },
+    "evaluation": {
+      "evaluationId": "decision-1",
+      "materialInputDigest": "sha256:ae9dfe93aa0625bd21f4a0344c751a7d4aa17c11cdce4ba7565a49e2feab55d6",
+      "policy": {
+        "policyId": "refund-policy",
+        "revisionId": "revision-17",
+        "digest": "sha256:1111111111111111111111111111111111111111111111111111111111111111"
+      },
+      "evidenceReference": "dossier-1"
+    },
+    "verdict": "BLOCK",
+    "reasonCodes": ["POLICY_BLOCK", "AMOUNT_ABOVE_LIMIT"],
+    "durationMs": null,
+    "metadata": {}
+  },
+  "schemaValid": true,
+  "input": {
+    "eventType": "EXECUTION_BLOCKED",
+    "decision": {
+      "verdict": "BLOCK",
+      "decisionId": "decision-1",
+      "dossierId": "dossier-1",
+      "reasonCodes": ["POLICY_BLOCK", "AMOUNT_ABOVE_LIMIT"]
+    },
+    "evaluation": {
+      "policy": {
+        "policyId": "refund-policy",
+        "revisionId": "revision-17",
+        "digest": "sha256:1111111111111111111111111111111111111111111111111111111111111111"
+      }
+    }
+  },
+  "emitter": {
+    "accepted": true,
+    "emitted": {
+      "schemaVersion": "agent-safe.audit/1",
+      "eventId": "audit-event-1",
+      "occurredAt": "2026-09-07T10:00:00.000Z",
+      "eventType": "EXECUTION_BLOCKED",
+      "authority": "AUTHORITATIVE",
+      "correlation": {
+        "intentId": "00000000-0000-4000-8000-000000000001",
+        "intentHash": "sha256:ae9dfe93aa0625bd21f4a0344c751a7d4aa17c11cdce4ba7565a49e2feab55d6",
+        "correlationId": "correlation-1",
+        "decisionId": "decision-1",
+        "dossierId": "dossier-1"
+      },
+      "evaluation": {
+        "evaluationId": "decision-1",
+        "materialInputDigest": "sha256:ae9dfe93aa0625bd21f4a0344c751a7d4aa17c11cdce4ba7565a49e2feab55d6",
+        "policy": {
+          "policyId": "refund-policy",
+          "revisionId": "revision-17",
+          "digest": "sha256:1111111111111111111111111111111111111111111111111111111111111111"
+        },
+        "evidenceReference": "dossier-1"
+      },
+      "verdict": "BLOCK",
+      "reasonCodes": ["POLICY_BLOCK", "AMOUNT_ABOVE_LIMIT"],
+      "durationMs": null,
+      "metadata": {}
+    }
+  }
+}

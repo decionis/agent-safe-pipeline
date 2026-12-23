@@ -1,0 +1,23 @@
+{
+  "vector": "negative-unknown-field",
+  "group": "negative",
+  "description": "A member the contract does not define: the event is closed, so the schema refuses it.",
+  "event": {
+    "schemaVersion": "agent-safe.audit/1",
+    "eventId": "audit-event-1",
+    "occurredAt": "2026-09-07T10:00:00.000Z",
+    "eventType": "EXECUTION_STARTED",
+    "authority": "AUTHORITATIVE",
+    "correlation": {
+      "intentId": "00000000-0000-4000-8000-000000000001",
+      "intentHash": "sha256:0000000000000000000000000000000000000000000000000000000000000000"
+    },
+    "evaluation": null,
+    "verdict": null,
+    "reasonCodes": [],
+    "durationMs": null,
+    "metadata": {},
+    "rawParameters": { "amountMinor": 35000 }
+  },
+  "schemaValid": false
+}
