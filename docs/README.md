@@ -121,8 +121,8 @@ approved by any body.
 - [`docs/project/`](./project): how the project runs: the [roadmap](./project/roadmap.md), the
   [maintenance policy](./project/maintenance.md), the [dependency policy](./project/dependencies.md),
   [fixture provenance](./project/fixtures.md), the [publication sign-offs](./project/signoffs.md)
-  (the human decisions automation cannot make) and the coding, security and discovery
-  [rules](./project/rules). Governance, support and the code of conduct are in
+  (the human decisions automation cannot make), the [rename checklist](./project/rename.md) and the
+  coding, security and discovery [rules](./project/rules). Governance, support and the code of conduct are in
   [`.github/`](../.github).
 
 ## Releases
