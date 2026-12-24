@@ -56,6 +56,9 @@ export function usage(version: string): string {
     "                       --gateway for what this gateway configuration loads; [--digest])",
     "",
     "Policy authoring",
+    "  policy init          Write a starter policy, policy.yaml, for the policy kernel to decide with (--out FILE)",
+    "  policy sign [file]   Sign a policy with your own key for the gateway (--key FILE --out FILE --jwks FILE",
+    "                       --days N --org UUID); run it with proxy or mcp --policy-bundle FILE --trust-jwks FILE",
     "  records upload <file.jsonl>  Send records for Decionis to author a policy from",
     "                       (--kind transaction|event|audit --platform NAME --from ISO --to ISO",
     "                        [--domain commerce] [--policy ID] [--total N] [--truncated] [--json])",
@@ -77,6 +80,7 @@ export function usage(version: string): string {
     "  --config <file>  --upstream <url>  --port <n>  --listen <host:port>",
     "  --mode <SHADOW|ENFORCEMENT>  --failure-policy <failClosed|failOpen>",
     "  --authority <local|decionis|edge>  --verbose  --json",
+    "  --policy-bundle <file>  --trust-jwks <file>  (your own signed policy; no Decionis key)",
     "",
     "Precedence: flags, then environment, then the file, then defaults.",
     "",
@@ -126,7 +130,7 @@ export function commandUsage(version: string, words: string, text = usage(versio
   if (picked.length === 0) return null;
   if (SHARED_OPTIONS.has(command)) {
     const from = lines.findIndex((line) => line.startsWith("Options shared by"));
-    picked.push("", ...lines.slice(from, from + 6));
+    picked.push("", ...lines.slice(from, from + 7));
   }
   return [`agentsafe ${version}`, "", ...picked, "", "Every command: agentsafe help", ""].join(
     "\n",

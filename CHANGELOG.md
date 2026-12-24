@@ -5,6 +5,25 @@ Each entry names what an adopter can rely on and what they must do, if anything.
 
 ## Unreleased
 
+- Runtime: enforce your own policy with no Decionis account. `agentsafe policy init` writes a
+  starter `policy.yaml` (the demo's thresholds as rules); `agentsafe policy sign` signs it with an
+  Ed25519 key of yours (made, `0600`, when absent; never printed) as a bundle the policy kernel
+  loads, and writes the JWKS it is trusted through. `agentsafe proxy` and `agentsafe mcp` take
+  `--policy-bundle` and `--trust-jwks` (in the file, `authority.policyBundle` and
+  `authority.trustJwks`): the kernel decides in the process, trusting your key alone, ALLOW and
+  BLOCK offline on single-use local grants, and an ESCALATE is held, with no resume path: nobody can
+  approve it in this mode yet. Nothing is sent to Decionis: no entitlement is read and no usage is
+  counted or reported, and what would ask Decionis (exposure routes, acceptance, Presence,
+  `ON_UNAVAILABLE=hosted`, usage reports, an entitlement file) is refused at start. A bundle it
+  cannot use (another key, expired, another organization, unsigned, a missing JWKS) refuses the
+  start, naming why under the setting you used (`--policy-bundle`, `--trust-jwks`, the file's key or
+  the variable). The single executable does not carry the kernel; use the npm package or the image.
+  Nothing changes for a deployment with a Decionis key. See [Enforce your own
+  policy](./docs/quickstart/localpolicy.md).
+- Library: `EdgeDecisionAuthority` takes `escalation: "hosted" | "local"`. `hosted`, the default,
+  hands an ESCALATE in enforcement to the hosted authority as before; `local` answers it as the
+  verdict, with no authorization, for the caller to hold or refuse (a deployment with no hosted
+  authority). Any other value refuses construction (`EDGE_ESCALATION_INVALID`).
 - Docs: `OPEN-CORE.md` splits free and Decionis by feature, in one table. Free in this repository
   is what one team needs to put its agents' writes under a policy. Decionis is what an organisation
   needs to govern many agents and their approvers. The README's "What it costs" is now "Open source

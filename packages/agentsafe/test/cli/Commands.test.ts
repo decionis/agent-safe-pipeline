@@ -128,12 +128,13 @@ describe("a command's own help", () => {
   it("adds the shared options to the commands that take them, and to no other", () => {
     for (const command of ["proxy", "run", "status", "doctor", "config"]) {
       const text = lines(commandUsage("1", command));
-      expect(text.slice(-10, -2)).toEqual([
+      expect(text.slice(-11, -2)).toEqual([
         "",
         "Options shared by proxy, run, status, doctor and config:",
         "  --config <file>  --upstream <url>  --port <n>  --listen <host:port>",
         "  --mode <SHADOW|ENFORCEMENT>  --failure-policy <failClosed|failOpen>",
         "  --authority <local|decionis|edge>  --verbose  --json",
+        "  --policy-bundle <file>  --trust-jwks <file>  (your own signed policy; no Decionis key)",
         "",
         "Precedence: flags, then environment, then the file, then defaults.",
         "",

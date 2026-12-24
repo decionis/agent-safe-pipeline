@@ -124,7 +124,20 @@ export async function runDoctor(
           : `${config.upstream.url}: ${upstream.error}`,
       remedy: ["Nothing answers at the upstream. Start the service, or point --upstream at it."],
     });
-    if (config.authority.kind === "LOCAL") {
+    if (config.authority.ownPolicy) {
+      checks.push({
+        name: "Decionis reachable",
+        ok: true,
+        detail: "your own policy is decided here by the policy kernel; nothing to reach",
+        remedy: [],
+      });
+      checks.push({
+        name: "credentials valid",
+        ok: true,
+        detail: "no key: your policy's signing key is trusted through its JWKS",
+        remedy: [],
+      });
+    } else if (config.authority.kind === "LOCAL") {
       checks.push({
         name: "Decionis reachable",
         ok: true,

@@ -11,6 +11,7 @@ AgentSafe is the runtime that installs: `@decionis/agentsafe`, one executable, i
 - Overview: https://github.com/decionis/agent-safe-pipeline#readme
 - Documentation index (every page, grouped by task; specifications, research and the repository map): https://github.com/decionis/agent-safe-pipeline/blob/master/docs/README.md
 - Five-minute quickstart (the boundary test, the gateway in front of a stand-in, your own service in shadow, connect Decionis, your first own action, a signed Decision Dossier, enforcement): https://github.com/decionis/agent-safe-pipeline/blob/master/docs/quickstart/README.md
+- Enforce your own policy with no account (agentsafe policy init and policy sign, then --policy-bundle and --trust-jwks on proxy or mcp; the policy kernel decides ALLOW and BLOCK offline, an ESCALATE is held, nothing is sent to Decionis): https://github.com/decionis/agent-safe-pipeline/blob/master/docs/quickstart/localpolicy.md
 - How AgentSafe works (the five steps, what a gateway's caller sees, who decides what): https://github.com/decionis/agent-safe-pipeline/blob/master/docs/overview.md
 - Examples (every runnable demo and example, and what each refuses): https://github.com/decionis/agent-safe-pipeline/blob/master/docs/examples.md
 - Install on macOS (Homebrew, the installer, by hand): https://github.com/decionis/agent-safe-pipeline/blob/master/docs/install/macos.md

@@ -83,6 +83,14 @@ export interface EdgeDecisionAuthorityOptions {
   readonly mode?: DecisionEvaluationMode;
   /** `hosted` (the default) or `block`. Neither ever allows without a valid bundle. */
   readonly onUnavailable?: EdgeUnavailablePolicy;
+  /**
+   * Where an `ESCALATE` in enforcement goes. `hosted` (the default): to the
+   * hosted authority, where a person resolves it. `local`: nowhere; it is
+   * answered here as the verdict it is, with no authorization, so nothing can
+   * run it and the caller holds or refuses it. For a deployment with no
+   * hosted authority, such as one deciding on an operator's own policy.
+   */
+  readonly escalation?: "hosted" | "local";
   readonly clock?: () => number;
   /** The executor's evidence stream. A decision that cannot be recorded is not made. */
   readonly record?: (record: EdgeDecisionRecord) => void;
@@ -119,13 +127,16 @@ type DecideResult = z.infer<typeof DecideResultSchema>;
  * - `BLOCK` is a refusal, as it is hosted.
  * - `ESCALATE` in enforcement hands the same intent, with the same escalation
  *   options, to the hosted authority: the human-approval paths are hosted.
+ *   With `escalation: "local"` it is answered here instead, with no
+ *   authorization, for the caller to hold or refuse.
  * - Approval evidence is only ever evaluated hosted.
  * - No usable bundle, a module fault, or a result this host cannot read
  *   follows `onUnavailable`: the hosted authority, or a fail-closed `BLOCK`.
  *
- * This class is the open host. The evaluator is a separately licensed
- * module this package does not contain; without it the executor runs on the
- * hosted authority alone, exactly as it does without this class.
+ * This class is the open host. The engine is `@decionis/policy-kernel`
+ * (`KernelEdgeEngine`) or a separately licensed module (`EdgeModule`); without
+ * one the executor runs on the hosted authority alone, exactly as it does
+ * without this class.
  */
 export class EdgeDecisionAuthority implements DecisionAuthority {
   public readonly evaluationMode: DecisionEvaluationMode;
@@ -140,6 +151,10 @@ export class EdgeDecisionAuthority implements DecisionAuthority {
     const onUnavailable = options.onUnavailable ?? "hosted";
     if (onUnavailable !== "hosted" && onUnavailable !== "block") {
       throw new Error("EDGE_ON_UNAVAILABLE_INVALID");
+    }
+    const escalation = options.escalation ?? "hosted";
+    if (escalation !== "hosted" && escalation !== "local") {
+      throw new Error("EDGE_ESCALATION_INVALID");
     }
     this.evaluationMode = mode;
     this.onUnavailable = onUnavailable;
@@ -183,7 +198,10 @@ export class EdgeDecisionAuthority implements DecisionAuthority {
       return await this.unavailable(captured, "EDGE_RESULT_INVALID", null, options);
     }
     const result = parsed.data;
-    const delegated = result.verdict === "ESCALATE" && this.evaluationMode === "ENFORCEMENT";
+    const delegated =
+      result.verdict === "ESCALATE" &&
+      this.evaluationMode === "ENFORCEMENT" &&
+      this.options.escalation !== "local";
     const decisionId = EdgeDecisionAuthority.decisionId(captured, result);
     try {
       this.options.record?.({

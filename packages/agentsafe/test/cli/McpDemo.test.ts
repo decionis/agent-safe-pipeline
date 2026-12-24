@@ -253,6 +253,8 @@ describe("demoExclusiveOption", () => {
       "tenant",
       "subject",
       "presence-managed",
+      "policy-bundle",
+      "trust-jwks",
     ]);
     expect(demoExclusiveOption(parse(["--demo", "--discover"]))).toBe("--discover");
     expect(demoExclusiveOption(parse(["--demo", "--subject", "s"]))).toBe("--subject");

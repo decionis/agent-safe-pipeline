@@ -78,6 +78,7 @@ export function refusalResult(outcome: McpRefusalOutcome): Record<string, unknow
       intentHash: outcome.intentHash,
       dossierId: outcome.dossierId,
       ...(outcome.hold === undefined ? {} : { hold: outcome.hold }),
+      ...(outcome.approver === undefined ? {} : { approver: outcome.approver }),
     },
     isError: true,
   };
@@ -105,6 +106,9 @@ export function refusalSentence(outcome: McpRefusalOutcome): string {
     case "later":
       return `Not run: the decision could not be made right now ${why}. Nothing happened; it can be tried again later.`;
     case "never":
+      if (outcome.verdict === "ESCALATE" && outcome.approver === "none") {
+        return `Not run: the operator's own policy escalates this action; it is held, and nobody can approve it in this mode yet ${why}. Do not retry it.`;
+      }
       if (outcome.verdict === "ESCALATE") {
         return `Not run: this action needs a person's approval, and no approval can resume it through this server ${why}. Do not retry it.`;
       }

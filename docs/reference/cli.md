@@ -41,24 +41,32 @@ The gateway as a process. The three names run the same command; `run` reads as "
 file says", `proxy` as "put this in front of that". The configuration comes from the flags, the
 environment, the file and the stored login, in [that precedence](../gateway/configuration.md).
 
-| Option                                | Meaning                                                                   |
-| ------------------------------------- | ------------------------------------------------------------------------- |
-| `--upstream <url>`                    | `gateway.upstream`                                                        |
-| `--port <n>`                          | the port, on `127.0.0.1`                                                  |
-| `--listen <host:port>`                | `gateway.listen`; `:8080` binds every interface                           |
-| `--mode <shadow\|enforcement>`        | `authority.mode`                                                          |
-| `--failure-policy <p>`                | `failClosed` or `failOpen`                                                |
-| `--authority <local\|decionis\|edge>` | which authority; `edge` decides with the edge module (`AGENTSAFE_EDGE_*`) |
-| `--config <file>`                     | the file, instead of `$AGENTSAFE_CONFIG` or `./agentsafe.yaml`            |
-| `--verbose`                           | evidence lines and protocol detail on the terminal                        |
-| `--json`                              | one JSON object per line instead of the human rendering                   |
+| Option                                | Meaning                                                                                |
+| ------------------------------------- | -------------------------------------------------------------------------------------- |
+| `--upstream <url>`                    | `gateway.upstream`                                                                     |
+| `--port <n>`                          | the port, on `127.0.0.1`                                                               |
+| `--listen <host:port>`                | `gateway.listen`; `:8080` binds every interface                                        |
+| `--mode <shadow\|enforcement>`        | `authority.mode`                                                                       |
+| `--failure-policy <p>`                | `failClosed` or `failOpen`                                                             |
+| `--authority <local\|decionis\|edge>` | which authority; `edge` decides with the edge module (`AGENTSAFE_EDGE_*`)              |
+| `--config <file>`                     | the file, instead of `$AGENTSAFE_CONFIG` or `./agentsafe.yaml`                         |
+| `--policy-bundle <file>`              | your own signed policy (`agentsafe policy sign`); with `--trust-jwks`, no Decionis key |
+| `--trust-jwks <file>`                 | the JWKS your policy's key is trusted through; the only keys trusted                   |
+| `--verbose`                           | evidence lines and protocol detail on the terminal                                     |
+| `--json`                              | one JSON object per line instead of the human rendering                                |
 
 The process prints the banner once it listens, one report per intercepted request, and stops on
 `SIGTERM` or `SIGINT`: the listener closes, requests in flight get ten seconds, the gateway closes,
 the exit status is `0`. A refusal to start names the setting and never its value; an upstream
 given without its scheme (`--upstream localhost:4100`) is refused with the whole URL as the example.
 
-Without a Decionis key the local demo authority decides, with a synthetic policy that knows nothing
+With `--policy-bundle` and `--trust-jwks` your own policy decides: the policy kernel, in this
+process, on a bundle your key signed, trusting that key alone. ALLOW and BLOCK are decided here,
+an ESCALATE is held and nobody can approve it in this mode yet (`202`, no resume path), and nothing is sent to Decionis: no entitlement is read and
+no usage counted or reported. A bundle it cannot use refuses the start, naming why under the setting you used. See
+[Enforce your own policy](../quickstart/localpolicy.md).
+
+Without a Decionis key or your own policy, the local demo authority decides, with a synthetic policy that knows nothing
 of the service behind it, and its default mode is enforcement. It enforces only in front of a
 loopback stand-in (`localhost`, `127.0.0.0/8`, `::1`): in enforcement in front of any other
 upstream, whether asked for or by default, the command refuses to start with
@@ -122,6 +130,8 @@ with `--evidence-file`, appended to that file as well.
 | `--upstream <url>`                      | the upstream server's streamable-HTTP endpoint, instead of `-- <command>`: https, or plain http on loopback (`MCP_UPSTREAM_INVALID`); naming both is `MCP_UPSTREAM_AMBIGUOUS`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                    |
 | `--upstream-credential <header>=<file>` | with `--upstream` only: a header AgentSafe presents to the server, its value read from the file at each request, so the agent never holds it. The header follows the gateway's [upstream credential](../gateway/configuration.md#the-upstream) rule; a file that is missing or holds no header value refuses to start (`MCP_UPSTREAM_CREDENTIAL_UNREADABLE`, `MCP_UPSTREAM_CREDENTIAL_INVALID`)                                                                                                                                                                                                                                                                                                  |
 | `--presence-managed`                    | hold a call the authority answers `ESCALATE`, and, when the agent makes the same call again (same tool, same canonical arguments, same subject), ask Decionis about the held intent instead of capturing a new one: still waiting, refused, or the held arguments forwarded once on a fresh `ALLOW`. Else `AGENTSAFE_PRESENCE_MANAGED` (`true` or `false`). `ENFORCEMENT` with a Decionis key only, refused with `MCP_PRESENCE_INVALID` in `SHADOW`, under the demo authority or with another value; the policy names who approves ([page](../authority/mcp-server.md#when-a-call-needs-a-person))                                                                                               |
+| `--policy-bundle <file>`                | your own signed policy (`agentsafe policy sign`), decided by the policy kernel in this process with no Decionis key; with `--trust-jwks`. An ESCALATE is not run, and the model is told nobody can approve it in this mode yet (`retry: "never"`, `approver: "none"`). A bundle it cannot use, or half the pair, refuses to start (`MCP_POLICY_INVALID`, with `setting`, `reason` and, for the single executable, `detail`); refused with `--presence-managed`. `--tenant` names the organization the policy was signed for (`policy sign --org`)                                                                                                                                                |
+| `--trust-jwks <file>`                   | the JWKS your policy's key is trusted through, and the only keys trusted                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                         |
 
 With a key (`DECIONIS_API_KEY`, `DECIONIS_API_KEY_FILE` or a login) Decionis decides; a provisional
 workspace's key refuses `ENFORCEMENT` (`MCP_AUTHORITY_SHADOW_ONLY`). With none, the local demo
@@ -411,6 +421,33 @@ policy revision and the release that decides for this gateway is checked against
 when one is not, the gateway reports [action-space drift](../deployment-fingerprint.md#action-space-drift).
 A gateway that governs nothing has no action space to describe (`ACTION_MANIFEST_INVALID`); a
 configuration it cannot resolve is `ACTIONS_GATEWAY_CONFIG_INVALID`, naming the setting.
+
+### `agentsafe policy init [--out <file>] [--force]`
+
+Writes a starter policy, `policy.yaml` unless `--out` names another file: the demo's thresholds as
+rules (over 100000 minor units refused, over 10000 or a `DELETE` escalated, the rest allowed), with
+comments that say how to change them. An existing file is kept unless `--force` (`POLICY_FILE_EXISTS`,
+exit `1`). Nothing is sent. See [Enforce your own policy](../quickstart/localpolicy.md).
+
+### `agentsafe policy sign [<file>] [--key <file>] [--out <file>] [--jwks <file>] [--days <n>] [--org <uuid>] [--json]`
+
+Signs a policy file (`policy.yaml` by default) as a bundle the policy kernel loads, with an Ed25519
+key of yours, and writes the JWKS a gateway trusts it through.
+
+| Option          | Meaning                                                                                                      |
+| --------------- | ------------------------------------------------------------------------------------------------------------ |
+| `--key <file>`  | the PKCS#8 PEM Ed25519 key, `policy.key` by default; made, readable by you alone (`0600`), when it is absent |
+| `--out <file>`  | the signed bundle, `policy.jws` by default                                                                   |
+| `--jwks <file>` | the public key set, `policy.jwks.json` by default; the key's `kid` is its RFC 7638 thumbprint                |
+| `--days <n>`    | how long the bundle is valid, 1 to 366, 90 by default                                                        |
+| `--org <uuid>`  | the organization every intent names, the bundle's audience; the gateway's local one by default               |
+| `--json`        | one `POLICY_SIGNED` line instead of the human rendering                                                      |
+
+The policy is checked before any key is made: an unknown operator or action, a duplicate
+`rule_id` or a file that is not YAML is `POLICY_INVALID`, naming where, exit `1`. A key that is not
+Ed25519 is `POLICY_KEY_INVALID`. The private key is never printed. The bundle is format 3, the
+format Decionis issues, so its issuer claim reads `decionis` as the kernel requires; the key makes
+it yours. Nothing is sent.
 
 ### `agentsafe config`
 

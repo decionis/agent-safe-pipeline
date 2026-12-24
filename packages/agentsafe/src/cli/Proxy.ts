@@ -1,3 +1,5 @@
+import { resolve } from "node:path";
+import process from "node:process";
 import { Gateway, type GatewayDependencies } from "../gateway/Gateway.js";
 import {
   GatewayConfigError,
@@ -14,18 +16,33 @@ import { ConfigFileError, loadConfigFile } from "./ConfigFile.js";
 import { readCredentials } from "./Credentials.js";
 
 export const PROXY_ARGUMENTS = {
-  valued: ["upstream", "port", "listen", "mode", "failure-policy", "authority", "config"],
+  valued: [
+    "upstream",
+    "port",
+    "listen",
+    "mode",
+    "failure-policy",
+    "authority",
+    "config",
+    "policy-bundle",
+    "trust-jwks",
+  ],
   flags: ["verbose", "json"],
 } as const;
 
-/** The flags `proxy` and `run` share, in the loader's shape. */
-export function gatewayFlags(parsed: ParsedArguments): GatewayFlags {
+/**
+ * The flags `proxy` and `run` share, in the loader's shape. A policy file's
+ * path is resolved against `cwd`, the directory the command was run in.
+ */
+export function gatewayFlags(parsed: ParsedArguments, cwd: string = process.cwd()): GatewayFlags {
   const upstream = optionValue(parsed, "upstream");
   const port = optionPort(parsed, "port");
   const listen = optionValue(parsed, "listen");
   const mode = optionValue(parsed, "mode");
   const failurePolicy = optionValue(parsed, "failure-policy");
   const authority = optionValue(parsed, "authority");
+  const policyBundle = optionValue(parsed, "policy-bundle");
+  const trustJwks = optionValue(parsed, "trust-jwks");
   return {
     ...(upstream === undefined ? {} : { upstream }),
     ...(port === undefined ? {} : { port }),
@@ -33,6 +50,8 @@ export function gatewayFlags(parsed: ParsedArguments): GatewayFlags {
     ...(mode === undefined ? {} : { mode }),
     ...(failurePolicy === undefined ? {} : { failurePolicy }),
     ...(authority === undefined ? {} : { authority }),
+    ...(policyBundle === undefined ? {} : { policyBundle: resolve(cwd, policyBundle) }),
+    ...(trustJwks === undefined ? {} : { trustJwks: resolve(cwd, trustJwks) }),
     ...(parsed.options.get("verbose") === true ? { verbose: true } : {}),
     ...(parsed.options.get("json") === true ? { json: true } : {}),
   };
@@ -55,7 +74,7 @@ export function resolveGateway(io: CliProcess, parsed: ParsedArguments): Resolve
   const file = loadConfigFile(io, optionValue(parsed, "config"));
   const credentials = readCredentials(io);
   const config = GatewayConfigLoader.load({
-    flags: gatewayFlags(parsed),
+    flags: gatewayFlags(parsed, io.cwd),
     env: io.env,
     file: file.document,
     credentials,
@@ -64,6 +83,7 @@ export function resolveGateway(io: CliProcess, parsed: ParsedArguments): Resolve
   const keyFromLogin =
     credentials !== null &&
     config.authority.kind !== "LOCAL" &&
+    !config.authority.ownPolicy &&
     io.env["DECIONIS_API_KEY"] === undefined &&
     io.env["DECIONIS_API_KEY_FILE"] === undefined;
   const env = keyFromLogin ? { ...io.env, DECIONIS_API_KEY: credentials.apiKey } : io.env;
@@ -123,13 +143,13 @@ export function explainRefusal(error: unknown): string {
   if (error instanceof GatewayConfigError) {
     const hint =
       error.code === "CONFIG_MISSING" && error.setting === "DECIONIS_API_KEY"
-        ? "\n\nRun agentsafe login, set DECIONIS_API_KEY, or run without a key for the local demo authority."
+        ? "\n\nRun agentsafe login, set DECIONIS_API_KEY, run without a key for the local demo authority, or decide with your own policy (agentsafe policy init, then policy sign)."
         : error.code === "CONFIG_MISSING" && error.setting === "upstream"
           ? "\n\nName the service to protect: agentsafe proxy --upstream http://localhost:3000"
           : UPSTREAM_NOT_A_URL.test(error.message)
             ? "\n\nGive the whole URL, e.g. --upstream http://localhost:4100"
             : error.code === DEMO_ENFORCING
-              ? "\n\nConnect Decionis to enforce (agentsafe login), or run --mode SHADOW to see what it would decide while every request goes through."
+              ? "\n\nConnect Decionis to enforce (agentsafe login), enforce your own signed policy (agentsafe policy init, then policy sign and --policy-bundle), or run --mode SHADOW to see what it would decide while every request goes through."
               : "";
     return `AgentSafe refused to start.\n\n${error.message}${hint}\n`;
   }

@@ -75,6 +75,7 @@ import {
   type McpSessionState,
 } from "../adapters/mcp/McpSessionSeal.js";
 import type { LoadPg } from "../edge/EdgeReplay.js";
+import { NoHostedAuthority } from "../edge/NoHostedAuthority.js";
 import { EdgeRuntime } from "../service/EdgeRuntime.js";
 import { EffectEvidenceRegister } from "../adapters/EffectEvidenceRegister.js";
 import { ChainJournal } from "../audit/ChainJournal.js";
@@ -210,6 +211,24 @@ export const SHADOW_REPORT_MILESTONES: readonly number[] = [
 ];
 export const SHADOW_REPORT_INTERVAL_MS = 24 * 60 * 60 * 1_000;
 import { Upstream, type UpstreamResult } from "./Upstream.js";
+
+/** Where the never-called gate of your own policy points: the discard port, on loopback. */
+const NO_AUTHORITY_URL = "http://127.0.0.1:9";
+
+/** What a request your own policy escalated is told: held, and nobody can approve it here yet. */
+export const OWN_POLICY_HELD =
+  "Held: your own policy escalates this action, and nobody can approve it in this mode yet. Nothing was forwarded.";
+
+/** The secrets of your own policy when it names none: the edge runtime reads none. */
+const NO_SECRETS: SecretStore = {
+  has: () => false,
+  get: (name) => {
+    throw new SecretError("CONFIG_SECRET_MISSING", name);
+  },
+  onRotate: () => () => undefined,
+  reload: (reason) => Promise.resolve({ reason, rotated: [], refused: [] }),
+  close: () => undefined,
+};
 
 /** The gateway's own evidence stream: what it did that the pipeline's audit contract has no event for. */
 export const GATEWAY_STREAM = "agent-safe.gateway-events/1";
@@ -1083,7 +1102,11 @@ export class Gateway {
       config.authority.kind === "LOCAL"
         ? await (dependencies.demoAuthority ?? startDemoAuthority)()
         : null;
-    const authorityUrl = demo === null ? config.authority.endpoint : demo.baseUrl;
+    // Your own policy asks no one: the gate it never calls points at a port
+    // nothing listens on, so even a fault would not reach Decionis.
+    const ownPolicy = config.authority.ownPolicy;
+    const authorityUrl =
+      demo !== null ? demo.baseUrl : ownPolicy ? NO_AUTHORITY_URL : config.authority.endpoint;
     const egress = new GuardedFetch({
       policy: new EgressPolicy([
         { origin: new URL(authorityUrl).origin, pathPrefixes: ["/"], ca: null, pins: [] },
@@ -1097,14 +1120,16 @@ export class Gateway {
     const apiKey =
       demo !== null
         ? demo.apiKey
-        : (): string =>
-            secrets === null
-              ? ""
-              : secrets.get("DECIONIS_API_KEY").use((value) => value.toString("utf8"));
+        : ownPolicy
+          ? ""
+          : (): string =>
+              secrets === null
+                ? ""
+                : secrets.get("DECIONIS_API_KEY").use((value) => value.toString("utf8"));
     const connection = {
       baseUrl: authorityUrl,
       apiKey,
-      allowInsecureLoopback: demo !== null || config.authority.allowInsecureLoopback,
+      allowInsecureLoopback: demo !== null || ownPolicy || config.authority.allowInsecureLoopback,
       timeoutMs: config.authority.timeoutMs,
       fetch: egress.fetch,
     };
@@ -1249,7 +1274,10 @@ export class Gateway {
         : new EdgeDecisionAuthority({
             module: edge.module,
             bundles: edge.bundles,
-            hosted: gate,
+            // Your own policy has no hosted authority: what only Decionis could
+            // resolve is refused, and nothing is sent anywhere.
+            hosted: ownPolicy ? new NoHostedAuthority(config.authority.mode) : gate,
+            ...(ownPolicy ? { escalation: "local" as const } : {}),
             grants: edge.grants,
             replay: edge.replay,
             mode: config.authority.mode,
@@ -1414,7 +1442,10 @@ export class Gateway {
   ): EdgeRuntime | null {
     const edge = config.authority.edge;
     if (config.authority.kind !== "EDGE" || edge === null) return null;
-    if (parts.secrets === null) throw new SecretError("CONFIG_SECRET_MISSING", "DECIONIS_API_KEY");
+    const ownPolicy = config.authority.ownPolicy;
+    if (parts.secrets === null && !ownPolicy) {
+      throw new SecretError("CONFIG_SECRET_MISSING", "DECIONIS_API_KEY");
+    }
     const { apiKey } = parts;
     return EdgeRuntime.create({
       config: {
@@ -1427,7 +1458,10 @@ export class Gateway {
       },
       prefix: "AGENTSAFE_EDGE",
       journalSetting: "AGENTSAFE_EVIDENCE_DIR",
-      secrets: parts.secrets,
+      secrets: parts.secrets ?? NO_SECRETS,
+      ...(config.authority.ownPolicySettings === null
+        ? {}
+        : { ownPolicy: config.authority.ownPolicySettings }),
       apiKey: typeof apiKey === "string" ? () => apiKey : apiKey,
       fetch: parts.fetch,
       events: parts.security,
@@ -1562,8 +1596,17 @@ export class Gateway {
     return (name) => resolver.resolveTxt(name);
   }
 
+  /** The authority as an evidence line names it. */
+  private get authorityName(): string {
+    if (this.demo !== null) return "local/demo";
+    return this.config.authority.ownPolicy ? "local/policy" : "decionis";
+  }
+
   public get authorityLabel(): string {
     if (this.demo !== null) return "local/demo (synthetic policy on loopback; not Decionis)";
+    if (this.config.authority.ownPolicy) {
+      return "local/policy (your signed policy, decided here by the policy kernel; nothing sent to Decionis)";
+    }
     return this.edge !== null
       ? `edge (decides here; escalations to decionis ${this.config.authority.endpoint})`
       : `decionis ${this.config.authority.endpoint}`;
@@ -1617,7 +1660,7 @@ export class Gateway {
     this.link({
       event: "GATEWAY_STARTED",
       mode: this.config.authority.mode,
-      authority: this.demo === null ? "decionis" : "local/demo",
+      authority: this.authorityName,
     });
     // On start, and on a reload only when the deployment changed.
     if (this.fingerprint.digest !== this.replaced) {
@@ -1629,7 +1672,8 @@ export class Gateway {
     }
     this.activation.started({
       mode: this.config.authority.mode,
-      authority: this.config.authority.kind,
+      // Your own policy connects to nothing: Decionis is not reached.
+      authority: this.config.authority.ownPolicy ? "LOCAL" : this.config.authority.kind,
       production: this.config.production,
     });
   }
@@ -1690,7 +1734,7 @@ export class Gateway {
       body: {
         ready: true,
         mode: this.config.authority.mode,
-        authority: this.demo === null ? "decionis" : "local/demo",
+        authority: this.authorityName,
       },
     };
   }
@@ -1700,7 +1744,7 @@ export class Gateway {
       status: "ready",
       version: this.version,
       mode: this.config.authority.mode,
-      authority: this.demo === null ? "decionis" : "local/demo",
+      authority: this.authorityName,
       failure_policy: this.config.authority.failurePolicy,
       upstream: this.config.upstream.url,
       routes: this.config.interception.routes.length,
@@ -2579,7 +2623,7 @@ export class Gateway {
       reason_codes: refusal.reasonCodes,
       execution: "NOT_FORWARDED",
       mode: this.config.authority.mode,
-      authority: this.demo === null ? "decionis" : "local/demo",
+      authority: this.authorityName,
       intent_id: null,
       intent_hash: null,
       decision_id: null,
@@ -2934,7 +2978,7 @@ export class Gateway {
       reason_codes: [code],
       execution,
       mode: this.config.authority.mode,
-      authority: this.demo === null ? "decionis" : "local/demo",
+      authority: this.authorityName,
       intent_id: null,
       intent_hash: null,
       decision_id: null,
@@ -3176,6 +3220,9 @@ export class Gateway {
     }
     this.metrics.escalations.inc();
     this.count("escalations");
+    if (this.config.authority.ownPolicy) {
+      return this.heldByOwnPolicy(request, captured, decision, startedAt, authorityMs);
+    }
     const handoff = await escalation.handoff(captured, decision);
     const reasonCodes = [
       ...decision.reasonCodes,
@@ -3231,6 +3278,57 @@ export class Gateway {
       resume: heldOk ? `${GATEWAY_PREFIX}/v1/escalations/${captured.intent.intentId}` : null,
       resume_token: heldOk ? resumeToken : null,
       expires_at: captured.intent.expiresAt,
+    });
+  }
+
+  /**
+   * An `ESCALATE` your own policy gave: nothing is forwarded, and nothing is
+   * kept to resume, because nobody can approve it in this mode yet. The
+   * answer says so, and names no resume path and no approver.
+   */
+  private heldByOwnPolicy(
+    request: InterceptedRequest,
+    captured: CapturedIntent,
+    decision: DecisionGate,
+    startedAt: number,
+    authorityMs: number,
+  ): GatewayResponse {
+    this.link({
+      event: "ESCALATION_HELD",
+      intent_id: captured.intent.intentId,
+      intent_hash: captured.intentHash,
+      decision_id: decision.decisionId,
+      dossier_id: decision.dossierId,
+      resumable: false,
+      held: false,
+    });
+    this.observeRefusal(captured, "ESCALATE");
+    this.report({
+      ...this.interception(request, captured, startedAt),
+      state: "ESCALATE",
+      verdict: "ESCALATE",
+      reason_codes: decision.reasonCodes,
+      execution: "HELD",
+      decision_id: decision.decisionId,
+      dossier_id: decision.dossierId,
+      upstream_status: null,
+      finalization: null,
+      authority_ms: authorityMs,
+    });
+    return this.own(202, {
+      state: "ESCALATE",
+      verdict: "ESCALATE",
+      reason_codes: decision.reasonCodes,
+      execution: "HELD",
+      intent_id: captured.intent.intentId,
+      intent_hash: captured.intentHash,
+      decision_id: decision.decisionId,
+      dossier_id: decision.dossierId,
+      escalation: null,
+      resume: null,
+      resume_token: null,
+      expires_at: captured.intent.expiresAt,
+      detail: OWN_POLICY_HELD,
     });
   }
 
@@ -3793,7 +3891,7 @@ export class Gateway {
       path: request.path,
       action: captured.intent.action,
       mode: this.config.authority.mode,
-      authority: this.demo === null ? "decionis" : "local/demo",
+      authority: this.authorityName,
       intent_id: captured.intent.intentId,
       intent_hash: captured.intentHash,
       latency_ms: Math.max(this.clock() - startedAt, 0),

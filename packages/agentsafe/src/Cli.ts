@@ -47,6 +47,7 @@ import { verifyEvidenceBundle } from "./verify/VerifyEvidenceBundle.js";
 
 const COMMANDS = [
   "init",
+  "policy",
   "proxy",
   "run",
   "intercept",

@@ -20,6 +20,7 @@ import type { HashChain } from "../audit/HashChain.js";
 import type { LineWriter } from "../audit/LineAuditSink.js";
 import type { EdgeConfig, EdgeVariablePrefix } from "../config/EdgeConfigLoader.js";
 import { BundleTrustAnchors, BundleTrustAnchorsInvalid } from "../edge/BundleTrustAnchors.js";
+import type { OwnPolicySettings } from "../gateway/GatewayConfig.js";
 import { EdgeLicence } from "../edge/EdgeLicence.js";
 import {
   POLICY_KERNEL_VERSION,
@@ -86,6 +87,14 @@ export interface EdgeRuntimeOptions {
   /** Loads `pg` for the Postgres replay store; the installed package unless a test hands in its own. */
   readonly loadPg?: LoadPg;
   readonly clock?: () => number;
+  /**
+   * Your own policy: a bundle you signed, trusted through your own keys, with
+   * no Decionis licence involved. No usage is counted or reported and no
+   * entitlement is read, so no licence warning is ever raised. A refusal
+   * names the setting you gave (`--policy-bundle`, `--trust-jwks`, the
+   * file's key or the variable).
+   */
+  readonly ownPolicy?: OwnPolicySettings;
 }
 
 const prefix = (options: EdgeRuntimeOptions): EdgeVariablePrefix =>
@@ -112,6 +121,8 @@ export class EdgeRuntime {
   public readonly clock: () => number;
   private readonly shared: EdgeReplay;
   private timer: ReturnType<typeof setInterval> | null = null;
+  /** Why the last bundle load failed, for your own policy's refusal to start. */
+  private bundleFailure: string | null = null;
   /** Native-record federation, when the configuration asks for it. */
   private readonly records: {
     readonly outbox: NativeRecordOutbox;
@@ -157,7 +168,10 @@ export class EdgeRuntime {
       orgId: edge.orgId,
       refreshSeconds: edge.refreshSeconds,
       clock: this.clock,
-      onEvent: (event) => events.emit(event),
+      onEvent: (event) => {
+        if (event.event === "EDGE_BUNDLE_REFRESH_FAILED") this.bundleFailure = event.code;
+        events.emit(event);
+      },
     });
     const url = edge.bundle.source === "url";
     const delivery: UsageDelivery | null = url
@@ -353,7 +367,8 @@ export class EdgeRuntime {
       return BundleTrustAnchors.read(edge.bundleJwksPath);
     } catch (error) {
       const reason = error instanceof BundleTrustAnchorsInvalid ? error.reason : "unreadable";
-      throw new Error(`CONFIG_INVALID: ${prefix(options)}_BUNDLE_JWKS_PATH (${reason})`);
+      const setting = options.ownPolicy?.jwks ?? `${prefix(options)}_BUNDLE_JWKS_PATH`;
+      throw new Error(`CONFIG_INVALID: ${setting} (${reason})`);
     }
   }
 
@@ -376,21 +391,26 @@ export class EdgeRuntime {
           options.loadKernel ?? ((trustAnchors) => PolicyKernelEngine.load(undefined, trustAnchors))
         )(anchors?.jwks ?? null);
       } catch (error) {
-        // Anchors the kernel cannot take, or refuses, are the anchors' variable to name.
-        const setting =
-          error instanceof PolicyKernelUnavailable && error.trustAnchors
-            ? "BUNDLE_JWKS_PATH"
-            : "ENGINE";
+        // Anchors the kernel cannot take, or refuses, are the anchors' setting to
+        // name; with your own policy, the setting you gave, and the kernel's
+        // absence is your policy's to name, since only the kernel decides it.
+        const own = options.ownPolicy;
+        const anchorsRefused = error instanceof PolicyKernelUnavailable && error.trustAnchors;
+        const setting = anchorsRefused
+          ? (own?.jwks ?? `${prefix(options)}_BUNDLE_JWKS_PATH`)
+          : (own?.bundle ?? `${prefix(options)}_ENGINE`);
         const code =
           error instanceof PolicyKernelUnavailable || error instanceof EdgeModuleError
             ? error.code
             : "EDGE_MODULE_INVALID";
         // The single executable does not carry the kernel: say what to do instead.
         const detail =
-          code === "EDGE_KERNEL_NOT_IN_EXECUTABLE"
-            ? `${code}: the single executable does not carry @decionis/policy-kernel; set ${prefix(options)}_ENGINE=agentsafe with ${prefix(options)}_WASM_PATH, or run the npm package or the container image`
-            : code;
-        throw new Error(`CONFIG_INVALID: ${prefix(options)}_${setting} (${detail})`);
+          code !== "EDGE_KERNEL_NOT_IN_EXECUTABLE"
+            ? code
+            : own !== undefined
+              ? `${code}: the single executable does not carry @decionis/policy-kernel, which decides your own policy; run the npm package (npx @decionis/agentsafe) or the container image`
+              : `${code}: the single executable does not carry @decionis/policy-kernel; set ${prefix(options)}_ENGINE=agentsafe with ${prefix(options)}_WASM_PATH, or run the npm package or the container image`;
+        throw new Error(`CONFIG_INVALID: ${setting} (${detail})`);
       }
     }
     try {
@@ -423,6 +443,7 @@ export class EdgeRuntime {
       (line) => {
         this.options.write(line);
         if (record.event !== "EDGE_DECISION") return;
+        if (this.options.ownPolicy !== undefined) return;
         this.usage.observe({
           at,
           mode: record.mode,
@@ -492,6 +513,15 @@ export class EdgeRuntime {
       throw new Error(`CONFIG_INVALID: ${prefix(this.options)}_REPLAY_DATABASE_URL (${code})`);
     }
     await this.bundles.start();
+    // Your own policy has no one to ask: a bundle that cannot be used is a
+    // refusal to start, naming why, never a gateway that refuses everything.
+    const own = this.options.ownPolicy;
+    if (own !== undefined && this.bundles.current(this.clock()) === null) {
+      this.bundles.stop();
+      throw new Error(
+        `CONFIG_INVALID: ${own.bundle} (${this.bundleFailure ?? "EDGE_BUNDLE_UNAVAILABLE"})`,
+      );
+    }
     await this.tick();
     this.timer = setInterval(() => void this.tick(), TICK_MS);
     this.timer.unref();
@@ -506,8 +536,10 @@ export class EdgeRuntime {
 
   /** One round of housekeeping. Never throws, and touches no decision. */
   public async tick(): Promise<void> {
-    await this.usage.report();
-    await this.licence.check();
+    if (this.options.ownPolicy === undefined) {
+      await this.usage.report();
+      await this.licence.check();
+    }
     await this.shared.cleanup().catch(() => {
       this.options.events.emit({ event: "EDGE_REPLAY_CLEANUP_FAILED" });
     });

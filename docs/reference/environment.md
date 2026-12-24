@@ -124,6 +124,18 @@ are the executor's `EXECUTOR_EDGE_*` settings under the gateway's prefix; see
 | `AGENTSAFE_EDGE_ENTITLEMENT_FILE`             | —        | `file` only: the signed entitlement; with the key set                                                             |
 | `AGENTSAFE_EDGE_JWKS_FILE`                    | —        | `file` only: the pinned Decionis key set; with the entitlement                                                    |
 
+### Your own policy
+
+With `AGENTSAFE_EDGE_BUNDLE_SOURCE=file`, `AGENTSAFE_EDGE_BUNDLE_FILE`,
+`AGENTSAFE_EDGE_BUNDLE_JWKS_PATH` and no `DECIONIS_API_KEY` (or `_FILE`), the edge authority decides
+on your own signed policy ([page](../quickstart/localpolicy.md)). `--policy-bundle` and
+`--trust-jwks`, or the file's `authority.policyBundle` and `authority.trustJwks`, set the same
+thing and imply `AGENTSAFE_AUTHORITY=edge`; a flag outranks the environment, which outranks the
+file. A stored login is not read, `DECIONIS_TENANT_ID` names the organization the policy was signed
+for (the gateway's local one by default), and `AGENTSAFE_EDGE_SINGLE_REPLICA` defaults to `true`
+with the `memory` store. Nothing is sent to Decionis: `AGENTSAFE_EDGE_ON_UNAVAILABLE=hosted`, the
+usage reporting variables and `AGENTSAFE_EDGE_ENTITLEMENT_FILE` are refused rather than ignored.
+
 ## Presence
 
 | Variable                        | File key                | Meaning                                        |

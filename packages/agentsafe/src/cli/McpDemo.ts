@@ -76,6 +76,8 @@ export const DEMO_EXCLUSIVE_OPTIONS = [
   "tenant",
   "subject",
   "presence-managed",
+  "policy-bundle",
+  "trust-jwks",
 ] as const;
 
 /** The first option given beside `--demo` that it cannot be combined with, or null. */

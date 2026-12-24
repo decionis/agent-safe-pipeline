@@ -250,7 +250,7 @@ describe("agentsafe proxy", () => {
 
   it("keeps the demo authority's synthetic policy from enforcing in front of a real service", async () => {
     const refusal =
-      "AgentSafe refused to start.\n\nPROXY_AUTHORITY_DEMO_ENFORCING: authority.mode (the local demo authority's synthetic policy enforces only in front of a loopback stand-in)\n\nConnect Decionis to enforce (agentsafe login), or run --mode SHADOW to see what it would decide while every request goes through.\n";
+      "AgentSafe refused to start.\n\nPROXY_AUTHORITY_DEMO_ENFORCING: authority.mode (the local demo authority's synthetic policy enforces only in front of a loopback stand-in)\n\nConnect Decionis to enforce (agentsafe login), enforce your own signed policy (agentsafe policy init, then policy sign and --policy-bundle), or run --mode SHADOW to see what it would decide while every request goes through.\n";
     // Enforcement is the demo authority's default: the refusal covers it unasked.
     const implicit = fakeProcess();
     await runProxy(implicit, ["--upstream", "https://api.your-service.example"]);

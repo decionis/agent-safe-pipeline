@@ -9,7 +9,11 @@ import {
   McpProfileError,
   McpToolProfile,
   ShadowPipeline,
+  type AuthorizationVerifier,
+  type DecisionAuthority,
+  type EdgeEngine,
   type JsonObject,
+  type KernelJwks,
 } from "@decionis/agent-safe-pipeline";
 import { McpGuard } from "../adapters/mcp/McpGuard.js";
 import {
@@ -32,7 +36,8 @@ import {
   upstreamInvoke,
   type McpProxyMode,
 } from "../adapters/mcp/McpProxy.js";
-import { HashChain } from "../audit/HashChain.js";
+import { HashChain, type ChainFields } from "../audit/HashChain.js";
+import { OwnPolicyRefused, startOwnPolicy, type OwnPolicyAuthority } from "../edge/OwnPolicy.js";
 import { EVIDENCE_STREAM, HashChainedAuditSink } from "../audit/HashChainedAuditSink.js";
 import { EgressPolicy } from "../egress/EgressPolicy.js";
 import { GuardedFetch } from "../egress/GuardedFetch.js";
@@ -80,6 +85,8 @@ export const MCP_ARGUMENTS = {
     "upstream",
     "upstream-credential",
     "evidence-file",
+    "policy-bundle",
+    "trust-jwks",
   ],
   flags: ["discover", "demo", "presence-managed"],
 } as const;
@@ -149,6 +156,8 @@ export interface McpDependencies {
   readonly upstreamFetch?: typeof fetch;
   /** The built-in server `--demo` fronts; a new one when absent. */
   readonly demoServer?: () => DemoBillingServer;
+  /** Builds the kernel your own policy is decided by; `@decionis/policy-kernel` when absent. */
+  readonly loadKernel?: (trustAnchors: KernelJwks) => EdgeEngine;
 }
 
 /** `--upstream-credential <header>=<file>`, checked: the header and the file its value is read from. */
@@ -550,6 +559,38 @@ export async function runMcp(
       return;
     }
   }
+  // Your own policy: the kernel decides on a bundle you signed, with no key.
+  const policyBundle = optionValue(parsed, "policy-bundle");
+  const trustJwks = optionValue(parsed, "trust-jwks");
+  const ownPolicy = policyBundle !== undefined || trustJwks !== undefined;
+  let ownTenant = LOCAL_TENANT_ID;
+  if (ownPolicy && !discover) {
+    if (policyBundle === undefined || trustJwks === undefined) {
+      refuse("MCP_POLICY_INVALID", {
+        setting: policyBundle === undefined ? "--policy-bundle" : "--trust-jwks",
+        detail: "your own policy needs its signed bundle and the JWKS that trusts its key",
+      });
+      return;
+    }
+    if (presenceManaged) {
+      refuse("MCP_PRESENCE_INVALID", {
+        setting: "--presence-managed",
+        detail: "Presence escalation is resolved by Decionis; your own policy has no key",
+      });
+      return;
+    }
+    const tenant = optionValue(parsed, "tenant") ?? io.env["DECIONIS_TENANT_ID"]?.trim();
+    if (tenant !== undefined) {
+      if (!UUID.test(tenant)) {
+        refuse("MCP_TENANT_REQUIRED", {
+          setting: "--tenant or DECIONIS_TENANT_ID",
+          detail: "the organization your policy was signed for (policy sign --org), a UUID",
+        });
+        return;
+      }
+      ownTenant = tenant;
+    }
+  }
   if (demoRun && io.isTTY) {
     // A person at a terminal: the same command, serving an agent in this process.
     await runDemoSession(io, {
@@ -608,13 +649,41 @@ export async function runMcp(
 
   // The authority's settings are checked before any server starts; the demo's needs none.
   let keyed: ResolvedAuthority | null = null;
-  if (!demoRun && !discover) {
+  if (!demoRun && !discover && !ownPolicy) {
     try {
       keyed = keyedAuthority(io, parsed, mode, presenceManaged);
     } catch (error) {
       // Nothing else is thrown there: a key, its file and a login are read without throwing.
       const refusal = error as McpStartRefusal;
       refuse(refusal.event, refusal.detail);
+      return;
+    }
+  }
+
+  // What the audit contract has no event for (a hold, a refused resume, a
+  // decision your own policy made), on the chain a gateway keeps for the same lines.
+  const events = new HashChain(GATEWAY_STREAM);
+  const link = (fields: Record<string, unknown>): void => {
+    events.link({ at: new Date().toISOString(), ...fields } as ChainFields, log);
+  };
+  let own: OwnPolicyAuthority | null = null;
+  if (ownPolicy && !discover) {
+    try {
+      own = await startOwnPolicy({
+        bundleFile: resolve(io.cwd, policyBundle as string),
+        jwksFile: resolve(io.cwd, trustJwks as string),
+        mode,
+        orgId: ownTenant,
+        record: (record) => link(JSON.parse(JSON.stringify(record)) as Record<string, unknown>),
+        ...(dependencies.loadKernel === undefined ? {} : { loadKernel: dependencies.loadKernel }),
+      });
+    } catch (error) {
+      if (!(error instanceof OwnPolicyRefused)) throw error;
+      refuse("MCP_POLICY_INVALID", {
+        setting: error.setting,
+        reason: error.reason,
+        ...(error.detail === null ? {} : { detail: error.detail }),
+      });
       return;
     }
   }
@@ -721,6 +790,7 @@ export async function runMcp(
     front?.close();
     if (child !== null && child.exitCode === null) child.kill();
     // The upstream session's DELETE goes out before the egress it travels on is closed.
+    own?.stop();
     void Promise.all([
       demo?.stop() ?? Promise.resolve(),
       upstream instanceof McpHttpClient ? upstream.ended() : Promise.resolve(),
@@ -799,31 +869,47 @@ export async function runMcp(
     return;
   }
 
-  // The demo asks the demo authority whatever key or login this machine holds;
-  // without a key, the demo authority observes in shadow.
-  const authority = keyed ?? (await localAuthority(dependencies));
-  demo = authority.demo;
-  const egress = new GuardedFetch({
-    policy: new EgressPolicy([
-      { origin: new URL(authority.baseUrl).origin, pathPrefixes: ["/"], ca: null, pins: [] },
-    ]),
-    events: security,
-    maxResponseBytes: 1024 * 1024,
-    ...(dependencies.authorityFetch === undefined
-      ? {}
-      : { transport: dependencies.authorityFetch }),
-  });
-  const connection = {
-    baseUrl: authority.baseUrl,
-    apiKey: authority.apiKey,
-    allowInsecureLoopback: authority.allowInsecureLoopback,
-    fetch: egress.fetch,
-  };
-  const gate = new DecionisGate({
-    ...connection,
-    mode,
-    source: { example: `agentsafe-mcp@${packageVersion()}` },
-  });
+  // Your own policy asks no one. Otherwise the demo asks the demo authority
+  // whatever key or login this machine holds, and a key asks Decionis.
+  let decider: DecisionAuthority;
+  let grants: AuthorizationVerifier;
+  let gate: DecionisGate | null = null;
+  let tenantId: string;
+  let authorityName: string;
+  if (own !== null) {
+    decider = own.authority;
+    grants = own.verifier;
+    tenantId = ownTenant;
+    authorityName = "local/policy";
+  } else {
+    const authority = keyed ?? (await localAuthority(dependencies));
+    demo = authority.demo;
+    const egress = new GuardedFetch({
+      policy: new EgressPolicy([
+        { origin: new URL(authority.baseUrl).origin, pathPrefixes: ["/"], ca: null, pins: [] },
+      ]),
+      events: security,
+      maxResponseBytes: 1024 * 1024,
+      ...(dependencies.authorityFetch === undefined
+        ? {}
+        : { transport: dependencies.authorityFetch }),
+    });
+    const connection = {
+      baseUrl: authority.baseUrl,
+      apiKey: authority.apiKey,
+      allowInsecureLoopback: authority.allowInsecureLoopback,
+      fetch: egress.fetch,
+    };
+    gate = new DecionisGate({
+      ...connection,
+      mode,
+      source: { example: `agentsafe-mcp@${packageVersion()}` },
+    });
+    decider = gate;
+    grants = new DecionisGrantVerifier(connection);
+    tenantId = authority.tenantId;
+    authorityName = authority.demo === null ? "decionis" : "local/demo";
+  }
   // Every step of every governed call is a chained evidence line, on stderr.
   const audit = new AuditRecorder({
     sink: new HashChainedAuditSink(log, new HashChain(EVIDENCE_STREAM)),
@@ -833,24 +919,23 @@ export async function runMcp(
     optionValue(parsed, "actor") ?? io.env["AGENTSAFE_MCP_ACTOR"] ?? DEFAULT_MCP_ACTOR;
   const subject = optionValue(parsed, "subject");
   const governedProfile = profile as McpToolProfile;
-  // What the audit contract has no event for (a hold, a refused resume), on
-  // the chain a gateway keeps for the same lines.
-  const events = new HashChain(GATEWAY_STREAM);
   const guard = new McpGuard({
     tools: governedProfile.tools().map((tool) => ({
       tool,
       invoke: upstreamInvoke(upstream, tool) as (args: JsonObject) => Promise<unknown>,
     })),
     profile: governedProfile,
-    authority: gate,
-    verifier: new DecionisGrantVerifier(connection),
-    tenantId: authority.tenantId,
+    authority: decider,
+    verifier: grants,
+    tenantId,
     actor: { id: actorId, type: "AI_AGENT", runtime: "mcp" },
     audit,
     // With managed escalation, a held call is resumed when the agent makes it again.
-    ...(presenceManaged
+    ...(presenceManaged && gate !== null
       ? { escalation: new EscalationResolver(MANAGED_ESCALATION, gate, audit, {}, null, gate) }
       : {}),
+    // Your own policy: nobody can approve an ESCALATE here, and the model is told so.
+    ...(own === null ? {} : { approver: "none" as const }),
     link: (fields) => events.link({ at: new Date().toISOString(), ...fields }, log),
   });
   const proxy = new McpProxy({
@@ -858,7 +943,7 @@ export async function runMcp(
     upstream,
     guard,
     reads,
-    ...(mode === "SHADOW" ? { shadow: new ShadowPipeline(gate, { audit }) } : {}),
+    ...(mode === "SHADOW" ? { shadow: new ShadowPipeline(decider, { audit }) } : {}),
     ...(subject === undefined ? {} : { session: { subject } }),
     serverInfo: { name: "agentsafe", version: packageVersion() },
     onCall: (event) => log(JSON.stringify(event)),
@@ -882,7 +967,7 @@ export async function runMcp(
     JSON.stringify({
       event: "MCP_STARTED",
       mode,
-      authority: authority.demo === null ? "decionis" : "local/demo",
+      authority: authorityName,
       upstream: serverName,
       upstreamTransport: demoRun
         ? "in-process"

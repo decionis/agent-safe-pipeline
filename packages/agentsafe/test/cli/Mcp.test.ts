@@ -1,4 +1,7 @@
 import { EventEmitter } from "node:events";
+import { mkdtempSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { PassThrough, Writable } from "node:stream";
 import type { ChildProcess } from "node:child_process";
 import { afterAll, describe, expect, it, onTestFinished, vi } from "vitest";
@@ -18,6 +21,14 @@ import {
 } from "../../src/cli/Mcp.js";
 import { writeCredentials } from "../../src/cli/Credentials.js";
 import type { CliFiles } from "../../src/cli/CliProcess.js";
+import {
+  newPolicyKeyPem,
+  policyJwks,
+  policySigningKey,
+  readPolicyFile,
+  signPolicy,
+  starterPolicy,
+} from "../../src/edge/PolicyBundle.js";
 import { demoPolicy, startDemoAuthority } from "../../src/gateway/DemoAuthority.js";
 import { LOCAL_TENANT_ID } from "../../src/gateway/GatewayConfig.js";
 import { verifyAuditChain } from "../../src/verify/VerifyAuditChain.js";
@@ -1317,5 +1328,187 @@ describe("agentsafe mcp: refusals in full", () => {
     await run;
     expect(io.exits).toEqual([2]);
     expect(JSON.parse(io.err.join(""))).toEqual(line);
+  });
+});
+
+describe("agentsafe mcp --policy-bundle: your own signed policy, with no key", () => {
+  const operator = policySigningKey(newPolicyKeyPem());
+  const directory = mkdtempSync(join(tmpdir(), "mcp-own-policy-"));
+  const jwksFile = join(directory, "policy.jwks.json");
+  writeFileSync(jwksFile, JSON.stringify(policyJwks(operator)));
+
+  function bundle(key = operator, orgId = LOCAL_TENANT_ID): string {
+    const file = join(mkdtempSync(join(directory, "bundle-")), "policy.jws");
+    const signed = signPolicy({
+      policy: readPolicyFile(starterPolicy()),
+      key,
+      orgId,
+      issuedAt: Date.now() / 1_000 - 60,
+      days: 1,
+    });
+    writeFileSync(file, signed.token);
+    return file;
+  }
+
+  async function run(argv: readonly string[], env: Record<string, string> = {}) {
+    const server = fakeServer();
+    const client = agent();
+    const io = fakeProcess({ files: { "/work/p.json": PROFILE }, env });
+    await runMcp(io, ["--profile", "p.json", ...argv, "--", "node", "billing.js"], {
+      spawn: server.spawn,
+      agent: client.streams,
+    });
+    return { io, server, client };
+  }
+
+  const events = (io: { err: string[] }): Record<string, unknown>[] =>
+    io.err.flatMap((line) =>
+      line
+        .split("\n")
+        .filter((part) => part.trim() !== "")
+        .map((part) => JSON.parse(part) as Record<string, unknown>),
+    );
+
+  it("decides each verdict here: ALLOW runs once, BLOCK and ESCALATE run nothing", async () => {
+    const { io, server, client } = await run([
+      "--mode",
+      "enforcement",
+      "--policy-bundle",
+      bundle(),
+      "--trust-jwks",
+      jwksFile,
+    ]);
+    expect(events(io).find((line) => line["event"] === "MCP_STARTED")).toMatchObject({
+      mode: "ENFORCEMENT",
+      authority: "local/policy",
+      escalation: "NONE",
+    });
+    client.send({ id: 1, method: "initialize", params: { protocolVersion: "2024-11-05" } });
+    for (const [id, amountMinor] of [
+      [2, 500],
+      [3, 500_000],
+      [4, 50_000],
+    ] as const) {
+      client.send({
+        id,
+        method: "tools/call",
+        params: {
+          name: "refund_payment",
+          arguments: { paymentId: `p-${String(id)}`, amountMinor },
+        },
+      });
+    }
+    await until(() => client.lines.length === 4);
+    const answers = new Map(
+      client.lines.map((line) => {
+        const parsed = JSON.parse(line) as { id: number; result: Record<string, unknown> };
+        return [parsed.id, parsed.result] as const;
+      }),
+    );
+    expect(answers.get(2)).toEqual({ content: [{ type: "text", text: "done" }] });
+    expect(answers.get(3)).toMatchObject({
+      isError: true,
+      structuredContent: { verdict: "BLOCK", executed: false },
+    });
+    expect(answers.get(4)).toMatchObject({
+      isError: true,
+      structuredContent: {
+        verdict: "ESCALATE",
+        executed: false,
+        retry: "never",
+        approver: "none",
+        hold: { resumable: false, approvalUrl: null, expiresAt: null },
+      },
+    });
+    const held = JSON.stringify(answers.get(4));
+    expect(held).toContain("nobody can approve it in this mode yet");
+    expect(held).not.toMatch(/Decionis|PRESENCE|same call again|resume it/i);
+    expect(server.calls).toEqual([
+      { name: "refund_payment", arguments: { paymentId: "p-2", amountMinor: 500 } },
+    ]);
+    const decisions = events(io).filter((line) => line["event"] === "EDGE_DECISION");
+    expect(decisions.map((line) => line["verdict"])).toEqual(["ALLOW", "BLOCK", "ESCALATE"]);
+    for (const decision of decisions) {
+      expect(decision).toMatchObject({ kid: operator.kid, delegated: false });
+    }
+    expect(io.err.join("")).not.toMatch(/EDGE_USAGE_|AUTHORITY_UNAVAILABLE/);
+    client.streams.input.end();
+    await until(() => io.exits.length > 0);
+    expect(io.exits).toEqual([0]);
+  });
+
+  it("observes in shadow: a call the policy would block still runs", async () => {
+    const { io, server, client } = await run([
+      "--mode",
+      "shadow",
+      "--policy-bundle",
+      bundle(),
+      "--trust-jwks",
+      jwksFile,
+    ]);
+    client.send({ id: 1, method: "initialize", params: { protocolVersion: "2024-11-05" } });
+    client.send({
+      id: 2,
+      method: "tools/call",
+      params: { name: "refund_payment", arguments: { paymentId: "p-9", amountMinor: 500_000 } },
+    });
+    await until(() => client.lines.length === 2);
+    expect(server.calls).toHaveLength(1);
+    await until(() =>
+      events(io).some((line) => line["event"] === "EDGE_DECISION" && line["verdict"] === "BLOCK"),
+    );
+    client.streams.input.end();
+    await until(() => io.exits.length > 0);
+  });
+
+  it("names the organisation the policy was signed for", async () => {
+    const tenant = "00000000-0000-4000-8000-000000000010";
+    const signed = bundle(operator, tenant);
+    const { io, client } = await run(
+      ["--mode", "enforcement", "--policy-bundle", signed, "--trust-jwks", jwksFile],
+      { DECIONIS_TENANT_ID: tenant },
+    );
+    expect(events(io).find((line) => line["event"] === "MCP_STARTED")).toMatchObject({
+      authority: "local/policy",
+    });
+    client.streams.input.end();
+    await until(() => io.exits.length > 0);
+    const refused = await run([
+      "--mode",
+      "enforcement",
+      "--policy-bundle",
+      signed,
+      "--trust-jwks",
+      jwksFile,
+      "--tenant",
+      "not-a-uuid",
+    ]);
+    expect(events(refused.io)[0]).toMatchObject({ event: "MCP_TENANT_REQUIRED" });
+  });
+
+  it("refuses to start on a bundle it cannot use, or half a pair, before any server starts", async () => {
+    const other = policySigningKey(newPolicyKeyPem());
+    const cases: [readonly string[], Record<string, unknown>][] = [
+      [
+        ["--policy-bundle", bundle(other), "--trust-jwks", jwksFile],
+        { event: "MCP_POLICY_INVALID", setting: "--policy-bundle", reason: "BUNDLE_KEY_UNKNOWN" },
+      ],
+      [
+        ["--policy-bundle", bundle(), "--trust-jwks", join(directory, "absent.json")],
+        { event: "MCP_POLICY_INVALID", setting: "--trust-jwks" },
+      ],
+      [["--policy-bundle", bundle()], { event: "MCP_POLICY_INVALID", setting: "--trust-jwks" }],
+      [["--trust-jwks", jwksFile], { event: "MCP_POLICY_INVALID", setting: "--policy-bundle" }],
+      [
+        ["--policy-bundle", bundle(), "--trust-jwks", jwksFile, "--presence-managed"],
+        { event: "MCP_PRESENCE_INVALID", setting: "--presence-managed" },
+      ],
+    ];
+    for (const [argv, expected] of cases) {
+      const { io, server } = await run(["--mode", "enforcement", ...argv]);
+      expect(io.exits).toEqual([2]);
+      expect(events(io)[0]).toMatchObject(expected);
+      expect(server.spawn).not.toHaveBeenCalled();
+    }
   });
 });

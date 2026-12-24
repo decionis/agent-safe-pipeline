@@ -376,6 +376,18 @@ export interface GatewayConfig {
     readonly provisional: boolean;
     /** The edge module's settings (`AGENTSAFE_EDGE_*`); present exactly when the kind is `EDGE`. */
     readonly edge: EdgeConfig | null;
+    /**
+     * Your own policy, with no Decionis key: the policy kernel decides on a
+     * bundle you signed and trust through your own JWKS, and nothing is sent to
+     * Decionis. An `ESCALATE` has no one to resolve it and is refused.
+     */
+    readonly ownPolicy: boolean;
+    /**
+     * With your own policy, the settings that named its bundle and its JWKS as
+     * you gave them (`--policy-bundle`, `authority.policyBundle` or the
+     * variable), so a refusal names what you set; null otherwise.
+     */
+    readonly ownPolicySettings: OwnPolicySettings | null;
   };
   readonly interception: {
     readonly http: boolean;
@@ -548,6 +560,9 @@ const AuthoritySchema = z.strictObject({
   tenantId: z.string().uuid().optional(),
   timeoutMs: positiveInt.max(15_000).optional(),
   allowInsecureLoopback: z.boolean().optional(),
+  /** Your own signed policy and the JWKS that trusts its key: absolute paths. */
+  policyBundle: z.string().trim().regex(/^\//, "an absolute path").optional(),
+  trustJwks: z.string().trim().regex(/^\//, "an absolute path").optional(),
 });
 
 const PresenceSchema = z.strictObject({
@@ -744,6 +759,12 @@ export const GatewayFileSchema = z.strictObject({
 export type GatewayFile = z.infer<typeof GatewayFileSchema>;
 
 /** What the command line may override; every field is optional and wins over everything else. */
+/** The settings your own policy's bundle and JWKS were named by, for a refusal to name. */
+export interface OwnPolicySettings {
+  readonly bundle: string;
+  readonly jwks: string;
+}
+
 export interface GatewayFlags {
   readonly upstream?: string;
   readonly port?: number;
@@ -751,6 +772,10 @@ export interface GatewayFlags {
   readonly mode?: string;
   readonly failurePolicy?: string;
   readonly authority?: string;
+  /** `--policy-bundle`: your own signed policy, an absolute path (the CLI resolves it). */
+  readonly policyBundle?: string;
+  /** `--trust-jwks`: the JWKS your policy's key is trusted through, an absolute path. */
+  readonly trustJwks?: string;
   readonly verbose?: boolean;
   readonly json?: boolean;
 }
@@ -1106,20 +1131,67 @@ export class GatewayConfigLoader {
       }
     }
 
-    const keyFromCredentials =
-      credentials !== null &&
-      env[ENVIRONMENT.apiKey] === undefined &&
-      env[`${ENVIRONMENT.apiKey}_FILE`] === undefined;
-    const apiKeyPresent =
-      env[ENVIRONMENT.apiKey] !== undefined ||
-      env[`${ENVIRONMENT.apiKey}_FILE`] !== undefined ||
-      credentials !== null;
+    // Your own policy (`--policy-bundle` and `--trust-jwks`, or the file's
+    // `authority.policyBundle` and `authority.trustJwks`) is the edge
+    // authority on the kernel with a file bundle and your keys as its trust
+    // anchors. A flag outranks the environment; the file fills what the
+    // environment leaves unset.
+    const policyFromFlags = flags.policyBundle !== undefined || flags.trustJwks !== undefined;
+    const policyFromFile =
+      authoritySection?.policyBundle !== undefined || authoritySection?.trustJwks !== undefined;
+    const policyLayer = policyFromFlags
+      ? { bundle: flags.policyBundle, jwks: flags.trustJwks, flag: true }
+      : policyFromFile
+        ? { bundle: authoritySection?.policyBundle, jwks: authoritySection?.trustJwks, flag: false }
+        : null;
+    if (
+      policyLayer !== null &&
+      (policyLayer.bundle === undefined || policyLayer.jwks === undefined)
+    ) {
+      throw new GatewayConfigError(
+        "CONFIG_MISSING",
+        policyLayer.bundle === undefined
+          ? policyLayer.flag
+            ? "--policy-bundle"
+            : "authority.policyBundle"
+          : policyLayer.flag
+            ? "--trust-jwks"
+            : "authority.trustJwks",
+        "your own policy needs its signed bundle and the JWKS that trusts its key",
+      );
+    }
+    const edgeEnv: Record<string, string | undefined> = { ...env };
+    if (policyLayer !== null) {
+      const set = (name: string, value: string): void => {
+        if (policyLayer.flag || edgeEnv[name] === undefined) edgeEnv[name] = value;
+      };
+      set("AGENTSAFE_EDGE_BUNDLE_SOURCE", "file");
+      set("AGENTSAFE_EDGE_BUNDLE_FILE", policyLayer.bundle as string);
+      set("AGENTSAFE_EDGE_BUNDLE_JWKS_PATH", policyLayer.jwks as string);
+      if (edgeEnv["AGENTSAFE_EDGE_ENGINE"] === undefined)
+        edgeEnv["AGENTSAFE_EDGE_ENGINE"] = "kernel";
+      if (
+        (edgeEnv["AGENTSAFE_EDGE_REPLAY_STORE"] ?? "memory") === "memory" &&
+        edgeEnv["AGENTSAFE_EDGE_SINGLE_REPLICA"] === undefined
+      ) {
+        edgeEnv["AGENTSAFE_EDGE_SINGLE_REPLICA"] = "true";
+      }
+    }
+    const keyInEnvironment =
+      env[ENVIRONMENT.apiKey] !== undefined || env[`${ENVIRONMENT.apiKey}_FILE`] !== undefined;
+    const keyFromCredentials = credentials !== null && !keyInEnvironment;
+    const apiKeyPresent = keyInEnvironment || credentials !== null;
     const endpointGiven =
       authoritySection?.endpoint !== undefined && authoritySection.endpoint !== "local";
     const kind = resolve<AuthorityKind>(
       "authority.kind",
       [
-        { source: "flag", raw: parseAuthority(flags.authority, "--authority") },
+        {
+          source: "flag",
+          raw:
+            parseAuthority(flags.authority, "--authority") ??
+            (policyFromFlags ? "EDGE" : undefined),
+        },
         {
           source: "environment",
           raw: parseAuthority(env[ENVIRONMENT.authority], ENVIRONMENT.authority),
@@ -1128,6 +1200,7 @@ export class GatewayConfigLoader {
           source: "file",
           raw:
             parseAuthority(authoritySection?.kind, "authority.kind") ??
+            (policyFromFile ? "EDGE" : undefined) ??
             (authoritySection?.endpoint === "local" ? "LOCAL" : undefined),
         },
         {
@@ -1137,6 +1210,35 @@ export class GatewayConfigLoader {
       ],
       "LOCAL",
     );
+    if (policyLayer !== null && kind !== "EDGE") {
+      throw new GatewayConfigError(
+        "CONFIG_INVALID",
+        policyLayer.flag ? "--policy-bundle" : "authority.policyBundle",
+        "your own policy is decided by the edge authority: authority.kind edge, or no kind",
+      );
+    }
+    // Your own policy with no key of the environment's: a stored login does
+    // not turn it into a Decionis deployment, and nothing goes to Decionis.
+    const ownPolicy =
+      kind === "EDGE" &&
+      !keyInEnvironment &&
+      edgeEnv["AGENTSAFE_EDGE_BUNDLE_SOURCE"] === "file" &&
+      edgeEnv["AGENTSAFE_EDGE_BUNDLE_JWKS_PATH"] !== undefined;
+    const login = ownPolicy ? null : credentials;
+    // What named each file: a flag, the file's key when the environment left
+    // the variable unset, or the variable itself.
+    const named = (flag: string, key: string, variable: string): string =>
+      policyLayer?.flag === true
+        ? flag
+        : policyLayer !== null && env[variable] === undefined
+          ? key
+          : variable;
+    const ownPolicySettings: OwnPolicySettings | null = ownPolicy
+      ? {
+          bundle: named("--policy-bundle", "authority.policyBundle", "AGENTSAFE_EDGE_BUNDLE_FILE"),
+          jwks: named("--trust-jwks", "authority.trustJwks", "AGENTSAFE_EDGE_BUNDLE_JWKS_PATH"),
+        }
+      : null;
     if (kind === "LOCAL" && production) {
       throw new GatewayConfigError(
         "CONFIG_INVALID",
@@ -1163,7 +1265,8 @@ export class GatewayConfigLoader {
     // A workspace an example provisioned without an account holds a key the
     // authority accepts in shadow only; starting it in enforcement would fail
     // every action closed, so the refusal is at start, by name.
-    const provisional = kind !== "LOCAL" && keyFromCredentials && credentials.provisional === true;
+    const provisional =
+      kind !== "LOCAL" && keyFromCredentials && login !== null && login.provisional === true;
     if (provisional && mode === "ENFORCEMENT") {
       throw new GatewayConfigError(
         "CONFIG_INVALID",
@@ -1191,7 +1294,7 @@ export class GatewayConfigLoader {
       [
         { source: "environment", raw: env[ENVIRONMENT.endpoint] },
         { source: "file", raw: endpointGiven ? authoritySection?.endpoint : undefined },
-        { source: "credentials", raw: credentials?.endpoint ?? undefined },
+        { source: "credentials", raw: login?.endpoint ?? undefined },
       ],
       DEFAULT_AUTHORITY_ENDPOINT,
     );
@@ -1217,7 +1320,7 @@ export class GatewayConfigLoader {
       );
     }
     const endpoint =
-      kind === "LOCAL"
+      kind === "LOCAL" || ownPolicy
         ? "local"
         : GatewayConfigLoader.authorityUrl(
             endpointRaw,
@@ -1229,33 +1332,33 @@ export class GatewayConfigLoader {
       [
         { source: "environment", raw: env[ENVIRONMENT.tenantId]?.trim() },
         { source: "file", raw: authoritySection?.tenantId },
-        { source: "credentials", raw: credentials?.tenantId ?? undefined },
+        { source: "credentials", raw: login?.tenantId ?? undefined },
       ],
       null,
     );
     // The edge authority hands escalations, and what it cannot decide, to
     // Decionis, and fetches its bundles there: it needs the same key and organization.
-    if (kind !== "LOCAL" && !apiKeyPresent) {
+    if (kind !== "LOCAL" && !ownPolicy && !apiKeyPresent) {
       throw new GatewayConfigError(
         "CONFIG_MISSING",
         ENVIRONMENT.apiKey,
         "a Decionis key, or run agentsafe login",
       );
     }
-    if (kind !== "LOCAL" && tenantRaw === null) {
+    if (kind !== "LOCAL" && !ownPolicy && tenantRaw === null) {
       throw new GatewayConfigError(
         "CONFIG_MISSING",
         ENVIRONMENT.tenantId,
         "the key's organization id",
       );
     }
-    if (kind !== "LOCAL" && !z.string().uuid().safeParse(tenantRaw).success) {
+    if (kind !== "LOCAL" && tenantRaw !== null && !z.string().uuid().safeParse(tenantRaw).success) {
       throw new GatewayConfigError("CONFIG_INVALID", ENVIRONMENT.tenantId, "a UUID");
     }
     const tenantId = kind === "LOCAL" ? LOCAL_TENANT_ID : (tenantRaw ?? LOCAL_TENANT_ID);
-    const edge = EdgeConfigLoader.load({
+    const loadedEdge = EdgeConfigLoader.load({
       prefix: "AGENTSAFE_EDGE",
-      env,
+      env: edgeEnv,
       enabled: kind === "EDGE",
       selector: "authority.kind",
       selected: kind.toLowerCase(),
@@ -1272,6 +1375,7 @@ export class GatewayConfigLoader {
         throw new GatewayConfigError("CONFIG_INVALID", setting, detail);
       },
     });
+    const edge = ownPolicy ? GatewayConfigLoader.ownPolicyEdge(loadedEdge, edgeEnv) : loadedEdge;
     // Every intent this gateway captures names the key's organization, and the
     // module refuses a decision about another organization's intent: a bundle
     // issued to anyone else would hand every decision to Decionis, or block it.
@@ -1622,9 +1726,18 @@ export class GatewayConfigLoader {
       ) ?? (hosted ? HOSTED_DEFAULT_RATE_LIMIT : null);
 
     const escalation = GatewayConfigLoader.escalation(file, env, mode, kind, resolve);
+    if (ownPolicy) {
+      GatewayConfigLoader.refuseOwnPolicyNeeds({
+        exposureRoutes: routes.flatMap((route, index) =>
+          route.exposure === undefined ? [] : [index],
+        ),
+        acceptance: acceptance !== null,
+        escalation,
+      });
+    }
     const holds = GatewayConfigLoader.holds(file, mode, escalation);
     const required: SecretName[] = [];
-    if (kind !== "LOCAL") required.push("DECIONIS_API_KEY");
+    if (kind !== "LOCAL" && !ownPolicy) required.push("DECIONIS_API_KEY");
     if (edge?.replay.store === "postgres") required.push("AGENTSAFE_EDGE_REPLAY_DATABASE_URL");
     if (edge?.usage.signing === true) required.push("AGENTSAFE_EDGE_USAGE_SIGNING_KEY");
     if (edge?.records.mode === "federate") required.push("AGENTSAFE_EDGE_RECORDS_SIGNING_KEY");
@@ -1733,6 +1846,8 @@ export class GatewayConfigLoader {
         allowInsecureLoopback,
         provisional,
         edge,
+        ownPolicy,
+        ownPolicySettings,
       },
       boundary: {
         id: resolve<string | null>(
@@ -2535,6 +2650,73 @@ export class GatewayConfigLoader {
       );
     }
     return { dir: section.dir, keyFile: section.keyFile };
+  }
+
+  /**
+   * The edge settings of your own policy: nothing in them may reach for
+   * Decionis. With no key there is no hosted authority to fall back to, so a
+   * bundle that cannot be used refuses (`block`); usage reports and the
+   * entitlement belong to a Decionis licence, which a policy you signed
+   * yourself does not involve, so naming them is refused rather than ignored.
+   */
+  private static ownPolicyEdge(
+    edge: EdgeConfig | null,
+    env: Readonly<Record<string, string | undefined>>,
+  ): EdgeConfig | null {
+    if (edge === null) return null;
+    const refuse = (setting: string, detail: string): never => {
+      throw new GatewayConfigError("CONFIG_INVALID", setting, detail);
+    };
+    if (env["AGENTSAFE_EDGE_ON_UNAVAILABLE"] === "hosted") {
+      refuse("AGENTSAFE_EDGE_ON_UNAVAILABLE", "your own policy has no hosted authority: block");
+    }
+    if (edge.usage.signing || edge.usage.reportDir !== null) {
+      refuse(
+        edge.usage.signing ? "AGENTSAFE_EDGE_USAGE_SIGNING_KEY" : "AGENTSAFE_EDGE_USAGE_REPORT_DIR",
+        "usage reports are for a Decionis licence; your own policy reports nothing",
+      );
+    }
+    if (edge.entitlement.file !== null) {
+      refuse(
+        "AGENTSAFE_EDGE_ENTITLEMENT_FILE",
+        "an entitlement is for a Decionis licence; your own policy reads none",
+      );
+    }
+    return { ...edge, onUnavailable: "block" };
+  }
+
+  /**
+   * What a deployment of your own policy cannot do, because each asks
+   * Decionis: a route that releases money (the exposure ledger), an
+   * acceptance run (the shadow observer) and Presence escalation.
+   */
+  private static refuseOwnPolicyNeeds(parts: {
+    readonly exposureRoutes: readonly number[];
+    readonly acceptance: boolean;
+    readonly escalation: EscalationConfig;
+  }): void {
+    const first = parts.exposureRoutes[0];
+    if (first !== undefined) {
+      throw new GatewayConfigError(
+        "CONFIG_INVALID",
+        `interception.routes[${String(first)}].exposure`,
+        "a route that releases money asks the Decionis ledger; your own policy has no key",
+      );
+    }
+    if (parts.acceptance) {
+      throw new GatewayConfigError(
+        "CONFIG_INVALID",
+        "acceptance",
+        "an acceptance run is observed by Decionis; your own policy has no key",
+      );
+    }
+    if (parts.escalation.mode !== "NONE") {
+      throw new GatewayConfigError(
+        "CONFIG_INVALID",
+        "presence",
+        "Presence escalation is resolved by Decionis; your own policy has no key",
+      );
+    }
   }
 
   /**

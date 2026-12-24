@@ -88,6 +88,12 @@ export interface McpGuardOptions {
    * escalated call cannot be resumed here, and the model is told so.
    */
   readonly escalation?: Pick<EscalationResolver, "evaluate" | "handoff" | "resume">;
+  /**
+   * `none`: nobody can approve an `ESCALATE` in this deployment (your own
+   * policy, with no Decionis key), and the model is told exactly that, with
+   * no approval or resume to wait for. Not with `escalation`.
+   */
+  readonly approver?: "none";
   /** Links a hold's steps (`ESCALATION_HELD`, `ESCALATION_REFUSED`) to the operator's chain. */
   readonly link?: (fields: Readonly<Record<string, JsonValue>>) => void;
   /** When holds lapse against; `Date.now` when absent. */
@@ -144,6 +150,8 @@ export interface McpRefusalOutcome {
   readonly hold?: McpHoldState;
   /** The call resumed a held one rather than being decided afresh. */
   readonly resumed?: true;
+  /** `none`: nobody can approve this `ESCALATE` in this deployment. */
+  readonly approver?: "none";
 }
 
 /**
@@ -441,6 +449,23 @@ export class McpGuard {
     reason: string,
   ): Promise<McpRefusalOutcome> {
     const { captured } = prepared;
+    if (this.options.approver === "none") {
+      return {
+        verdict: "ESCALATE",
+        executed: false,
+        intentHash: captured.intentHash,
+        dossierId: decision.dossierId,
+        reason: "ESCALATION_NOT_RESUMABLE",
+        retry: "never",
+        approver: "none",
+        hold: {
+          resumable: false,
+          reasonCodes: [...decision.reasonCodes],
+          expiresAt: null,
+          approvalUrl: null,
+        },
+      };
+    }
     const escalation = this.options.escalation;
     const handoff = escalation === undefined ? null : await escalation.handoff(captured, decision);
     const entry: McpHold | null =

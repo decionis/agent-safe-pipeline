@@ -87,6 +87,7 @@ async function setup(
   options: {
     behaviour?: DoubleBehaviour;
     onUnavailable?: "hosted" | "block";
+    escalation?: "hosted" | "local";
     mode?: "ENFORCEMENT" | "SHADOW";
     hosted?: DecisionAuthority;
     read?: BundleRead;
@@ -114,6 +115,7 @@ async function setup(
     ...(options.shareReplay === true || options.replay !== undefined ? { replay } : {}),
     ...(options.mode === undefined ? {} : { mode: options.mode }),
     ...(options.onUnavailable === undefined ? {} : { onUnavailable: options.onUnavailable }),
+    ...(options.escalation === undefined ? {} : { escalation: options.escalation }),
     record: options.record ?? ((record) => records.push(record)),
   });
   const execute = vi.fn(async () => ({ posted: true }));
@@ -251,6 +253,28 @@ describe("EdgeDecisionAuthority", () => {
       verdict: "ESCALATE",
       delegated: true,
     });
+  });
+
+  it("answers an ESCALATE here, with no authorization, when escalation is local", async () => {
+    const { authority, hosted, records, executor, execute } = await setup({ escalation: "local" });
+    const captured = intent("payment.escalate");
+    const decision = await authority.evaluate(captured, undefined, {
+      escalation: { mode: "MANAGED" as const },
+    });
+    expect(hosted.evaluate).not.toHaveBeenCalled();
+    expect(decision).toMatchObject({ verdict: "ESCALATE", authorization: null, failClosed: false });
+    expect(records[0]).toMatchObject({ verdict: "ESCALATE", delegated: false });
+    expect((await executor.run(captured, decision)).outcome).not.toBe("EXECUTED");
+    expect(execute).not.toHaveBeenCalled();
+    // ALLOW and BLOCK are decided as before.
+    expect((await authority.evaluate(intent("payment.allow"))).authorization).not.toBeNull();
+    expect((await authority.evaluate(intent("payment.block"))).verdict).toBe("BLOCK");
+  });
+
+  it("hands an ESCALATE to the hosted authority when escalation is hosted, as by default", async () => {
+    const { authority, hosted } = await setup({ escalation: "hosted" });
+    await authority.evaluate(intent("payment.escalate"));
+    expect(hosted.evaluate).toHaveBeenCalledTimes(1);
   });
 
   it("evaluates approval evidence only hosted", async () => {
@@ -607,6 +631,9 @@ describe("EdgeDecisionAuthority", () => {
     expect(
       () => new EdgeDecisionAuthority({ ...base, onUnavailable: "allow" as unknown as "block" }),
     ).toThrow("EDGE_ON_UNAVAILABLE_INVALID");
+    expect(
+      () => new EdgeDecisionAuthority({ ...base, escalation: "presence" as unknown as "local" }),
+    ).toThrow("EDGE_ESCALATION_INVALID");
     const modeless: DecisionAuthority = { evaluate: vi.fn() };
     expect(new EdgeDecisionAuthority({ ...base, hosted: modeless }).evaluationMode).toBe(
       "ENFORCEMENT",

@@ -35,6 +35,8 @@ authority: # or `decionis:`; not both
   tenantId: "00000000-0000-4000-8000-000000000009" # the key's organization; a UUID
   timeoutMs: 4000 # at most 15000
   allowInsecureLoopback: false # a plain-http authority on loopback, for a local double; never in production
+  policyBundle: "/etc/agentsafe/policy.jws" # your own signed policy (agentsafe policy sign); with trustJwks, kind edge and no key
+  trustJwks: "/etc/agentsafe/policy.jwks.json" # the JWKS its key is trusted through; absolute paths
 
 interception:
   http: true # false passes everything through
@@ -166,6 +168,9 @@ gateway.upstream)`, `CONFIG_INVALID: authority.mode (shadow or enforcement)`,
   production;
 - `presence.managed` needs the Decionis authority and enforcement mode; `approverId` needs
   `managed: true`;
+- `policyBundle` and `trustJwks` come together, as absolute paths, under `kind: edge` or no kind,
+  and refuse a route's `exposure`, `acceptance` and `presence.managed`
+  ([your own policy](../quickstart/localpolicy.md));
 - `maxEmbeddedBodyBytes` is 0 or more and cannot exceed `maxBodyBytes`;
 - `principalHeader` cannot be one of the gateway's own credentials: `AgentSafe-Tenant-Key`,
   `AgentSafe-Session`, `AgentSafe-Subject-Token` or `AgentSafe-Gateway-Token`;

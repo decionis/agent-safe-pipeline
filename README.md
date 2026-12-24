@@ -179,8 +179,9 @@ refund waits for a person, a USD 5,000 refund is refused, and a tool nobody sort
 
 - **Free, in this repository (Apache-2.0):** the runtime, the library, the MCP proxy, shadow mode,
   the offline verifiers and the [policy kernel](./docs/edge-evaluator.md), the Decionis policy core
-  as WebAssembly, which decides in your own process on a signed policy bundle. No account, and no
-  count of your actions.
+  as WebAssembly, which decides in your own process on a signed policy bundle. Write and sign your
+  own with `agentsafe policy init` and `policy sign` ([your own policy](./docs/quickstart/localpolicy.md)).
+  No account, and no count of your actions.
 - **Decionis:** what an organisation needs to govern many agents and the people who approve them:
   policy written and reviewed in one place, approvals by passkey or in Slack, Microsoft Teams
   (beta) and Webex, signed Decision Dossiers, single sign-on, roles and compliance evidence packs.

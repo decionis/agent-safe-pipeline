@@ -13,6 +13,9 @@ The path has three steps, and this page walks them in order:
 3. [Connect Decionis](#connect-decionis) and
    [see your first own action recorded](#see-your-first-own-action-recorded).
 
+To enforce rules you write yourself, still with no account, sign them and give the gateway the
+bundle: [Enforce your own policy](./localpolicy.md).
+
 ## Get the command
 
 Requirements: Node.js 22.14 or later. Nothing is installed:
