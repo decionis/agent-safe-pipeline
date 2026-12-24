@@ -244,7 +244,16 @@ func (d *Double) bindingError(body map[string]any) string {
 	return ""
 }
 
-func (d *Double) policy(body map[string]any) (string, string) {
+// ruleReasons are the reason codes Decionis gives a decision a policy rule
+// made, in the order its execution route derives them: the outcome,
+// POLICY_MATCHED for the matched rule, then that rule's action.
+var ruleReasons = map[string][]string{
+	"ALLOW":    {"PROTOCOL_OUTCOME_APPROVE", "POLICY_MATCHED", "POLICY_ACTION_AUTO_APPROVE"},
+	"ESCALATE": {"PROTOCOL_OUTCOME_ESCALATE", "POLICY_MATCHED", "POLICY_ACTION_ESCALATE"},
+	"BLOCK":    {"PROTOCOL_OUTCOME_REJECT", "POLICY_MATCHED", "POLICY_ACTION_AUTO_REJECT"},
+}
+
+func (d *Double) policy(body map[string]any) string {
 	action, _ := body["action"].(map[string]any)
 	parameters, _ := action["parameters"].(map[string]any)
 	amount := 0.0
@@ -254,11 +263,11 @@ func (d *Double) policy(body map[string]any) (string, string) {
 	}
 	switch {
 	case amount > HumanLimit:
-		return "BLOCK", "POLICY_HARD_LIMIT_EXCEEDED"
+		return "BLOCK"
 	case amount > AutonomousLimit:
-		return "ESCALATE", "HUMAN_APPROVAL_REQUIRED"
+		return "ESCALATE"
 	}
-	return "ALLOW", "POLICY_AUTONOMOUS_LIMIT"
+	return "ALLOW"
 }
 
 func (d *Double) enforceAndBind(r *http.Request, body map[string]any) (int, any) {
@@ -273,9 +282,9 @@ func (d *Double) enforceAndBind(r *http.Request, body map[string]any) (int, any)
 	if mode != "SHADOW" && mode != "ENFORCEMENT" {
 		return 400, map[string]any{"error": "REQUEST_INVALID"}
 	}
-	verdict, reason := d.policy(body)
+	verdict := d.policy(body)
 	d.decisions++
-	decision := d.baseDecision(body, verdict, []string{reason})
+	decision := d.baseDecision(body, verdict, append([]string(nil), ruleReasons[verdict]...))
 	escalation, _ := body["escalation"].(map[string]any)
 	if verdict == "ESCALATE" && str(escalation["mode"]) == "MANAGED" {
 		if mode != "ENFORCEMENT" {

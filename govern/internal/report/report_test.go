@@ -13,7 +13,7 @@ func sample() Report {
 	return Report{
 		Version: Version, At: "2026-09-21T00:00:00.000Z", Runtime: "govern/2.0.0", Runner: "github_actions", Mode: "ENFORCEMENT", Action: "production-deploy",
 		Intent:   &Intent{ID: "i", Hash: "sha256:" + strings.Repeat("a", 64), ActionType: "production-deploy", Resource: "./deploy.sh"},
-		Decision: Decision{Verdict: "ALLOW", DecisionID: "d", DossierID: "s", ReasonCodes: []string{"POLICY_AUTONOMOUS_LIMIT"}, PolicyVersion: "p1", DossierURL: "/v1/protocol/dossiers/s", Asked: true},
+		Decision: Decision{Verdict: "ALLOW", DecisionID: "d", DossierID: "s", ReasonCodes: []string{"PROTOCOL_OUTCOME_APPROVE", "POLICY_MATCHED", "POLICY_ACTION_AUTO_APPROVE"}, PolicyVersion: "p1", DossierURL: "/v1/protocol/dossiers/s", Asked: true},
 		Policy:   &Policy{Path: "DECIONIS_POLICY.md", SHA256: strings.Repeat("b", 64), Bytes: 9},
 		Command:  &Command{Line: "./deploy.sh", Executed: true, ExitCode: &exit, Outcome: "COMMITTED", Finalization: "RECORDED", Claimed: true},
 	}

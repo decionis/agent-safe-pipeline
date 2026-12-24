@@ -5,6 +5,16 @@ Each entry names what an adopter can rely on and what they must do, if anything.
 
 ## Unreleased
 
+- Library: the local doubles answer with the reason codes Decionis gives a decision a policy rule
+  made, in its order: `PROTOCOL_OUTCOME_APPROVE`, `POLICY_MATCHED`, `POLICY_ACTION_AUTO_APPROVE` for
+  ALLOW; `PROTOCOL_OUTCOME_ESCALATE`, `POLICY_MATCHED`, `POLICY_ACTION_ESCALATE` for ESCALATE;
+  `PROTOCOL_OUTCOME_REJECT`, `POLICY_MATCHED`, `POLICY_ACTION_AUTO_REJECT` for BLOCK. `LocalAuthority`
+  in `./testing` answered `POLICY_AUTONOMOUS_LIMIT`, `HUMAN_APPROVAL_REQUIRED` and
+  `POLICY_HARD_LIMIT_EXCEEDED`, and `createFixtureAuthorityPair` answered `FIXTURE_ALLOW`,
+  `FIXTURE_ESCALATE` and `FIXTURE_BLOCK`; Decionis returns none of them. A governed tool's
+  `reason`, and a refusal's message, is the first code. Verdicts are unchanged. If a test of yours
+  matched one of the old codes, match the new ones, as you would against Decionis. `govern`'s own
+  test double answers the same.
 - Runtime: the local demo authority's decisions carry the reason codes Decionis returns when a
   policy rule decides, in the order the hosted execution route gives them:
   `PROTOCOL_OUTCOME_APPROVE`, `POLICY_MATCHED`, `POLICY_ACTION_AUTO_APPROVE` for ALLOW;

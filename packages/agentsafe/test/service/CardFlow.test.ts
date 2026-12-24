@@ -1433,7 +1433,7 @@ describe("a standing permission: Tap to Authenticate", () => {
     expect(held).toMatchObject({
       verdict: "ALLOW",
       outcome: "HELD_FOR_AUTHORIZATION",
-      reason_codes: ["POLICY_AUTONOMOUS_LIMIT"],
+      reason_codes: ["PROTOCOL_OUTCOME_APPROVE", "POLICY_MATCHED", "POLICY_ACTION_AUTO_APPROVE"],
     });
     // The authority saw the token as evidence, beside the intent, and the
     // facts it verified: who signed, how, what it covers.

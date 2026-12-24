@@ -175,7 +175,11 @@ test(
 
     const decision = await gate().evaluate(captured);
     assert.equal(decision.verdict, "ALLOW");
-    assert.deepEqual(decision.reasonCodes, ["POLICY_AUTONOMOUS_LIMIT"]);
+    assert.deepEqual(decision.reasonCodes, [
+      "PROTOCOL_OUTCOME_APPROVE",
+      "POLICY_MATCHED",
+      "POLICY_ACTION_AUTO_APPROVE",
+    ]);
     assert.ok(decision.authorization);
     assert.equal(decision.evidence, undefined);
 
@@ -327,7 +331,11 @@ test(
     assert.equal(decision.verdict, "BLOCK");
     assert.equal(decision.failClosed, false);
     assert.equal(decision.authorization, null);
-    assert.deepEqual(decision.reasonCodes, ["POLICY_HARD_LIMIT_EXCEEDED"]);
+    assert.deepEqual(decision.reasonCodes, [
+      "PROTOCOL_OUTCOME_REJECT",
+      "POLICY_MATCHED",
+      "POLICY_ACTION_AUTO_REJECT",
+    ]);
     assert.ok(decision.dossierId);
 
     const result = await new SafeExecutor(sealed, verifier()).run(captured, decision);
@@ -354,7 +362,11 @@ test(
     const first = await authorityGate.evaluate(captured);
     assert.equal(first.verdict, "ESCALATE");
     assert.equal(first.authorization, null);
-    assert.deepEqual(first.reasonCodes, ["HUMAN_APPROVAL_REQUIRED"]);
+    assert.deepEqual(first.reasonCodes, [
+      "PROTOCOL_OUTCOME_ESCALATE",
+      "POLICY_MATCHED",
+      "POLICY_ACTION_ESCALATE",
+    ]);
     assert.equal(
       lastRequest(ENFORCE_PATH).response.body.approval_request_id,
       "synthetic-approval-3",

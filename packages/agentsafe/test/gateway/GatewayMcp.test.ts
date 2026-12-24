@@ -725,13 +725,13 @@ describe("the MCP_CALL report, for a terminal", () => {
     mode: "ENFORCEMENT" as const,
     verdict: "BLOCK" as const,
     executed: false,
-    reason: "POLICY_HARD_LIMIT_EXCEEDED",
+    reason: "PROTOCOL_OUTCOME_REJECT",
     intentHash: null,
     dossierId: null,
   };
 
   it.each([
-    [base, "BLOCK, not run (POLICY_HARD_LIMIT_EXCEEDED)"],
+    [base, "BLOCK, not run (PROTOCOL_OUTCOME_REJECT)"],
     [{ ...base, mode: "SHADOW" as const, executed: true, reason: null }, "would decide BLOCK, ran"],
     [
       { ...base, verdict: "ALLOW" as const, executed: null, reason: null },

@@ -42,6 +42,7 @@ import {
   type SignedSignalKey,
   type SignedSignalRefusalCode,
 } from "./SignedSignals.js";
+import { ruleReasonCodes } from "../decision/RuleReasonCodes.js";
 
 export const LOCAL_AUTHORITY_API_KEY = "test-key";
 export const AUTONOMOUS_LIMIT_MINOR = 10_000;
@@ -369,11 +370,10 @@ export type LocalAuthorityPolicy = (request: LocalAuthorityPolicyInput) => Verdi
 
 /**
  * The reason codes for the policy's own verdict, in the order the decision
- * carries them, as the hosted execution route derives them from the
- * evaluation (outcome, resolution, selected rule action). `undefined` or an
- * empty list keeps the default for the verdict: `POLICY_AUTONOMOUS_LIMIT` for
- * ALLOW, `POLICY_HARD_LIMIT_EXCEEDED` for BLOCK, `HUMAN_APPROVAL_REQUIRED` for
- * ESCALATE.
+ * carries them. `undefined` or an empty list keeps the default: the codes
+ * Decionis's execution route derives when a policy rule decides, the outcome
+ * (`PROTOCOL_OUTCOME_APPROVE`, `_ESCALATE` or `_REJECT`), `POLICY_MATCHED`, and
+ * the rule's action (`POLICY_ACTION_AUTO_APPROVE`, `_ESCALATE` or `_AUTO_REJECT`).
  */
 export type LocalAuthorityPolicyReasonCodes = (
   request: LocalAuthorityPolicyInput,
@@ -1599,25 +1599,12 @@ export class LocalAuthority {
     const verdict = this.policy(input);
     const listed = this.policyReasonCodes?.(input, verdict);
     const named = listed === undefined || listed.length === 0 ? undefined : listed;
-    const reasons = (fallback: string) =>
-      named === undefined
-        ? { reasonCode: fallback }
-        : { reasonCode: named[0] ?? fallback, reasonCodes: named };
-    if (verdict === "BLOCK") {
-      return { status: "BLOCK", ...reasons("POLICY_HARD_LIMIT_EXCEEDED"), approval: null };
-    }
-    if (verdict === "ALLOW") {
-      return {
-        status: "ALLOW",
-        ...reasons("POLICY_AUTONOMOUS_LIMIT"),
-        approval: null,
-        byPolicy: true,
-      };
-    }
+    const codes = named ?? ruleReasonCodes(verdict);
+    const reasons = { reasonCode: codes[0] ?? verdict, reasonCodes: codes };
+    if (verdict === "BLOCK") return { status: "BLOCK", ...reasons, approval: null };
+    if (verdict === "ALLOW") return { status: "ALLOW", ...reasons, approval: null, byPolicy: true };
     const humanApproval = request.evidence?.humanApproval;
-    if (humanApproval === undefined) {
-      return { status: "ESCALATE", ...reasons("HUMAN_APPROVAL_REQUIRED"), approval: null };
-    }
+    if (humanApproval === undefined) return { status: "ESCALATE", ...reasons, approval: null };
     if (humanApproval.provider === "attestation") {
       const verified =
         this.verifyAttestation?.(humanApproval.attestation, {

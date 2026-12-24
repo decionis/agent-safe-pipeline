@@ -127,11 +127,11 @@ func TestEscalateAndBlockCarryNoGrant(t *testing.T) {
 	defer double.Close()
 	c := client(t, double)
 	escalate := c.EnforceAndBind(context.Background(), capture(t, 50_000), Enforcement, nil)
-	if escalate.Verdict != Escalate || escalate.Executable() || escalate.FailClosed || escalate.ReasonCodes[0] != "HUMAN_APPROVAL_REQUIRED" {
+	if escalate.Verdict != Escalate || escalate.Executable() || escalate.FailClosed || escalate.ReasonCodes[0] != "PROTOCOL_OUTCOME_ESCALATE" {
 		t.Fatalf("escalate %+v", escalate)
 	}
 	block := c.EnforceAndBind(context.Background(), capture(t, 500_000), Enforcement, nil)
-	if block.Verdict != Block || block.Executable() || block.FailClosed || block.ReasonCodes[0] != "POLICY_HARD_LIMIT_EXCEEDED" {
+	if block.Verdict != Block || block.Executable() || block.FailClosed || block.ReasonCodes[0] != "PROTOCOL_OUTCOME_REJECT" {
 		t.Fatalf("block %+v", block)
 	}
 	if _, code := c.ClaimGrant(context.Background(), capture(t, 100), block); code != "AUTHORIZATION_INVALID" {

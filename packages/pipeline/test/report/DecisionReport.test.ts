@@ -11,7 +11,7 @@ function decision(overrides: Partial<DecisionGate> = {}): DecisionGate {
     decisionId: "fixture_decision",
     dossierId: "fixture_dossier",
     intentHash: INTENT_HASH,
-    reasonCodes: ["FIXTURE_BLOCK"],
+    reasonCodes: ["PROTOCOL_OUTCOME_REJECT", "POLICY_MATCHED", "POLICY_ACTION_AUTO_REJECT"],
     authorization: null,
     failClosed: false,
     ...overrides,

@@ -23,12 +23,11 @@ import {
 const EXPECTED = `sha256:${"1".repeat(64)}`;
 const ELSEWHERE = `sha256:${"2".repeat(64)}`;
 const PROVIDER_ISSUER = "https://cluster.example";
-// The policy names its ALLOW reasons as the hosted route derives them: the
-// breach rule holds an ALLOW the policy gave on its own whatever codes it
-// carries, not only the default one.
-const HOSTED_ALLOW = ["PROTOCOL_OUTCOME_APPROVE", "POLICY_MATCHED", "POLICY_ACTION_AUTO_APPROVE"];
+// The policy names its own ALLOW codes: the breach rule holds an ALLOW the
+// policy gave on its own whatever codes it carries, not only the default ones.
+const NAMED_ALLOW = ["PROTOCOL_OUTCOME_APPROVE", "STARTER_SCALE_WITHIN_BOUNDS"];
 const authority = new LocalAuthority({
-  policyReasonCodes: (_request, verdict) => (verdict === "ALLOW" ? HOSTED_ALLOW : undefined),
+  policyReasonCodes: (_request, verdict) => (verdict === "ALLOW" ? NAMED_ALLOW : undefined),
 });
 const provider = generateKeyPairSync("ed25519");
 let sequence = 0;
@@ -109,7 +108,7 @@ describe("an assumption breach in the fixture", () => {
     const queued = scale();
     const queuedDecision = await decide(queued);
     expect([firstDecision.verdict, queuedDecision.verdict]).toEqual(["ALLOW", "ALLOW"]);
-    expect(firstDecision.reasonCodes).toEqual(HOSTED_ALLOW);
+    expect(firstDecision.reasonCodes).toEqual(NAMED_ALLOW);
     const verifier = new DecionisGrantVerifier(options());
     const authorization = await verifier.verifyAndConsume(first, firstDecision);
     if (authorization === null) throw new Error("TEST_EXPECTED_AUTHORIZATION");

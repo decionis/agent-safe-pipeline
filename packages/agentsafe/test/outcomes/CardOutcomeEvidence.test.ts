@@ -47,7 +47,7 @@ const classified = (draft: OutcomeEvidenceDraft): string =>
 const ESCALATED = decided({
   verdict: "ESCALATE",
   held_until: null,
-  reason_codes: ["HUMAN_APPROVAL_REQUIRED"],
+  reason_codes: ["PROTOCOL_OUTCOME_ESCALATE", "POLICY_MATCHED", "POLICY_ACTION_ESCALATE"],
 });
 const PRESENCE_REFUSED = resumed({
   via: "PRESENCE",
@@ -301,7 +301,7 @@ describe("card purchases as outcome evidence", () => {
       decided({
         verdict: "ESCALATE",
         held_until: null,
-        reason_codes: ["HUMAN_APPROVAL_REQUIRED", "HUMAN_APPROVAL_REQUIRED", "lower-case", "X"],
+        reason_codes: ["PROTOCOL_OUTCOME_ESCALATE", "PROTOCOL_OUTCOME_ESCALATE", "lower-case", "X"],
       }),
       resumed({ at: at(45) }),
       claimed(),
@@ -313,7 +313,7 @@ describe("card purchases as outcome evidence", () => {
       disposition: "HOLD",
       mode: "ENFORCEMENT",
       decided_at: at(0),
-      reason_codes: ["HUMAN_APPROVAL_REQUIRED", "X"],
+      reason_codes: ["PROTOCOL_OUTCOME_ESCALATE", "X"],
     });
     expect(draft.review).toEqual({
       case_id: `agentsafe:card:${FACT_INTENT}`,

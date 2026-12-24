@@ -17,6 +17,7 @@ import type {
   DecisionGate,
 } from "./DecisionAuthority.js";
 import { immutableDecisionGate } from "./ImmutableDecisionGate.js";
+import { ruleReasonCodes } from "./RuleReasonCodes.js";
 
 export type FixtureVerdictResolver = (
   intent: CapturedIntent,
@@ -66,7 +67,7 @@ export class FixtureDecisionAuthority implements DecisionAuthority {
         decisionId,
         dossierId,
         intentHash: intent.intentHash,
-        reasonCodes: [`FIXTURE_${verdict}`],
+        reasonCodes: [...ruleReasonCodes(verdict)],
         authorization: null,
         failClosed: false,
         ...evidenceField,
@@ -99,7 +100,7 @@ export class FixtureDecisionAuthority implements DecisionAuthority {
       decisionId,
       dossierId,
       intentHash: intent.intentHash,
-      reasonCodes: ["FIXTURE_ALLOW"],
+      reasonCodes: [...ruleReasonCodes("ALLOW")],
       authorization: { token, expiresAt: new Date(expiresAt * 1_000).toISOString() },
       failClosed: false,
       ...evidenceField,

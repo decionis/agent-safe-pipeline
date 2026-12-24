@@ -119,7 +119,7 @@ own result. A refund of 50,000 returns, without running:
   "agentsafe": {
     "verdict": "ESCALATE",
     "executed": false,
-    "reason": "HUMAN_APPROVAL_REQUIRED",
+    "reason": "PROTOCOL_OUTCOME_ESCALATE",
     "intentHash": "sha256:…",
     "dossierId": "…",
     "retry": "after-approval"
