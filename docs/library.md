@@ -67,6 +67,6 @@ enforcement.
 ## Without Decionis
 
 The library checks no plan, key or entitlement. In production something has to decide: Decionis,
-the separately licensed edge evaluator, or an authority of your own behind the two exported
-interfaces, `DecisionAuthority` and `AuthorizationVerifier`, plus a published OpenAPI contract.
+the [policy kernel](./edge-evaluator.md) (Apache-2.0, deciding in your process on a signed policy
+bundle), or an authority of your own behind the two exported interfaces, `DecisionAuthority` and `AuthorizationVerifier`, plus a published OpenAPI contract.
 [OPEN-CORE.md](../OPEN-CORE.md) states the boundary and the commitments that keep it stable.

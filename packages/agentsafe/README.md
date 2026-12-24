@@ -180,22 +180,23 @@ the machine ([telemetry](https://github.com/decionis/agent-safe-pipeline/blob/ma
 
 ## What it costs
 
-- **Free:** everything in this package (Apache-2.0: the runtime, the demo authority, shadow mode and
-  the offline verifiers, with no account), and a free Decionis workspace that decides in shadow,
-  50 governed actions a month.
-- **Enforcing today:** your own AgentSafe with a Decionis plan
-  ([pricing](https://decionis.com/pricing)). Create the account with
+- **Free, no account:** everything in this package (Apache-2.0: the runtime, the demo authority,
+  shadow mode and the offline verifiers) and the
+  [policy kernel](https://github.com/decionis/agent-safe-pipeline/blob/master/docs/edge-evaluator.md), the Decionis policy core as
+  WebAssembly (Apache-2.0), installed with it, which decides inside your own deployment on a signed
+  policy bundle.
+- **Free, with no sign-up:** `login --provision` gives you a Decionis workspace that decides in
+  shadow.
+- **Free, with an account:** a Decionis workspace enforces your policy from the first action, up to
+  the free plan's monthly allowance ([pricing](https://decionis.com/pricing)). Create it with
   `npx -y decionis account create`.
 - **By invitation:** Decionis running the gateway for you at `{id}.decionisedge.com`
   ([hosted](https://github.com/decionis/agent-safe-pipeline/blob/master/docs/install/hosted.md),
   [request access](https://decionis.com/contact)). This is the only part that is invite-only.
-- **Licensed:** the
-  [edge evaluator](https://github.com/decionis/agent-safe-pipeline/blob/master/docs/edge-evaluator.md), which decides inside
-  your own deployment ([contact](https://decionis.com/contact)).
 
 Decionis adds policy evaluation for your organization, human approval with Presence, and signed
 Decision Dossiers anyone can verify against published keys. In production something has to decide:
-Decionis, the licensed edge evaluator, or your own implementation of `DecisionAuthority` and
+Decionis, the policy kernel on a signed bundle, or your own implementation of `DecisionAuthority` and
 `AuthorizationVerifier`
 ([OPEN-CORE.md](https://github.com/decionis/agent-safe-pipeline/blob/master/OPEN-CORE.md)); the demo authority refuses
 `NODE_ENV=production`.

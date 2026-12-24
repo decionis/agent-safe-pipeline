@@ -54,9 +54,9 @@ Three parties hold controls, and the seam between them is written down in
 | Executor isolation itself (the container runtime, Pod Security Admission, the enforcement of a network policy by a CNI), node and kernel isolation, secret provisioning, a KMS or HSM, who on-call actually is                                                                                                                            | Your cluster; declared and conformance-tested in `deploy/`, and not verifiable from inside the process      | [deploy/README.md](../deploy/README.md), [THREAT-MODEL.md](../THREAT-MODEL.md) "Accepted risks", [docs/trust-boundary.md](./trust-boundary.md)                           |
 
 Two sentences to keep. "Anyone can implement the interfaces. The library does not check a plan,
-key, or entitlement." And: "There is no open-source production policy engine in this repository
-today. A production deployment needs a `DecisionAuthority` and `AuthorizationVerifier`
-implementation: the Decionis service, or your own implementation of the interfaces above." Neither
+key, or entitlement." And: the policy kernel (`@decionis/policy-kernel`, Apache-2.0, installed
+with the runtime) "decides `ALLOW` and `BLOCK` in your process on a signed policy bundle", while
+"an `ESCALATE` needs the hosted service". Neither
 a compulsory-service description nor a fully self-hosted-production description is accurate; the
 seam is the accurate description.
 

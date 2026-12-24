@@ -14,10 +14,14 @@ business model from the code.
   module of Decionis), the policy control plane that evaluates
   intents, issues and atomically consumes execution grants, signs and retains Decision Dossiers,
   and verifies human approval through Presence.
-- **Licensed separately (Decionis, not in this repository):** the edge evaluator, a WebAssembly
-  build of the policy core, the engine the hosted service decides with, that a deployment runs in
-  its own network. This repository ships its
-  open host, as it ships `DecionisGate` as an open client of the hosted service.
+- **The engine, Apache-2.0 and installed with the runtime:** `@decionis/policy-kernel`, the
+  WebAssembly build of the Decionis policy core, the engine the hosted service decides with. It is
+  a dependency of `@decionis/agentsafe`, so the npm package and the image carry it, and it decides
+  in your process on a signed policy bundle. It is published compiled, with its Node loader; the
+  engine's Rust source is in the Decionis repository, which is not public. This repository ships
+  its open host, as it ships `DecionisGate` as an open client of the hosted service.
+- **Licensed separately (Decionis, not in this repository):** the older edge evaluator module
+  (the deprecated `agentsafe` engine), placed by hand under the edge licence.
 - **The seam:** two TypeScript interfaces, five versioned HTTP operations, and the edge module's
   versioned ABI. Anyone can implement the interfaces. The library does not check a plan, key, or
   entitlement.
@@ -29,7 +33,7 @@ business model from the code.
 | `IntentCapture`, `CanonicalIntentHasher`, `agent-safe.intent/1`           | `packages/pipeline/src/intent`                                               | The intent contract must be independently implementable or the hash binding proves nothing                                 |
 | `SafeExecutor`, `ActionRegistry`, `AuthorizationVerifier`, `ReplayStore`  | `packages/pipeline/src/execution`                                            | The execution boundary runs inside the customer's trust domain and must be inspectable                                     |
 | `DecionisGate`, `DecionisGrantVerifier`                                   | `packages/pipeline/src/decision`, `execution`                                | Client adapters for the published Decionis contract; they hold no policy logic                                             |
-| `EdgeDecisionAuthority`, `LocalAuthorizationVerifier`                     | `packages/pipeline/src/decision/edge`, `execution`                           | The open host of the separately licensed edge evaluator; it holds no policy logic                                          |
+| `EdgeDecisionAuthority`, `LocalAuthorizationVerifier`                     | `packages/pipeline/src/decision/edge`, `execution`                           | The open host of the policy kernel and of the licensed edge module; it holds no policy logic                               |
 | `PresenceApprovalCoordinator`                                             | `packages/pipeline/src/approval`                                             | The evidence-not-authority rule for human approval is part of the architecture, not the product                            |
 | `AuditRecorder`, `AuditPolicyRevisionVerifier`, `agent-safe.audit/1`      | `packages/pipeline/src/audit`                                                | Customers own their evidence stream; the redaction and immutability rules are public                                       |
 | `ShadowPipeline`                                                          | `packages/pipeline/src/shadow`                                               | The adoption path has to be trustworthy before enforcement is; see [shadow mode](./docs/shadow-mode.md)                    |
@@ -42,8 +46,8 @@ business model from the code.
 | Conformance vectors and synthetic Decision Dossier corpus                 | `conformance/`, `dossiers/`                                                  | Cross-implementation proof that canonicalization and offline verification are stable                                       |
 | Examples, synthetic policies, threat model, architecture, release tooling | `examples/`, `policies/`, root docs                                          | Reference material and reproducible supply-chain evidence                                                                  |
 
-The two runtime dependencies published by Decionis, `@decionis/presence-node` and
-`@decionis/verify`, are also Apache-2.0.
+The three runtime dependencies published by Decionis, `@decionis/policy-kernel`,
+`@decionis/presence-node` and `@decionis/verify`, are also Apache-2.0.
 
 ## Released Commerce Gate source
 
@@ -69,16 +73,21 @@ The **policy control plane** is the hosted authority behind `DecionisGate`. It o
   into evidence for re-evaluation;
 - tenant identity, server-side API credentials, and hosted shadow reporting.
 
-Decionis also licenses, separately, the **edge evaluator**: the policy core compiled to a
-WebAssembly module that evaluates bundles Decionis signed, so a deployment can decide inside its
-own network and get the verdict the hosted service would give ([the edge evaluator](./docs/edge-evaluator.md)).
-The hosted service decides with the same core: the two are builds of one Rust crate, held to one
-conformance corpus. Governed policy and commerce-preflight requests are decided only by the hosted
-service ([limits](./docs/edge-evaluator.md#limits)).
-The module, its pinned keys and its bundle signing are Decionis's; the host that loads it, keeps a
-bundle current, records each local decision and sends escalations to the hosted service is here.
+The **policy kernel** decides at the edge: the policy core compiled to WebAssembly, published
+under Apache-2.0 as `@decionis/policy-kernel` and installed with `@decionis/agentsafe`. It
+evaluates a signed policy bundle inside the deployment and gives the verdict the hosted service
+would give ([the edge evaluator](./docs/edge-evaluator.md)). The hosted service decides with the
+same core: the two are builds of one Rust crate, held to one conformance corpus. By default the
+kernel trusts only the bundle keys Decionis pins; an operator may trust its own keys instead
+([the kernel's trust model](./docs/gateway/edge-authority.md#the-kernels-trust-model)). Governed
+policy and commerce-preflight requests are decided only by the hosted service, and an `ESCALATE`
+is resolved through it ([limits](./docs/edge-evaluator.md#limits)). Decionis licenses separately
+the older edge module, the deprecated `agentsafe` engine. What stays Decionis's is the engine's
+Rust source, policy authoring and review, the bundles it signs and their pinned keys; the host that
+loads the kernel, keeps a bundle current, records each local decision and sends escalations to the
+hosted service is here.
 
-None of that code is in this repository, and this repository does not proxy it. Production policy
+None of the hosted service's code is in this repository, and this repository does not proxy it. Production policy
 bundles, customer data, and credentials are explicitly excluded by the
 [public-repository policy](./CONTRIBUTING.md#public-repository-policy).
 
@@ -130,13 +139,17 @@ exports the host does not call. `EdgeModule` refuses an ABI outside `EDGE_MODULE
 **Can I run this without Decionis?** You can run the architecture, the tests, every example, and
 shadow comparisons in development with the fixture authority. The fixture authority refuses to
 construct under `NODE_ENV=production` by design: it is a test double, not a crippled community
-edition. There is no open-source production policy engine in this repository today. A production
-deployment needs a `DecisionAuthority` and `AuthorizationVerifier` implementation: the Decionis
+edition. For production, the policy kernel (`@decionis/policy-kernel`, Apache-2.0, installed
+with the runtime) decides `ALLOW` and `BLOCK` in your process on a signed policy bundle, with
+single-use grants held locally; an `ESCALATE` needs the hosted service, which resolves it through
+a person. Bundles come from Decionis, or you sign your own and trust your key; this repository has
+no tool yet that writes or signs a bundle. Otherwise a production deployment uses the Decionis
 service, or your own implementation of the interfaces above.
 
 **Is the library feature-gated?** No. Nothing in the pipeline package checks a license key, plan,
-seat count, or entitlement, and there are no hidden network calls. The edge host loads a module only
-when the deployment names one, and checks only that it speaks an ABI from 3 to 12. In edge mode the executor
+seat count, or entitlement, and there are no hidden network calls. The edge host loads the policy
+kernel, or a licensed module when the deployment names one, and checks only that it speaks an ABI
+from 3 to 12. In edge mode the executor
 (`@decionis/agentsafe`) reads the organisation's signed entitlement and reports its edge usage
 monthly, both documented operations above; a licence condition is a warning (a security event and
 a metric) and never stops, delays or changes a decision. Every export is fully functional

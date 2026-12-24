@@ -5,6 +5,12 @@ Each entry names what an adopter can rely on and what they must do, if anything.
 
 ## Unreleased
 
+- Docs: `OPEN-CORE.md`, the READMEs and the edge-evaluator page now say what ships. The policy
+  kernel, `@decionis/policy-kernel`, is Apache-2.0 and installed with `@decionis/agentsafe`. It
+  decides in your process on a signed policy bundle. They said the edge evaluator was licensed
+  separately and that no open production engine existed; that is true only of the deprecated
+  `agentsafe` engine's module. The free tiers are also stated apart: `login --provision` decides in
+  shadow with no sign-up, and a free account enforces up to the free plan's allowance.
 - Docs: four reader guides left the repository root. `ONBOARDING.md` is now
   `docs/onboarding.md`, `EVALUATION-PATH.md` is `docs/evaluation.md`, `ARCHITECTURE.md` is
   `docs/architecture/README.md` and `DEPENDENCY-LICENSES.md` is `docs/project/licenses.md`. Their

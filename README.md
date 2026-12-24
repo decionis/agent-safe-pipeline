@@ -132,21 +132,24 @@ refund waits for a person, a USD 5,000 refund is refused, and a tool nobody sort
 
 ## What it costs
 
-- **Free:** this repository (Apache-2.0: the runtime, the local demo, shadow mode, the examples and
-  the offline verifiers, with no account), and a free Decionis workspace that decides in shadow,
-  50 governed actions a month.
-- **Enforcing today:** your own AgentSafe with a Decionis plan
-  ([pricing](https://decionis.com/pricing)). Create the account with
+- **Free, no account:** this repository (Apache-2.0: the runtime, the local demo, shadow mode, the
+  examples and the offline verifiers) and the
+  [policy kernel](./docs/edge-evaluator.md), the Decionis policy core as WebAssembly (Apache-2.0),
+  installed with the runtime. The kernel decides inside your own deployment on a signed policy
+  bundle.
+- **Free, with no sign-up:** `login --provision` gives you a Decionis workspace that decides in
+  shadow.
+- **Free, with an account:** a Decionis workspace enforces your policy from the first action, up to
+  the free plan's monthly allowance ([pricing](https://decionis.com/pricing)). Create it with
   `npx -y decionis account create`.
 - **By invitation:** Decionis running the gateway for you at `{id}.decionisedge.com`
   ([hosted](./docs/install/hosted.md), [request access](https://decionis.com/contact)). This is the
   only part that is invite-only.
-- **Licensed:** the [edge evaluator](./docs/edge-evaluator.md), which decides inside your own
-  deployment ([contact](https://decionis.com/contact)).
 
-The open-source runtime does not decide: production needs Decionis, the licensed edge evaluator, or
-your own implementation of its two interfaces, `DecisionAuthority` and `AuthorizationVerifier`
-([OPEN-CORE.md](./OPEN-CORE.md)).
+AgentSafe decides nothing itself: the Decionis policy core does, hosted or in your process through
+the kernel. Decionis writes, reviews and signs the policy, and resolves an `ESCALATE` through a
+verified person. You can also implement the two interfaces, `DecisionAuthority` and
+`AuthorizationVerifier`, yourself ([OPEN-CORE.md](./OPEN-CORE.md)).
 
 ## For security and risk teams
 

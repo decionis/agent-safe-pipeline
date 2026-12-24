@@ -25,10 +25,13 @@ proposal -> intent -> EdgeDecisionAuthority --ALLOW--> local authorization -> Sa
 
 ## Licensing
 
-The evaluator module is proprietary to Decionis and licensed separately; it is not in this
-repository, not in the `@decionis/agentsafe` package and not in the image. What is here is the open
+The default engine, `@decionis/policy-kernel`, is Apache-2.0. It is a dependency of
+`@decionis/agentsafe`, so the npm package and the image carry it; the single executable does not.
+It is published compiled, with its Node loader; the policy core's Rust source is not public. The
+older module behind the deprecated `agentsafe` engine is proprietary to Decionis and licensed
+separately; it is in neither the package nor the image. What is in this repository is the open
 host: `EdgeDecisionAuthority`, the bundle manager and the local authorization verifier in
-`@decionis/agent-safe-pipeline`, Apache-2.0 like the rest of the pipeline. Without the module the
+`@decionis/agent-safe-pipeline`, Apache-2.0 like the rest of the pipeline. Without edge mode the
 executor runs on the hosted authority exactly as before. In edge mode the executor reads the signed
 entitlement Decionis issues and reports its edge usage monthly, but only to warn: no licence
 condition ever stops, delays or changes a decision, and the host refuses no feature for want of
