@@ -20,7 +20,7 @@ four questions of the boundary that was actually installed:
 - Where does the claim stop?
 
 The questions come from a reader's comment on _The Commit Boundary_, Edition 30 (30 October 2026).
-The [evaluation path](../../../EVALUATION-PATH.md#four-questions-and-where-each-answer-stops)
+The [evaluation path](../../evaluation.md#four-questions-and-where-each-answer-stops)
 answers them for one decision and for this repository. For one deployment, the answer is the
 manual checklist in [gateway strategies](../../deployment/gateway-strategies.md#verify-the-boundary-before-promotion):
 it is run by hand, and it is unsigned.

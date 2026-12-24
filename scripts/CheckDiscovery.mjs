@@ -99,10 +99,10 @@ for (const directory of exampleDirectories) {
   }
 }
 
-// ONBOARDING.md names examples, packages, and one live property per family;
+// docs/onboarding.md names examples, packages, and one live property per family;
 // each must exist or resolve, or the journey sends an adopter nowhere.
 {
-  const onboarding = await read("ONBOARDING.md");
+  const onboarding = await read("docs/onboarding.md");
   const problems = [];
   for (const match of onboarding.matchAll(
     /`(examples\/[a-z0-9-]+|packages\/[a-z0-9-]+|profiles\/[a-z0-9./-]+)`/g,
@@ -122,10 +122,11 @@ for (const directory of exampleDirectories) {
     if (urls.length !== 1)
       problems.push(`family row must name exactly one live property: ${row.slice(0, 40)}`);
   }
-  if (problems.length > 0) throw new Error(`ONBOARDING.md drifted:\n- ${problems.join("\n- ")}`);
+  if (problems.length > 0)
+    throw new Error(`docs/onboarding.md drifted:\n- ${problems.join("\n- ")}`);
 }
 
-// EVALUATION-PATH.md is a hand-written inventory of files, scripts and
+// docs/evaluation.md is a hand-written inventory of files, scripts and
 // packages; docs/project/rules/discovery.md §3 asks that every such inventory be gated.
 {
   const { evaluationPathProblems } = await import("./EvaluationPathChecks.mjs");
@@ -141,17 +142,17 @@ for (const directory of exampleDirectories) {
   }
   const exists = new Set();
   const problems = evaluationPathProblems({
-    document: await read("EVALUATION-PATH.md"),
+    document: await read("docs/evaluation.md"),
     fileExists: (path) => {
       if (exists.has(path)) return true;
-      return existsSync(new URL(path, root));
+      return existsSync(new URL(path, new URL("docs/", root)));
     },
     rootScripts: rootManifest.scripts ?? {},
     workspacePackages,
     declaredDependencies,
   });
   if (problems.length > 0) {
-    throw new Error(`EVALUATION-PATH.md drifted:\n- ${problems.join("\n- ")}`);
+    throw new Error(`docs/evaluation.md drifted:\n- ${problems.join("\n- ")}`);
   }
 }
 

@@ -5,6 +5,11 @@ Each entry names what an adopter can rely on and what they must do, if anything.
 
 ## Unreleased
 
+- Docs: four reader guides left the repository root. `ONBOARDING.md` is now
+  `docs/onboarding.md`, `EVALUATION-PATH.md` is `docs/evaluation.md`, `ARCHITECTURE.md` is
+  `docs/architecture/README.md` and `DEPENDENCY-LICENSES.md` is `docs/project/licenses.md`. Their
+  content is unchanged. A link to an old path on GitHub stops resolving; the npm READMEs published
+  before this release still carry the old evaluation-path link.
 - Library: the local doubles answer with the reason codes Decionis gives a decision a policy rule
   made, in its order: `PROTOCOL_OUTCOME_APPROVE`, `POLICY_MATCHED`, `POLICY_ACTION_AUTO_APPROVE` for
   ALLOW; `PROTOCOL_OUTCOME_ESCALATE`, `POLICY_MATCHED`, `POLICY_ACTION_ESCALATE` for ESCALATE;

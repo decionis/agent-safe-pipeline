@@ -1,5 +1,5 @@
 /**
- * Checks that keep EVALUATION-PATH.md true: every file it links exists, every
+ * Checks that keep docs/evaluation.md true: every file it links exists, every
  * `pnpm` script it names exists, every package it names is a workspace
  * package or a published Decionis dependency it declares, and its prose
  * carries no version literal (the npm dist-tag and the release page are the

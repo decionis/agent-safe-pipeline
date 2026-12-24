@@ -141,7 +141,7 @@ the same code.
 - `scripts/CheckFixtureProvenance.mjs` requires every test file under `packages/*/test/**` to be
   listed in `fixtures/manifest.json` and to name only loopback or reserved example hosts.
 - `scripts/CheckDiscovery.mjs` holds `README.md`, `packages/pipeline/README.md`, `llms.txt`,
-  `llms-full.txt`, `ONBOARDING.md` and `EVALUATION-PATH.md` to the workspace.
+  `llms-full.txt`, `docs/onboarding.md` and `docs/evaluation.md` to the workspace.
 
 ## Implementation plan
 
@@ -164,7 +164,7 @@ EXTEND
 - `Dockerfile` and the `image` CI job: multi-arch, the `agentsafe` command as the entrypoint
 - `deploy.yml`: publish `@decionis/agentsafe`, build the runtime artifacts, attach them, update the
   formula, run install smoke tests
-- `README.md`, `llms.txt`, `llms-full.txt`, `EVALUATION-PATH.md`, package README
+- `README.md`, `llms.txt`, `llms-full.txt`, `docs/evaluation.md`, package README
 
 ADD
 

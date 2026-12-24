@@ -12,8 +12,8 @@ you have not run anything yet.
   decides what.
 - [Glossary](./glossary.md): each word in a sentence or two, and the outcome words side by side.
 - [Examples](./examples.md): the runnable demos and examples, and what each refuses.
-- [ONBOARDING.md](../ONBOARDING.md): the adopter's journey for six families.
-- [EVALUATION-PATH.md](../EVALUATION-PATH.md): what to run, in what order, and what each piece of
+- [Onboarding](./onboarding.md): the adopter's journey for six families.
+- [Evaluation path](./evaluation.md): what to run, in what order, and what each piece of
   evidence establishes.
 
 ## Govern an agent
@@ -113,10 +113,10 @@ approved by any body.
 - [`spec/`](../spec), [`conformance/`](../conformance), [`dossiers/`](../dossiers/),
   [`verifiers/`](../verifiers): specifications, vectors, the dossier corpus and provider-side
   verifiers.
-- [`ARCHITECTURE.md`](../ARCHITECTURE.md), [`THREAT-MODEL.md`](../THREAT-MODEL.md),
+- [Architecture](./architecture/README.md), [`THREAT-MODEL.md`](../THREAT-MODEL.md),
   [`SECURITY-EVIDENCE.md`](../SECURITY-EVIDENCE.md): trust boundary, abuse analysis and the
   control-to-evidence map with published gaps.
-- [`DEPENDENCY-LICENSES.md`](../DEPENDENCY-LICENSES.md): the license of every dependency, generated
+- [Dependency licenses](./project/licenses.md): the license of every dependency, generated
   from the lockfile.
 - [`docs/project/`](./project): how the project runs: the [roadmap](./project/roadmap.md), the
   [maintenance policy](./project/maintenance.md), the [dependency policy](./project/dependencies.md),

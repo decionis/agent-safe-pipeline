@@ -6,33 +6,33 @@ approval, hold a grant, execute once, keep the outcome and its evidence. Each fa
 at the example that already runs that journey and at the live property that owns the workflow.
 Nothing here is a new capability; it is the order in which to meet the ones that exist.
 
-Read [EVALUATION-PATH.md](./EVALUATION-PATH.md) first if you are deciding whether to adopt at all;
+Read [the evaluation path](./evaluation.md) first if you are deciding whether to adopt at all;
 this page is for once you have decided to try.
 
 ## The journey
 
-| Step            | What you do                                                                                                                                                         | Where it is defined                                                                                          |
-| --------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------ |
-| 1. Install      | `npx -y @decionis/agentsafe@1 test`, then `proxy` or `mcp` in front of the agent; for in-process TypeScript, `npm install @decionis/agent-safe-pipeline` instead    | [Quickstart](./docs/quickstart/README.md), [the library](./docs/library.md)                                  |
-| 2. Capture      | The agent proposes action, target and parameters; your host attaches tenant, actor, downstream target and idempotency key from trusted context                      | [docs/execution-intent.md](./docs/execution-intent.md), [docs/trust-boundary.md](./docs/trust-boundary.md)   |
-| 3. Verdict      | The authority returns `ALLOW`, `ESCALATE` or `BLOCK`; in development the fixture authority, in production `DecionisGate`                                            | [docs/allow-escalate-block.md](./docs/allow-escalate-block.md)                                               |
-| 4. Approval     | On `ESCALATE`, a named person approves this exact intent through Presence; the receipt goes back to the authority, which evaluates again                            | [docs/human-approval.md](./docs/human-approval.md), [docs/presence-evidence.md](./docs/presence-evidence.md) |
-| 5. Grant        | Only an `ALLOW` carries a short-lived, single-use grant bound to the intent                                                                                         | [docs/decision-dossiers.md](./docs/decision-dossiers.md)                                                     |
-| 6. Execute once | `SafeExecutor` claims the grant immediately before the registered handler runs; the handler holds the credential, the agent never does                              | [ARCHITECTURE.md](./ARCHITECTURE.md)                                                                         |
-| 7. Outcome      | `COMPLETED`, `BLOCKED`, `FAILED_BEFORE_DISPATCH`, `DEFINITELY_NOT_EXECUTED` or `UNKNOWN_AFTER_DISPATCH`; an unknown outcome is reconciled, never retried on its own | [docs/execution-outcomes.md](./docs/execution-outcomes.md)                                                   |
-| 8. Evidence     | Every decision leaves a Decision Dossier; every executed result keeps its consumed-grant binding; audit events carry the rest                                       | [docs/audit-events.md](./docs/audit-events.md)                                                               |
+| Step            | What you do                                                                                                                                                         | Where it is defined                                                                                |
+| --------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------- |
+| 1. Install      | `npx -y @decionis/agentsafe@1 test`, then `proxy` or `mcp` in front of the agent; for in-process TypeScript, `npm install @decionis/agent-safe-pipeline` instead    | [Quickstart](./quickstart/README.md), [the library](./library.md)                                  |
+| 2. Capture      | The agent proposes action, target and parameters; your host attaches tenant, actor, downstream target and idempotency key from trusted context                      | [docs/execution-intent.md](./execution-intent.md), [docs/trust-boundary.md](./trust-boundary.md)   |
+| 3. Verdict      | The authority returns `ALLOW`, `ESCALATE` or `BLOCK`; in development the fixture authority, in production `DecionisGate`                                            | [docs/allow-escalate-block.md](./allow-escalate-block.md)                                          |
+| 4. Approval     | On `ESCALATE`, a named person approves this exact intent through Presence; the receipt goes back to the authority, which evaluates again                            | [docs/human-approval.md](./human-approval.md), [docs/presence-evidence.md](./presence-evidence.md) |
+| 5. Grant        | Only an `ALLOW` carries a short-lived, single-use grant bound to the intent                                                                                         | [docs/decision-dossiers.md](./decision-dossiers.md)                                                |
+| 6. Execute once | `SafeExecutor` claims the grant immediately before the registered handler runs; the handler holds the credential, the agent never does                              | [Architecture](./architecture/README.md)                                                           |
+| 7. Outcome      | `COMPLETED`, `BLOCKED`, `FAILED_BEFORE_DISPATCH`, `DEFINITELY_NOT_EXECUTED` or `UNKNOWN_AFTER_DISPATCH`; an unknown outcome is reconciled, never retried on its own | [docs/execution-outcomes.md](./execution-outcomes.md)                                              |
+| 8. Evidence     | Every decision leaves a Decision Dossier; every executed result keeps its consumed-grant binding; audit events carry the rest                                       | [docs/audit-events.md](./audit-events.md)                                                          |
 
 Before any of it reaches production, run it in shadow mode against the actions you already
-execute: [docs/shadow-mode.md](./docs/shadow-mode.md). Shadow mode issues no grant and cannot
+execute: [docs/shadow-mode.md](./shadow-mode.md). Shadow mode issues no grant and cannot
 block a production action; it tells you what the authority would have decided.
 
 When the executor should run as its own service rather than inside the host, `packages/agentsafe`
 (`@decionis/agentsafe`) is that process, `examples/trusted-executor` is its proof and the template to
-start from, and [deploy/](./deploy/README.md) is its image, manifest and runbook. The journey is the
+start from, and [deploy/](../deploy/README.md) is its image, manifest and runbook. The journey is the
 same; the listener sits in front of step 2. For a consequential action in a regulated domain, the
 executor speaks that domain through an adapter: the banking family implements the executor-side
 subset of the BEAP profile listed in
-[docs/beap-conformance.md](./docs/beap-conformance.md), which also says what is not claimed.
+[docs/beap-conformance.md](./beap-conformance.md), which also says what is not claimed.
 
 ## Six families
 
@@ -52,7 +52,7 @@ workflow, what a green run proves, and what it does not. Every property URL answ
 Who owns which control, in every family: the library captures, gates, verifies and dispatches;
 the authority decides, issues and consumes grants, and keeps the record; your host isolates the
 executor, denies the agent egress, and scopes the provider credentials. The seam is written down in
-[OPEN-CORE.md](./OPEN-CORE.md).
+[OPEN-CORE.md](../OPEN-CORE.md).
 
 ## What a green run is not
 

@@ -41,7 +41,7 @@ figures and the budgets its suite asserts ([card authorization](../banking/card-
   targets in [SECURITY.md](../../SECURITY.md).
 - The Decionis service is operated under its own terms. [OPEN-CORE.md](../../OPEN-CORE.md) states
   the seam between what this repository ships and what Decionis operates.
-- Your cluster, network, secret store and on-call stay yours. The [owner table](../../EVALUATION-PATH.md#who-owns-which-control)
+- Your cluster, network, secret store and on-call stay yours. The [owner table](../evaluation.md#who-owns-which-control)
   says which controls those are.
 
 ## Before enforcement
@@ -49,5 +49,5 @@ figures and the budgets its suite asserts ([card authorization](../banking/card-
 Run an [acceptance plan](./acceptance.md) from the agent's own network and identity, and keep the
 report the gateway signs: it binds the fingerprint it was observed under. Run the checks in
 [Verify the boundary before promotion](./gateway-strategies.md#verify-the-boundary-before-promotion)
-that it does not cover by hand, and record the network policy they ran against. [Four questions](../../EVALUATION-PATH.md#four-questions-and-where-each-answer-stops)
+that it does not cover by hand, and record the network policy they ran against. [Four questions](../evaluation.md#four-questions-and-where-each-answer-stops)
 says what that evidence establishes for a deployment, and what it leaves unsaid.

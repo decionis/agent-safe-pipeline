@@ -512,7 +512,7 @@ before integrating a real downstream API.
 
 The reviewer's route through all of it, with what each piece of evidence establishes and what it
 does not, is
-[EVALUATION-PATH.md](https://github.com/decionis/agent-safe-pipeline/blob/master/EVALUATION-PATH.md).
+[the evaluation path](https://github.com/decionis/agent-safe-pipeline/blob/master/docs/evaluation.md).
 
 - **Provenance.** Every release is published through npm trusted publishing with a provenance
   attestation, from a keyless-signed release tag, and archived under Zenodo concept DOI

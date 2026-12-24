@@ -45,7 +45,7 @@ changes any of the following:
 - failure behavior, security assumptions, accepted risks, or operator responsibilities; or
 - release, verification, maintenance, or end-of-life procedures.
 
-Reviewers compare affected code with `README.md`, `ARCHITECTURE.md`, `THREAT-MODEL.md`,
+Reviewers compare affected code with `README.md`, `docs/architecture/README.md`, `THREAT-MODEL.md`,
 `SECURITY.md`, package documentation, and the public evidence map. A release must not claim a
 planned feature as available. Released capabilities are linked to immutable tags or release
 artifacts; future work remains labeled committed or exploratory in [roadmap](./roadmap.md).

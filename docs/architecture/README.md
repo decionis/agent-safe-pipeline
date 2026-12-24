@@ -50,7 +50,7 @@ the only gap this project is about.
 
 Stated as the repository's own test: a principal that is authenticated, credentialed and permitted
 proposes an action policy does not allow, and nothing executes — see
-[the Compromised Principal Test](./docs/compromised-principal-test.md).
+[the Compromised Principal Test](../compromised-principal-test.md).
 
 In a containerized deployment the division of labour is:
 
@@ -58,8 +58,8 @@ In a containerized deployment the division of labour is:
 > establishes what that workload is authorized to cause.**
 
 AgentSafe does not absorb the other three layers. It consumes what they know as signals — the
-[enforcement boundary](./docs/authority/enforcement-boundary.md) it runs as, the
-[workload provenance](./docs/authority/workload-provenance.md) a runtime reported — and binds them
+[enforcement boundary](../authority/enforcement-boundary.md) it runs as, the
+[workload provenance](../authority/workload-provenance.md) a runtime reported — and binds them
 to the exact action, so a policy can reason about them and evidence can record them, while the
 systems that established them remain authoritative for their own domains.
 
@@ -76,11 +76,11 @@ trusted executor through `PresenceApprovalCoordinator`. MANAGED keeps those oper
 Decionis and exposes only secret-free lifecycle status through `DecionisGate`. Presence still signs
 its own evidence independently in both modes; delivery of an opaque invitation is not authority.
 
-`SafeExecutor` checks ALLOW, exact intent binding, and the existence of a grant. Its verifier atomically claims the grant before a registered handler can run, and after the attempt the executor finalizes the outcome with the authority as commit evidence that can never alter the result. A handler is registered by trusted application startup code and the registry is sealed before use. The handler's one-shot provider-dispatch boundary distinguishes a definite pre-dispatch failure from an unknown post-dispatch outcome; read-only reconciliation uses the intent-bound idempotency key and never retries a side effect. See [execution outcomes](./docs/execution-outcomes.md).
+`SafeExecutor` checks ALLOW, exact intent binding, and the existence of a grant. Its verifier atomically claims the grant before a registered handler can run, and after the attempt the executor finalizes the outcome with the authority as commit evidence that can never alter the result. A handler is registered by trusted application startup code and the registry is sealed before use. The handler's one-shot provider-dispatch boundary distinguishes a definite pre-dispatch failure from an unknown post-dispatch outcome; read-only reconciliation uses the intent-bound idempotency key and never retries a side effect. See [execution outcomes](../execution-outcomes.md).
 
-`AuditRecorder` sends deeply immutable, bounded, redacted lifecycle events to a consumer sink. It correlates intent, decision, dossier, grant, policy-revision, and execution evidence without copying raw parameters, provider results, credentials, or execution tokens. Its sink policy can preserve availability or require evidence before dispatch, but a sink failure can never allow a blocked action or cause duplicate execution. See [audit events](./docs/audit-events.md).
+`AuditRecorder` sends deeply immutable, bounded, redacted lifecycle events to a consumer sink. It correlates intent, decision, dossier, grant, policy-revision, and execution evidence without copying raw parameters, provider results, credentials, or execution tokens. Its sink policy can preserve availability or require evidence before dispatch, but a sink failure can never allow a blocked action or cause duplicate execution. See [audit events](../audit-events.md).
 
-`ShadowPipeline` runs an existing execution unchanged while asking a `SHADOW`-mode authority what it would have decided. The observation is bounded by its own timeout, never rejects, and cannot delay or fail production. It has no `authorization` field, is marked `mode: "SHADOW"` and `authority: "OBSERVATIONAL"`, discards any grant an authority returns, and is refused by `SafeExecutor` with `DECISION_NOT_AUTHORITATIVE`. `ShadowPipeline` refuses an authority that declares `ENFORCEMENT` mode. See [shadow mode](./docs/shadow-mode.md).
+`ShadowPipeline` runs an existing execution unchanged while asking a `SHADOW`-mode authority what it would have decided. The observation is bounded by its own timeout, never rejects, and cannot delay or fail production. It has no `authorization` field, is marked `mode: "SHADOW"` and `authority: "OBSERVATIONAL"`, discards any grant an authority returns, and is refused by `SafeExecutor` with `DECISION_NOT_AUTHORITATIVE`. `ShadowPipeline` refuses an authority that declares `ENFORCEMENT` mode. See [shadow mode](../shadow-mode.md).
 
 ## Trust and data boundaries
 
@@ -89,7 +89,7 @@ its own evidence independently in both modes; delivery of an opaque invitation i
 - Decionis controls policy decisions and execution grants.
 - Presence controls human-verification evidence, not execution authorization.
 - The executor controls handler selection and downstream secrets.
-- The executor may run in-process or as its own service. [`packages/agentsafe`](./packages/agentsafe) is the service form (`@decionis/agentsafe`), [`examples/trusted-executor`](./examples/trusted-executor) its proof and template, and [`deploy/`](./deploy) its image, manifest and runbook, with the agent on the far side of a network policy.
+- The executor may run in-process or as its own service. [`packages/agentsafe`](../../packages/agentsafe) is the service form (`@decionis/agentsafe`), [`examples/trusted-executor`](../../examples/trusted-executor) its proof and template, and [`deploy/`](../../deploy) its image, manifest and runbook, with the agent on the far side of a network policy.
 
 ## Contract ownership
 

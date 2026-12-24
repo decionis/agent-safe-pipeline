@@ -142,4 +142,4 @@ agent, workflow, plugin or person can instruct without the authority having clai
    its own guarantees do not hold.
 
 See also [THREAT-MODEL.md](../THREAT-MODEL.md) "Agent calls the provider directly" and its
-accepted risks, and [EVALUATION-PATH.md](../EVALUATION-PATH.md) "Who owns which control".
+accepted risks, and [the evaluation path](./evaluation.md) "Who owns which control".

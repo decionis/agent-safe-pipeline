@@ -14,7 +14,7 @@ memo carries personal data". Before this ADR, nothing carried a guardrail's answ
 Two failure modes make the obvious implementations wrong:
 
 1. **The agent reports its own guardrail result.** The agent is outside the trusted computing
-   base (see [ARCHITECTURE](../../../ARCHITECTURE.md)). A verdict it supplies is a claim, and a
+   base (see [ARCHITECTURE](../README.md)). A verdict it supplies is a claim, and a
    compromised agent would always claim "passed".
 2. **A guardrail that fails is treated as a pass.** If a timeout, throttle or outage leaves no
    verdict, and the intent carries nothing, the policy reads silence as "clean".
