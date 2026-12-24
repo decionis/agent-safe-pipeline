@@ -5,6 +5,10 @@ Each entry names what an adopter can rely on and what they must do, if anything.
 
 ## Unreleased
 
+- Docs: `OPEN-CORE.md` splits free and Decionis by feature, in one table. Free in this repository
+  is what one team needs to put its agents' writes under a policy. Decionis is what an organisation
+  needs to govern many agents and their approvers. The README's "What it costs" is now "Open source
+  and Decionis" and names no quota.
 - Docs: the README says what AgentSafe is in its first line, shows the MCP demo's real walkthrough
   as a recording beside the boundary test, and shows `governTool()` wrapping a Vercel AI SDK tool.
   `docs/images/demo/mcp.tape` re-renders the recording with VHS.

@@ -26,6 +26,25 @@ business model from the code.
   versioned ABI. Anyone can implement the interfaces. The library does not check a plan, key, or
   entitlement.
 
+## Free and with Decionis, by feature
+
+The line follows who needs the feature, not how often it runs. Free in this repository is what one
+team needs to put its agents' writes under a policy and keep the evidence. Decionis is what an
+organisation needs to govern many agents and the people who approve them: policy written and
+reviewed in one place, verified approvers, identity, and evidence an auditor collects. Nothing here
+counts actions or checks a plan.
+
+| Capability          | Free, in this repository                                                                                                                                                                     | Decionis, on every plan (Free included)                                                                                    | Decionis, on paid plans                                                                       |
+| ------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------- |
+| Decide              | The policy kernel decides `ALLOW` and `BLOCK` in your process on a signed bundle ([edge evaluator](./docs/edge-evaluator.md)); shadow mode; the demo authority                               | The hosted decision service, enforcing; PolicyWriter turns a rule in plain English into policy; kill switches              | Approval routing and maker-checker on a policy change                                         |
+| Approve             | In development, `LocalPresence` tests the flow; in production an `ESCALATE` goes to Decionis                                                                                                 | Passkey approvals through Presence; approvals in Slack, Microsoft Teams (beta) and Webex; nobody approves their own change | Approval routing                                                                              |
+| Record and verify   | The chained evidence record where the action runs, the attempt journal, the [incident evidence bundle](./docs/incident-response.md), the offline verifiers and the conformance vectors       | Signed Decision Dossiers and Verify; Shadow Mode exposure reports; searchable console history                              | Compliance evidence packs; telemetry export to your SIEM; the decision log in your own bucket |
+| Identity and access | The handler holds the provider credential and the agent never does ([trust boundary](./docs/trust-boundary.md)); `AgentSafe-Gateway-Token` shows your API a request came through the gateway | Workspace members; auditor seats, free and unlimited                                                                       | Single sign-on (OIDC and SAML); custom roles; more members                                    |
+| Deploy              | npm, a single executable, Homebrew, Linux packages, the container image and the Helm chart ([install](./README.md#install)); you run it                                                      | Decionis runs the decision service                                                                                         | Managed tenants; dedicated or private infrastructure; the hosted gateway, by invitation       |
+
+Which paid plan carries which feature, and what each costs, is on
+[decionis.com/pricing](https://decionis.com/pricing); this repository names no price.
+
 ## What is Apache-2.0 here
 
 | Component                                                                 | Where                                                                        | Why it is open                                                                                                             |

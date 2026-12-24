@@ -175,26 +175,25 @@ refund waits for a person, a USD 5,000 refund is refused, and a tool nobody sort
 | `decionis`                      | The Decionis account CLI ([install](./docs/install/decionis-cli.md)) |
 | `@decionis/verify`              | The offline Decision Dossier verifier                                |
 
-## What it costs
+## Open source and Decionis
 
-- **Free, no account:** this repository (Apache-2.0: the runtime, the local demo, shadow mode, the
-  examples and the offline verifiers) and the
-  [policy kernel](./docs/edge-evaluator.md), the Decionis policy core as WebAssembly (Apache-2.0),
-  installed with the runtime. The kernel decides inside your own deployment on a signed policy
-  bundle.
-- **Free, with no sign-up:** `login --provision` gives you a Decionis workspace that decides in
-  shadow.
-- **Free, with an account:** a Decionis workspace enforces your policy from the first action, up to
-  the free plan's monthly allowance ([pricing](https://decionis.com/pricing)). Create it with
-  `npx -y decionis account create`.
+- **Free, in this repository (Apache-2.0):** the runtime, the library, the MCP proxy, shadow mode,
+  the offline verifiers and the [policy kernel](./docs/edge-evaluator.md), the Decionis policy core
+  as WebAssembly, which decides in your own process on a signed policy bundle. No account, and no
+  count of your actions.
+- **Decionis:** what an organisation needs to govern many agents and the people who approve them:
+  policy written and reviewed in one place, approvals by passkey or in Slack, Microsoft Teams
+  (beta) and Webex, signed Decision Dossiers, single sign-on, roles and compliance evidence packs.
+  `login --provision` gives you a workspace that decides in shadow, with no sign-up; a free account
+  (`npx -y decionis account create`) enforces from the first action
+  ([pricing](https://decionis.com/pricing)).
 - **By invitation:** Decionis running the gateway for you at `{id}.decionisedge.com`
-  ([hosted](./docs/install/hosted.md), [request access](https://decionis.com/contact)). This is the
-  only part that is invite-only.
+  ([hosted](./docs/install/hosted.md), [request access](https://decionis.com/contact)).
 
 AgentSafe decides nothing itself: the Decionis policy core does, hosted or in your process through
-the kernel. Decionis writes, reviews and signs the policy, and resolves an `ESCALATE` through a
-verified person. You can also implement the two interfaces, `DecisionAuthority` and
-`AuthorizationVerifier`, yourself ([OPEN-CORE.md](./OPEN-CORE.md)).
+the kernel. [OPEN-CORE.md](./OPEN-CORE.md#free-and-with-decionis-by-feature) has the split feature
+by feature, and the two interfaces, `DecisionAuthority` and `AuthorizationVerifier`, you can
+implement yourself.
 
 ## For security and risk teams
 

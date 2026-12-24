@@ -303,7 +303,7 @@ record to can repeat it.
 
 When the decisions in `agentsafe status` look right, `--mode enforcement` makes them binding. A
 provisional workspace decides in shadow only, so enforcement needs a key from an organization
-([what it costs](../../README.md#what-it-costs)).
+([open source and Decionis](../../README.md#open-source-and-decionis)).
 
 Before enforcement, take the credential away from the agent:
 [`gateway.upstreamCredential`](../gateway/configuration.md) makes the gateway hold what the
