@@ -1,3 +1,14 @@
+# This repository moved to [decionis/agentsafe](https://github.com/decionis/agentsafe)
+
+AgentSafe now lives at **https://github.com/decionis/agentsafe**: issues, pull requests, releases
+and every change since 24 December 2026 are there. This is a read-only archive of the history up to
+the move. It exists so that references pinned to it keep working: a GitHub Actions `uses:` at a
+commit (as `decionis/govern` v2 pins), a Go module version of
+`github.com/decionis/agent-safe-pipeline/govern/v2`, and the v1.2.0 downloads the Homebrew formulas
+and install scripts of that release name. It receives no updates.
+
+---
+
 # AgentSafe
 
 [![Continuous integration](https://github.com/decionis/agent-safe-pipeline/actions/workflows/deploy.yml/badge.svg?branch=master)](https://github.com/decionis/agent-safe-pipeline/actions/workflows/deploy.yml)
