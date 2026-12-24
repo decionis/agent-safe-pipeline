@@ -5,6 +5,9 @@ Each entry names what an adopter can rely on and what they must do, if anything.
 
 ## Unreleased
 
+- Docs: the README says what AgentSafe is in its first line, shows the MCP demo's real walkthrough
+  as a recording beside the boundary test, and shows `governTool()` wrapping a Vercel AI SDK tool.
+  `docs/images/demo/mcp.tape` re-renders the recording with VHS.
 - Docs: `OPEN-CORE.md`, the READMEs and the edge-evaluator page now say what ships. The policy
   kernel, `@decionis/policy-kernel`, is Apache-2.0 and installed with `@decionis/agentsafe`. It
   decides in your process on a signed policy bundle. They said the edge evaluator was licensed

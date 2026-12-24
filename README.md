@@ -5,6 +5,8 @@
 [![OpenSSF Best Practices](https://www.bestpractices.dev/projects/14098/badge)](https://www.bestpractices.dev/projects/14098)
 [![License: Apache-2.0](https://img.shields.io/badge/license-Apache--2.0-blue.svg)](./LICENSE)
 
+A policy firewall for AI agents' tool calls and API writes, with human approval.
+
 **Your agents act only within the authority you delegate.** Send their writes through AgentSafe:
 routine calls clear on your policy, exceptions wait for a person, and every decision leaves a
 record an auditor can check.
@@ -43,6 +45,18 @@ Every adversarial request reached the target directly and in shadow, none did un
 and the routine work still went through, once. Exit `0` means the boundary holds; `1` means
 something got through. The [Quickstart](./docs/quickstart/README.md#test-your-boundary) explains
 the output.
+
+**In front of an MCP server.** The same runtime stands between an agent and an MCP server's tools.
+In a terminal it plays a walkthrough against a synthetic billing server; in Claude Code it is that
+server, with no key:
+
+```bash
+npx -y @decionis/agentsafe@1 mcp --demo
+```
+
+<img alt="The terminal runs npx -y @decionis/agentsafe@1 mcp --demo. A read is forwarded without a decision, a USD 50 refund is allowed and forwarded once, a USD 500 refund stops for a person's approval, a USD 5,000 refund is refused by policy, and a hidden delete_customer tool is refused. The billing server receives only the read and the USD 50 refund. Verdict: the agent acted only within the authority it was given." src="https://raw.githubusercontent.com/decionis/agent-safe-pipeline/master/docs/images/demo/mcp.gif" width="1000">
+
+[MCP servers](#mcp-servers) adds it to Claude Code and puts it in front of your own server.
 
 <picture>
   <source media="(max-width: 600px) and (prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/decionis/agent-safe-pipeline/master/docs/images/flow/dark-narrow.svg">
@@ -105,6 +119,37 @@ enforcement on.
 More: [the trusted executor](./docs/reference/executor.md), [CI workflows](./govern/README.md)
 (Govern), [Decision Dossiers](./docs/decision-dossiers.md), [examples](./docs/examples.md), the
 [glossary](./docs/glossary.md) and [every page](./docs/README.md).
+
+### Agent frameworks
+
+`governTool()` wraps one consequential tool in the Vercel AI SDK, the OpenAI Agents SDK or
+LangChain. The model still picks the tool and its arguments; the exact call runs once, and only on
+`ALLOW`:
+
+```ts
+import { tool } from "ai";
+import { z } from "zod";
+import { governTool } from "@decionis/agent-safe-pipeline/vercel";
+
+export const refundOrder = tool(
+  governTool(
+    {
+      description: "Refund an order",
+      inputSchema: z.object({
+        orderId: z.string(),
+        amountMinor: z.number().int(),
+      }),
+      execute: async ({ orderId, amountMinor }) => shop.refund(orderId, amountMinor),
+    },
+    refundGovernance,
+  ),
+);
+```
+
+`refundGovernance` names the action, its target and an idempotency key, and points at the
+governor you build once at startup. [Govern an agent framework's tool call](./docs/frameworks/govern-tool.md)
+has all three frameworks, and [`examples/govern-tool-demo`](./examples/govern-tool-demo) runs
+every outcome offline.
 
 ### MCP servers
 
