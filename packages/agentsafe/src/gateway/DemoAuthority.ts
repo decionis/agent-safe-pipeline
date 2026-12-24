@@ -75,37 +75,17 @@ function requestAmountMinor(request: DemoPolicyRequest): number | null {
 }
 
 /**
- * The reason codes a verdict of the demo policy carries: the ones Decionis
- * returns for a decision a policy rule made, derived as the hosted execution
- * route derives them (the outcome, then `POLICY_MATCHED` for the matched
- * rule, then that rule's action). The demo's thresholds are its own; its
- * codes are production's, so a test that reads them reads what Decionis
- * says. Decionis has no code for "no amount": such a write carries the same
- * codes as any other a rule allowed.
- */
-export function demoReasonCodes(verdict: "ALLOW" | "ESCALATE" | "BLOCK"): readonly string[] {
-  switch (verdict) {
-    case "ALLOW":
-      return ["PROTOCOL_OUTCOME_APPROVE", "POLICY_MATCHED", "POLICY_ACTION_AUTO_APPROVE"];
-    case "ESCALATE":
-      return ["PROTOCOL_OUTCOME_ESCALATE", "POLICY_MATCHED", "POLICY_ACTION_ESCALATE"];
-    case "BLOCK":
-      return ["PROTOCOL_OUTCOME_REJECT", "POLICY_MATCHED", "POLICY_ACTION_AUTO_REJECT"];
-  }
-}
-
-/**
  * Starts the loopback double of the Decionis routes with the demo policy.
- * The double is the pipeline's testing entry and is loaded only here, only
- * when the demo authority was chosen, so a production process never loads
- * it; the configuration refuses the choice in production before this runs.
+ * Its decisions carry the double's default reason codes, the ones Decionis
+ * gives a decision a policy rule made: the demo's thresholds are its own,
+ * its codes are production's. The double is the pipeline's testing entry
+ * and is loaded only here, only when the demo authority was chosen, so a
+ * production process never loads it; the configuration refuses the choice
+ * in production before this runs.
  */
 export async function startDemoAuthority(): Promise<DemoAuthorityHandle> {
   const testing = await import("@decionis/agent-safe-pipeline/testing");
-  const authority = new testing.LocalAuthority({
-    policy: demoPolicy,
-    policyReasonCodes: (_request, verdict) => demoReasonCodes(verdict),
-  });
+  const authority = new testing.LocalAuthority({ policy: demoPolicy });
   await authority.start();
   return {
     baseUrl: authority.baseUrl,

@@ -1,10 +1,5 @@
 import { describe, expect, it } from "vitest";
-import {
-  amountMinorOf,
-  demoPolicy,
-  demoReasonCodes,
-  startDemoAuthority,
-} from "../../src/gateway/DemoAuthority.js";
+import { amountMinorOf, demoPolicy, startDemoAuthority } from "../../src/gateway/DemoAuthority.js";
 
 const request = (
   parameters: Record<string, unknown>,
@@ -51,24 +46,6 @@ describe("the demo policy", () => {
     expect(demoPolicy(request({ method: "POST" }, { body_embedded: false, body_bytes: 0 }))).toBe(
       "ALLOW",
     );
-  });
-
-  it("carries the reason codes Decionis returns for a decision a rule made", () => {
-    expect(demoReasonCodes("ALLOW")).toEqual([
-      "PROTOCOL_OUTCOME_APPROVE",
-      "POLICY_MATCHED",
-      "POLICY_ACTION_AUTO_APPROVE",
-    ]);
-    expect(demoReasonCodes("ESCALATE")).toEqual([
-      "PROTOCOL_OUTCOME_ESCALATE",
-      "POLICY_MATCHED",
-      "POLICY_ACTION_ESCALATE",
-    ]);
-    expect(demoReasonCodes("BLOCK")).toEqual([
-      "PROTOCOL_OUTCOME_REJECT",
-      "POLICY_MATCHED",
-      "POLICY_ACTION_AUTO_REJECT",
-    ]);
   });
 
   it("starts the loopback double with the demo key and stops it", async () => {

@@ -22,8 +22,8 @@ Each entry names what an adopter can rely on and what they must do, if anything.
   `PROTOCOL_OUTCOME_REJECT`, `POLICY_MATCHED`, `POLICY_ACTION_AUTO_REJECT` for BLOCK. They were
   `POLICY_AUTONOMOUS_LIMIT`, `HUMAN_APPROVAL_REQUIRED` and `POLICY_HARD_LIMIT_EXCEEDED`, which
   Decionis never returns. The terminal's `Reason` row shows the first. The demo's thresholds and
-  verdicts are unchanged, and `demoReasonCodes` is exported beside `demoPolicy`. If a test of yours
-  matched a demo reason, match the new codes, as you would against Decionis.
+  verdicts are unchanged. If a test of yours matched a demo reason, match the new codes, as you
+  would against Decionis.
 - Library: `LocalAuthority` in `@decionis/agent-safe-pipeline/testing` takes an optional
   `policyReasonCodes` hook (`LocalAuthorityPolicyReasonCodes`) that names the reason codes for
   each verdict its policy gives, in order; without it, or when it returns no codes, the reasons
